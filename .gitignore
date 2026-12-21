@@ -28,3 +28,9 @@ frames/
 Thumbs.db
 .vscode/
 .idea/
+
+# Python packaging
+*.egg-info/
+build/
+
+*.tsbuildinfo
