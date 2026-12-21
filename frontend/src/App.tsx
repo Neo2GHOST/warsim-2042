@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type RunStatus } from "./api";
 import RunDialog, { type RunParams } from "./RunDialog";
+import AISettings from "./AISettings";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
 import Inspector from "./Inspector";
 import ToolsPanel from "./ToolsPanel";
@@ -19,7 +20,7 @@ const DEFAULT_TOOL: Tool = {
   entity: { faction: "DNU", kind: "unit", name: "", echelon: "brigade", symbol: "SFGPUCI----H---", unit_type: "infantry" },
 };
 
-type Tab = "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "edits" | "entities" | "factions";
+type Tab = "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "agents" | "edits" | "entities" | "factions";
 
 function daysBetween(a: string, b: string): number {
   return (Date.parse(b) - Date.parse(a)) / 86400000;
@@ -51,6 +52,12 @@ export default function App() {
   const [animateMs, setAnimateMs] = useState(0);
   const [hiddenMarkers, setHiddenMarkers] = useState<Set<string>>(new Set());
   const follow = useRef(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [calls, setCalls] = useState<any[]>([]);
+  const [callDetail, setCallDetail] = useState<any>(null);
+  useEffect(() => {
+    if (campaign && tab === "agents") api.calls(campaign, step).then(setCalls).catch(() => setCalls([]));
+  }, [campaign, step, tab, run?.last_step]);
   const [edits, setEdits] = useState<any[]>([]);
   const [flyTo, setFlyTo] = useState<{ lat: number; lon: number; zoom?: number; seq: number } | null>(null);
   const [showAllMarkers, setShowAllMarkers] = useState(false);
@@ -127,7 +134,7 @@ export default function App() {
     setRunOpen(false);
     try {
       follow.current = true;
-      setRun(await api.run(campaign, p.advance, p.size, p.pause, p.reroll));
+      setRun(await api.run(campaign, p.advance, p.size, p.pause, p.reroll, !!p.useAi));
     } catch (e) {
       notify(String((e as Error).message), "err");
     }
@@ -284,6 +291,8 @@ export default function App() {
           }}>Restore discarded future ({trash.steps})</button>}
         </>}
         <span className="spacer" />
+        {run?.use_ai && (run.cost_usd ?? 0) > 0 && <span className="runinfo" title="AI cost of the current run">${(run.cost_usd ?? 0).toFixed(2)}</span>}
+        <button onClick={() => setSettingsOpen(true)} title="AI providers, roles and budget">⚙ AI</button>
         <span className="fiction" title={loaded.info.fiction_notice}>AI-generated fiction</span>
       </header>
 
@@ -388,7 +397,7 @@ export default function App() {
           </div>
         </div>
         <div className="tabs">
-          {(["briefing", "chronicle", "orders", "outcomes", "events", "edits", "entities", "factions"] as const).map((t) => (
+          {(["briefing", "chronicle", "orders", "outcomes", "events", "agents", "edits", "entities", "factions"] as const).map((t) => (
             <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
           ))}
           {run?.log?.length ? <span className="muted small runlog" title={run.log.join("\n")}>{run.log[run.log.length - 1]}</span> : null}
@@ -399,6 +408,11 @@ export default function App() {
               {step === 0 ? <p className="muted">Step 0 is the starting situation. Run the game to write the chronicle.</p> : <>
                 <p>{artifacts.chronicle ?? "No chronicle for this step."}</p>
                 {artifacts.key_moments?.length ? <ul>{artifacts.key_moments.map((k: string, i: number) => <li key={i}>◆ {k}</li>)}</ul> : null}
+                {artifacts.public_news?.length ? <><h4>Public news</h4><ul>{artifacts.public_news.map((k: string, i: number) => <li key={i}>{k}</li>)}</ul></> : null}
+                {artifacts.orders && Object.values(artifacts.orders as Record<string, any>).some((od: any) => od.public_statements?.length) && <>
+                  <h4>Statements by the sides</h4>
+                  <ul>{Object.values(artifacts.orders as Record<string, any>).flatMap((od: any) => (od.public_statements ?? []).map((s: any, i: number) =>
+                    <li key={od.faction + i}><b>{state?.factions[od.faction]?.name}</b> ({s.medium}): {s.text}</li>))}</ul></>}
                 {artifacts.warnings?.length ? <p className="muted small">Engine warnings: {artifacts.warnings.join("; ")}</p> : null}
               </>}
             </div>
@@ -407,6 +421,8 @@ export default function App() {
             artifacts.orders ? Object.entries(artifacts.orders as Record<string, any>).map(([f, od]) => (
               <div key={f}>
                 <h4><span className="swatch" style={{ background: state?.factions[f]?.color }} /> {state?.factions[f]?.name ?? f} <span className="muted small">({od.author})</span></h4>
+                {od.assessment && <p className="small"><b>Assessment:</b> {od.assessment}</p>}
+                {od.directives?.length ? <ul className="small">{od.directives.map((d: string, i: number) => <li key={i}>{d}</li>)}</ul> : null}
                 <table className="grid">
                   <thead><tr><th>id</th><th>unit</th><th>type</th><th>objective</th><th>target</th></tr></thead>
                   <tbody>{od.orders.map((o: any) => (
@@ -426,6 +442,22 @@ export default function App() {
                 ))}</tbody>
               </table>
             ) : <p className="muted">No outcomes for this step.</p>
+          )}
+          {tab === "agents" && (
+            calls.length ? (
+              <div className="agents">
+                <table className="grid">
+                  <thead><tr><th>#</th><th>role</th><th>provider · model</th><th>ok</th><th>tries</th><th>tokens in/out</th><th>cache read</th><th>s</th><th>$</th><th>error</th></tr></thead>
+                  <tbody>{calls.map((x) => (
+                    <tr key={x.id} className="link" onClick={() => campaign && api.call(campaign, x.id).then(setCallDetail)}>
+                      <td>{x.id}</td><td>{x.role}</td><td>{x.provider} · {x.model}</td><td className={x.ok ? "ok" : "bad"}>{x.ok ? "ok" : "failed"}</td>
+                      <td>{x.attempts}</td><td>{x.usage.input}/{x.usage.output}</td><td>{x.usage.cache_read}</td><td>{x.latency_s}</td>
+                      <td>{x.cost_usd ? x.cost_usd.toFixed(4) : "0"}</td><td className="small">{x.error?.slice(0, 120)}</td></tr>
+                  ))}</tbody>
+                </table>
+                <p className="muted small">Step total: ${calls.reduce((a, x) => a + (x.cost_usd || 0), 0).toFixed(4)} · click a row for the prompt and the answer</p>
+              </div>
+            ) : <p className="muted">No AI calls in this step (rule-based step, or step 0).</p>
           )}
           {tab === "events" && (
             <div>
@@ -480,6 +512,18 @@ export default function App() {
         </div>
       </footer>
 
+      {settingsOpen && <AISettings onClose={() => setSettingsOpen(false)} notify={notify} />}
+      {callDetail && (
+        <div className="modal-bg" onClick={() => setCallDetail(null)}>
+          <div className="modal calldetail" onClick={(e) => e.stopPropagation()}>
+            <h3>{callDetail.role} · {callDetail.provider} · {callDetail.model} <button className="close" onClick={() => setCallDetail(null)}>×</button></h3>
+            {callDetail.error && <p className="bad">{callDetail.error}</p>}
+            <h4>System</h4><pre>{callDetail.system}</pre>
+            <h4>Prompt</h4><pre>{callDetail.prompt}</pre>
+            <h4>Answer</h4><pre>{callDetail.data ? JSON.stringify(callDetail.data, null, 2) : callDetail.text}</pre>
+          </div>
+        </div>
+      )}
       {runOpen && state && <RunDialog from={`${state.date.replace("T", " ")} (step ${step})`} onRun={startRun} onClose={() => setRunOpen(false)} />}
       {toast && <div className={`toast ${toast.kind}`} onClick={() => setToast(null)}>{toast.text}</div>}
       {confirm && (

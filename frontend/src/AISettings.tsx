@@ -1,0 +1,116 @@
+import { useEffect, useState } from "react";
+import { api } from "./api";
+
+const ROLES = ["faction.leader", "faction.staff", "god.adjudicator", "god.chronicler", "default"];
+const ROLE_HELP: Record<string, string> = {
+  "faction.leader": "Head of state of each side: strategy, statements, notebook",
+  "faction.staff": "General staff of each side: one order per unit",
+  "god.adjudicator": "God: adjudicates each active sector within the dice",
+  "god.chronicler": "God: chronicle and public news of the step",
+  default: "Any other role",
+};
+
+export default function AISettings({ onClose, notify }: { onClose: () => void; notify: (t: string, k?: "ok" | "warn" | "err") => void }) {
+  const [cfg, setCfg] = useState<any>(null);
+  const [hasKey, setHasKey] = useState<Record<string, boolean>>({});
+  const [keys, setKeys] = useState<Record<string, string>>({});
+  const [tests, setTests] = useState<Record<string, any>>({});
+  const [newProv, setNewProv] = useState("");
+
+  useEffect(() => { api.aiConfig().then((r) => { setCfg(r.config); setHasKey(r.has_key); }); }, []);
+  if (!cfg) return null;
+
+  const setProv = (n: string, k: string, v: any) => setCfg({ ...cfg, providers: { ...cfg.providers, [n]: { ...cfg.providers[n], [k]: v } } });
+  const setRoute = (r: string, k: string, v: any) => setCfg({ ...cfg, routing: { ...cfg.routing, [r]: { ...(cfg.routing[r] ?? { provider: Object.keys(cfg.providers)[0] }), [k]: v } } });
+  const save = async () => {
+    try {
+      const r = await api.aiSave(cfg);
+      setCfg(r.config); setHasKey(r.has_key);
+      notify("AI settings saved");
+    } catch (e) { notify(String((e as Error).message), "err"); }
+  };
+  const saveKey = async (n: string) => {
+    await api.aiSecret(n, keys[n] || null);
+    setKeys({ ...keys, [n]: "" });
+    const r = await api.aiConfig();
+    setHasKey(r.has_key);
+    notify(keys[n] ? `Key for ${n} stored locally (config/secrets.local.yaml, not in git)` : `Key for ${n} removed`);
+  };
+  const test = async (n: string) => {
+    setTests({ ...tests, [n]: { running: true } });
+    try { setTests({ ...tests, [n]: await api.aiTest(n) }); }
+    catch (e) { setTests({ ...tests, [n]: { ok: false, error: String((e as Error).message) } }); }
+  };
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal settings" onClick={(e) => e.stopPropagation()}>
+        <h3>AI settings <button className="close" onClick={onClose}>×</button></h3>
+        <h4>Providers</h4>
+        <table className="grid">
+          <thead><tr><th>name</th><th>type</th><th>base URL</th><th>model</th><th>key env</th><th>JSON</th><th>effort</th><th>parallel</th><th>key</th><th></th></tr></thead>
+          <tbody>{Object.entries(cfg.providers as Record<string, any>).map(([n, p]) => (
+            <tr key={n}>
+              <td><b>{n}</b></td>
+              <td><select value={p.type} onChange={(e) => setProv(n, "type", e.target.value)}>
+                <option value="anthropic">anthropic</option><option value="openai_compatible">openai_compatible</option></select></td>
+              <td>{p.type !== "anthropic" && <input value={p.base_url ?? ""} onChange={(e) => setProv(n, "base_url", e.target.value)} style={{ width: 210 }} />}</td>
+              <td><input value={p.model ?? ""} placeholder={p.type === "anthropic" ? "per role" : "auto"} onChange={(e) => setProv(n, "model", e.target.value)} style={{ width: 110 }} /></td>
+              <td><input value={p.api_key_env ?? ""} placeholder={p.type === "anthropic" ? "ANTHROPIC_API_KEY" : ""} onChange={(e) => setProv(n, "api_key_env", e.target.value)} style={{ width: 120 }} /></td>
+              <td>{p.type !== "anthropic" && <select value={p.json_mode ?? "json_schema"} onChange={(e) => setProv(n, "json_mode", e.target.value)}>
+                <option>json_schema</option><option>json_object</option><option>none</option></select>}</td>
+              <td>{p.type !== "anthropic" && <select value={p.reasoning_effort ?? ""} onChange={(e) => setProv(n, "reasoning_effort", e.target.value || undefined)}>
+                <option value="">-</option><option>none</option><option>low</option><option>medium</option><option>high</option></select>}</td>
+              <td><input type="number" min={1} max={16} value={p.max_concurrency ?? 2} onChange={(e) => setProv(n, "max_concurrency", Number(e.target.value))} style={{ width: 46 }} /></td>
+              <td>{p.type === "anthropic" ? <span className="muted small">env / ant login</span> : <span className="nowrap">
+                <input type="password" placeholder={hasKey[n] ? "•••• set" : "none"} value={keys[n] ?? ""} onChange={(e) => setKeys({ ...keys, [n]: e.target.value })} style={{ width: 80 }} />
+                <button onClick={() => saveKey(n)}>set</button></span>}</td>
+              <td className="nowrap"><button onClick={() => test(n)}>Test</button> {tests[n] && (tests[n].running ? "…" :
+                <span className={tests[n].ok ? "ok" : "bad"} title={tests[n].error ?? JSON.stringify(tests[n].answer)}>
+                  {tests[n].ok ? `ok ${tests[n].latency_s}s ${tests[n].model}` : `failed: ${String(tests[n].error).slice(0, 80)}`}</span>)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        <div className="row">
+          <input placeholder="new provider name, e.g. gpu2" value={newProv} onChange={(e) => setNewProv(e.target.value.replace(/[^a-z0-9_]/gi, ""))} />
+          <button disabled={!newProv || cfg.providers[newProv]} onClick={() => {
+            setCfg({ ...cfg, providers: { ...cfg.providers, [newProv]: { type: "openai_compatible", base_url: "http://127.0.0.1:8080/v1", model: "auto", json_mode: "json_schema", max_concurrency: 1 } } });
+            setNewProv("");
+          }}>Add provider</button>
+        </div>
+        <h4>Roles</h4>
+        <table className="grid">
+          <thead><tr><th>role</th><th>provider</th><th>model</th><th>effort</th><th>max tokens</th><th></th></tr></thead>
+          <tbody>{ROLES.map((r) => {
+            const x = cfg.routing[r] ?? {};
+            const prov = cfg.providers[x.provider];
+            return (
+              <tr key={r}>
+                <td><b>{r}</b></td>
+                <td><select value={x.provider ?? ""} onChange={(e) => setRoute(r, "provider", e.target.value)}>
+                  {Object.keys(cfg.providers).map((n) => <option key={n}>{n}</option>)}</select></td>
+                <td><input value={x.model ?? ""} placeholder={prov?.type === "anthropic" ? "claude-opus-5-5" : "provider default"}
+                  onChange={(e) => setRoute(r, "model", e.target.value || undefined)} style={{ width: 140 }} /></td>
+                <td>{prov?.type === "anthropic"
+                  ? <select value={x.effort ?? "medium"} onChange={(e) => setRoute(r, "effort", e.target.value)}>
+                      <option>low</option><option>medium</option><option>high</option><option>xhigh</option></select>
+                  : <select value={x.reasoning_effort ?? ""} onChange={(e) => setRoute(r, "reasoning_effort", e.target.value || undefined)}>
+                      <option value="">-</option><option>none</option><option>low</option><option>medium</option><option>high</option></select>}</td>
+                <td><input type="number" min={500} max={64000} step={500} value={x.max_tokens ?? 8000} onChange={(e) => setRoute(r, "max_tokens", Number(e.target.value))} style={{ width: 70 }} /></td>
+                <td className="muted small">{ROLE_HELP[r]}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+        <h4>Budget</h4>
+        <div className="row">
+          <label>per step $ <input type="number" step={0.5} min={0} value={cfg.budget?.max_usd_per_step ?? 5} onChange={(e) => setCfg({ ...cfg, budget: { ...cfg.budget, max_usd_per_step: Number(e.target.value) } })} style={{ width: 70 }} /></label>
+          <label>per run $ <input type="number" step={1} min={0} value={cfg.budget?.max_usd_per_run ?? 50} onChange={(e) => setCfg({ ...cfg, budget: { ...cfg.budget, max_usd_per_run: Number(e.target.value) } })} style={{ width: 70 }} /></label>
+          <label className="check"><input type="checkbox" checked={cfg.fallback_to_rules !== false} onChange={(e) => setCfg({ ...cfg, fallback_to_rules: e.target.checked })} /> fall back to rules when an agent fails</label>
+        </div>
+        <p className="muted small">Claude: sign in on this computer with <code>ant auth login</code> (or set ANTHROPIC_API_KEY) and restart the server. Without credentials the God roles fall back to the rule engine.</p>
+        <div className="row"><button className="active" onClick={save}>Save</button><button onClick={onClose}>Close</button></div>
+      </div>
+    </div>
+  );
+}

@@ -79,3 +79,11 @@ tr.undone { color: #aaa; text-decoration: line-through; }
 .modal.run { min-width: 380px; }
 .modal.run .form label { grid-template-columns: 100px 1fr; }
 h4 .swatch { vertical-align: -1px; }
+
+/* M3: AI settings and agent log */
+.modal.settings { max-width: 96vw; max-height: 90vh; overflow: auto; }
+.modal.settings td { white-space: nowrap; }
+.modal.calldetail { width: 900px; max-width: 94vw; max-height: 90vh; overflow: auto; }
+.modal.calldetail pre { white-space: pre-wrap; background: #f6f5f0; border: 1px solid #e2dfd3; padding: 6px; font-size: 11px; max-height: 300px; overflow: auto; }
+.ok { color: #2f7d4f; } .bad { color: #a3261e; }
+.nowrap { white-space: nowrap; }

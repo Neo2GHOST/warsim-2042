@@ -12,7 +12,18 @@ campaign storage (one timeline, undo/redo, discarded-future trash), start map "D
 scenario F, the GUI with map, layers, inspector and God-mode editor, and the step loop with
 rule-based stand-ins for all agents (orders, A* movement, combat, artillery, random events, weather,
 chronicle), the Run dialog (advance by / step size / pause on), playback and "regenerate from here".
-The AI agents (M3) come next.
+M3: AI agents. Each side has a Leader (strategy, statements, notebook) and a Staff (one order per unit)
+on a local OpenAI-compatible server (Strata); the God roles are an Adjudicator per active sector (Claude,
+bounded by the dice) and a Chronicler. Providers, role routing and budget are set in the GUI (⚙ AI) or in
+`config/ai.yaml`; every call is logged (tab "agents"). Any agent that fails falls back to the rules.
+
+Claude needs credentials on the machine that runs the server: `ant auth login` (Anthropic CLI, browser
+sign-in to the Claude Console) or the environment variable `ANTHROPIC_API_KEY`; restart the server
+afterwards. A key for a local server can be set in ⚙ AI; it is stored in `config/secrets.local.yaml`
+(not in git).
+
+`tools/ai_step_smoke.py` runs one AI step from the command line (`--god-local` routes the adjudicator to
+the local model, `--rules-orders` forces fighting).
 
 ## Setup (Windows, PowerShell)
 

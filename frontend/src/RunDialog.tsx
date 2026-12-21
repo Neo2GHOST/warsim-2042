@@ -6,7 +6,7 @@ const PRESETS: [string, number, string][] = [["Detailed", 7, "1d"], ["Campaign",
 const PAUSES: [string, string][] = [["key_moment", "key moment"], ["big_battle", "battle with 500+ casualties"],
   ["objective_lost", "objective changes hands"], ["warning", "engine warning"]];
 
-export type RunParams = { advance: number; size: string; pause: string[]; reroll: boolean };
+export type RunParams = { advance: number; size: string; pause: string[]; reroll: boolean; useAi?: boolean };
 
 export default function RunDialog({ from, onRun, onClose }: {
   from: string; onRun: (p: RunParams) => void; onClose: () => void;
@@ -36,8 +36,11 @@ export default function RunDialog({ from, onRun, onClose }: {
               onChange={(e) => setP({ ...p, pause: e.target.checked ? [...p.pause, k] : p.pause.filter((x) => x !== k) })} /> {l}</label>
           ))}
           <label className="check"><input type="checkbox" checked={p.reroll} onChange={(e) => setP({ ...p, reroll: e.target.checked })} /> reroll dice (new random outcomes)</label>
+          <label className="check"><input type="checkbox" checked={!!p.useAi} onChange={(e) => setP({ ...p, useAi: e.target.checked })} /> <b>use AI agents</b> (providers and roles from AI settings)</label>
         </div>
-        <p className="muted">{steps} step(s) of {SIZES.find((s) => s[0] === p.size)?.[1]}. M2 runs rule-based stand-ins for all agents: no AI calls, no cost.</p>
+        <p className="muted">{steps} step(s) of {SIZES.find((s) => s[0] === p.size)?.[1]}. {p.useAi
+          ? "AI agents: local models are free but take about 1-3 minutes per step; Claude roles cost money (budget in AI settings). Failed agents fall back to the rules."
+          : "Rule-based stand-ins for all agents: no AI calls, no cost."}</p>
         <div className="row">
           <button className="active" onClick={go}>▶ Run {steps} step(s)</button>
           <button onClick={onClose}>Cancel</button>
