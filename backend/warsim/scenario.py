@@ -38,6 +38,7 @@ def build_initial_state(world: WorldBase, start: dict, catastrophe: dict | None 
     st = WorldState(date=date)
     for f in start["factions"]:
         st.factions[f["id"]] = Faction.model_validate(f)
+    st.wars = [list(p) for p in start.get("wars", [])]
 
     # territories: centroid of each land cell, highest priority wins
     terr = sorted(start.get("territories", []), key=lambda t: t.get("priority", 0))

@@ -90,6 +90,7 @@ class Marker(Strict):
     radius_km: float | None = None
     faction: str | None = None              # who caused it, if known
     step: int = 0                           # step in which it appeared
+    date: str | None = None                 # game date/time it happened
     ttl_days: float | None = None           # None = default for type
     significance: float = Field(0.5, ge=0, le=1)
     casualties: dict[str, int] = {}         # e.g. {"kia": 12, "wia": 30}
@@ -116,6 +117,7 @@ class WorldState(Strict):
     control: dict[str, Literal["contested", "grey"]] = {}
     terrain: dict[str, str] = {}            # h3 cell -> terrain override
     factions: dict[str, Faction] = {}
+    wars: list[list[str]] = []              # pairs of faction ids at war
     entities: dict[str, Entity] = {}
     markers: dict[str, Marker] = {}
     objectives: dict[str, Objective] = {}

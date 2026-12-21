@@ -1,0 +1,172 @@
+"""One step of the game (design 3.4): P1 orders, P2 preprocess, P3-P5 adjudication and resolution,
+P8 chronicle, P9 commit. In M2 all phases are rule-based; M3 replaces P1, P3, P5, P7 and P8 with agents."""
+from __future__ import annotations
+
+import datetime as dt
+import random
+from dataclasses import dataclass
+
+from ..core.ops import apply_ops
+from ..core.schemas import (AddMarker, MARKER_TTL, MoveEntity, RemoveMarker, SetControl, SetObjective, SetOwner,
+                            UpdateEntity, WorldState)
+from ..core.world import WorldBase
+from . import adjudicate as A
+from .events import draw_events, draw_weather, load_table
+from .factions_rule import faction_orders
+
+
+def parse_date(s: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(s if "T" in s else s + "T00:00")
+
+
+def fmt_date(d: dt.datetime) -> str:
+    return d.strftime("%Y-%m-%d") if d.hour == 0 and d.minute == 0 else d.strftime("%Y-%m-%dT%H:%M")
+
+
+@dataclass
+class StepResult:
+    state: WorldState
+    artifacts: dict
+    key_moments: list[str]
+    warnings: list[str]
+
+
+def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, seed: int, scenario_id: str = "F") -> StepResult:
+    rng = random.Random(seed)
+    table = load_table(scenario_id)
+    start = parse_date(state.date)
+    end = start + dt.timedelta(days=days)
+    st = state.model_copy(deep=True)
+    weather = draw_weather(table, state.date, rng)
+    c = A.Ctx(world=world, st=st, rng=rng, days=days, step_no=step_no, date=fmt_date(end), weather=weather)
+
+    # P1: faction orders (rule-based stand-in for the faction agents)
+    playable = sorted(f.id for f in st.factions.values() if f.playable)
+    orders = {f: faction_orders(world, state, f, rng, days) for f in playable}
+    all_orders = [o for f in playable for o in orders[f]["orders"]]
+
+    # P2: dice for random events, then effects that act before orders
+    events = draw_events(table, world, state, days, rng)
+    A.apply_events(c, events, "before")
+
+    # P3-P5: movement, fires, attacks, skirmishes, events, upkeep
+    attacks = A.execute_movement(c, all_orders)
+    A.execute_fires(c, all_orders)
+    A.execute_attacks(c, attacks)
+    engaged = {a["attacker"] for a in attacks} | {a["target"] for a in attacks}
+    A.execute_skirmishes(c, engaged)
+    applied_events = A.apply_events(c, events, "after")
+    A.weather_marker(c)
+    A.upkeep(c)
+    _objective_changes(c, state)
+    _prune_markers(c, end)
+
+    ops = diff_ops(state, c.st)
+    res = apply_ops(state, ops, world, strict=True, step_days=days)
+    warnings = list(c.warnings)
+    if not res.ok:
+        # keep every operation that is valid on its own, report the rest
+        new = state
+        for op in ops:
+            r = apply_ops(new, [op], world, strict=True, step_days=days)
+            if r.ok:
+                new = r.state
+            else:
+                warnings.extend(r.errors)
+        res_state = new
+    else:
+        res_state = res.state
+        warnings.extend(res.warnings)
+    res_state.date = fmt_date(end)
+
+    chronicle = write_chronicle(world, state, res_state, c, applied_events, orders)
+    artifacts = {
+        "orders": orders, "weather": weather, "events": applied_events, "outcomes": c.outcomes, "dice": c.dice,
+        "chronicle": chronicle, "key_moments": c.key_moments, "warnings": warnings,
+        "ops": [o.model_dump(mode="json") for o in ops],
+    }
+    return StepResult(state=res_state, artifacts=artifacts, key_moments=c.key_moments, warnings=warnings)
+
+
+def _objective_changes(c: A.Ctx, before: WorldState) -> None:
+    for o in c.st.objectives.values():
+        cell = c.world.cell_of(o.position.lat, o.position.lon)
+        a, b = before.owner.get(cell), c.st.owner.get(cell)
+        if a != b and b:
+            c.key_moments.append(f"{o.name} passed from {a or 'no one'} to {b}")
+
+
+def _prune_markers(c: A.Ctx, end: dt.datetime) -> None:
+    """Drop markers long past their display time from the live state (they stay in earlier steps)."""
+    for mid in list(c.st.markers):
+        m = c.st.markers[mid]
+        if not m.date:
+            continue
+        age = (end - parse_date(m.date)).total_seconds() / 86400
+        ttl = (m.ttl_days or MARKER_TTL.get(m.type, 3)) * (0.5 + m.significance)
+        if age > 3 * max(ttl, 1) and not m.key_moment:
+            del c.st.markers[mid]
+
+
+def diff_ops(a: WorldState, b: WorldState) -> list:
+    """Map operations that turn state a into state b (entities, markers, ownership, control, objectives)."""
+    ops: list = []
+    for eid, e in b.entities.items():
+        old = a.entities.get(eid)
+        if old is None:
+            continue
+        if (old.position.lat, old.position.lon) != (e.position.lat, e.position.lon):
+            ops.append(MoveEntity(op="move_entity", id=eid, position=e.position, path=e.path, activity=e.activity,
+                                  destination=e.destination))
+        fields = {}
+        for k in ("activity", "near_anchor", "strength", "destination"):
+            nv, ov = getattr(e, k), getattr(old, k)
+            if nv != ov:
+                fields[k] = nv.model_dump() if hasattr(nv, "model_dump") else nv
+        if fields:
+            ops.append(UpdateEntity(op="update_entity", id=eid, fields=fields))
+    for mid, m in b.markers.items():
+        if mid not in a.markers:
+            ops.append(AddMarker(op="add_marker", marker=m))
+    for mid in a.markers:
+        if mid not in b.markers:
+            ops.append(RemoveMarker(op="remove_marker", id=mid))
+    by_owner: dict[str | None, list[str]] = {}
+    for cell in set(a.owner) | set(b.owner):
+        if a.owner.get(cell) != b.owner.get(cell):
+            by_owner.setdefault(b.owner.get(cell), []).append(cell)
+    for owner, cells in by_owner.items():
+        ops.append(SetOwner(op="set_owner", cells=sorted(cells), owner=owner, reason="ground changed hands"))
+    by_ctl: dict[str, list[str]] = {}
+    for cell in set(a.control) | set(b.control):
+        if a.control.get(cell) != b.control.get(cell):
+            by_ctl.setdefault(b.control.get(cell, "firm"), []).append(cell)
+    for ctl, cells in by_ctl.items():
+        ops.append(SetControl(op="set_control", cells=sorted(cells), control=ctl))
+    for oid, o in b.objectives.items():
+        if a.objectives.get(oid) and a.objectives[oid].status != o.status:
+            ops.append(SetObjective(op="set_objective", id=oid, fields={"status": o.status}))
+    return ops
+
+
+def write_chronicle(world: WorldBase, before: WorldState, after: WorldState, c: A.Ctx, events: list[dict], orders: dict) -> str:
+    """Plain English staff-style summary (rule-based stand-in for the Chronicler agent)."""
+    lines = [f"{after.date}: {c.weather['type']} weather ({c.weather['season']})."]
+    battles = [o for o in c.outcomes if o["type"] == "battle"]
+    strikes = [o for o in c.outcomes if o["type"] == "strike" and o["result"] == "hit"]
+    if battles:
+        lines += [o["text"] for o in battles]
+    else:
+        lines.append("No major ground engagements.")
+    if strikes:
+        lines.append(f"{len(strikes)} effective artillery or rocket strikes.")
+    sk = [o for o in c.outcomes if o["type"] == "skirmish"]
+    if sk:
+        lines.append(f"{len(sk)} minor exchanges of fire along the line of contact.")
+    for ev in events:
+        lines.append(ev.get("text", ev["label"]))
+    for f, od in orders.items():
+        att = sum(1 for o in od["orders"] if o["type"] == "attack")
+        if att:
+            lines.append(f"{after.factions[f].name} ordered {att} attack(s).")
+    return " ".join(lines)

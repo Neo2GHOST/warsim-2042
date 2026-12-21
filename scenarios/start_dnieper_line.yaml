@@ -31,6 +31,9 @@ factions:
   - {id: ANA, name: Anatolian Maritime Authority, short: Anatolian, kind: external, color: "#b0566f",
      description: "Controls the Bosporus; beyond the map."}
 
+wars:
+  - [DNU, EDR]
+
 territories:
   - {owner: DAN, priority: 1, ring: [[21.0,46.3],[22.1,48.4],[23.0,48.0],[24.9,47.7],[26.5,48.0],[27.3,48.3],[28.4,48.1],[29.6,47.4],[29.6,46.2],[30.0,45.5],[29.7,44.8],[28.6,43.7],[28.0,42.0],[22.4,42.3],[22.6,44.2],[21.0,44.8]]}
   - {owner: VIS, priority: 1, ring: [[20.0,49.2],[22.6,49.1],[22.9,49.6],[23.6,50.4],[23.6,52.2],[24.0,53.5],[26.5,53.9],[28.2,56.2],[28.0,58.0],[20.0,58.0]]}
@@ -61,24 +64,24 @@ off_map_regions:
 entities:
   # --- Dnieper Union
   - {id: DNU-PRES, faction: DNU, kind: person, name: "President Oksana Varta", role: president, significant: true, at: {anchor: Kyiv}}
-  - {id: DNU-GS, faction: DNU, kind: unit, name: "General Staff", echelon: command, symbol: "SFGPUH----AL---", significant: true, at: {anchor: Kyiv}}
-  - {id: DNU-OC-EAST, faction: DNU, kind: unit, name: "Operational Command East", echelon: corps, symbol: "SFGPUCI---AJ---", parent: DNU-GS, at: {anchor: Poltava}}
+  - {id: DNU-GS, faction: DNU, kind: unit, name: "General Staff", echelon: command, symbol: "SFGPUCI---AL---", significant: true, at: {anchor: Kyiv}, strength: {personnel: 900, vehicles: 60}}
+  - {id: DNU-OC-EAST, faction: DNU, kind: unit, name: "Operational Command East", echelon: corps, symbol: "SFGPUCI---AJ---", parent: DNU-GS, at: {anchor: Poltava}, strength: {personnel: 600, vehicles: 40}}
   - {id: DNU-72MB, faction: DNU, name: "72nd Mechanized Brigade", echelon: brigade, symbol: "SFGPUCIZ---H---", parent: DNU-OC-EAST, at: {anchor: Kharkiv, dir: E, km: 12}, strength: {personnel: 3100, vehicles: 150, morale: 0.66, supply_days: 5}}
   - {id: DNU-14AB, faction: DNU, name: "14th Artillery Brigade", echelon: brigade, symbol: "SFGPUCF----H---", parent: DNU-OC-EAST, at: {anchor: Chuhuiv}, strength: {personnel: 1800, vehicles: 90, morale: 0.7, supply_days: 6}}
   - {id: DNU-3TB, faction: DNU, name: "3rd Tank Brigade", echelon: brigade, symbol: "SFGPUCA----H---", parent: DNU-OC-EAST, at: {anchor: Balakliia, dir: W, km: 8}, strength: {personnel: 2200, vehicles: 120, morale: 0.62, supply_days: 4}}
   - {id: DNU-21IB, faction: DNU, name: "21st Infantry Brigade", echelon: brigade, symbol: "SFGPUCI----H---", parent: DNU-OC-EAST, at: {anchor: Izium}, strength: {personnel: 3400, vehicles: 60, morale: 0.6, supply_days: 4}}
-  - {id: DNU-OC-SOUTH, faction: DNU, kind: unit, name: "Operational Command South", echelon: corps, symbol: "SFGPUCI---AJ---", parent: DNU-GS, at: {anchor: Zaporizhzhia}}
+  - {id: DNU-OC-SOUTH, faction: DNU, kind: unit, name: "Operational Command South", echelon: corps, symbol: "SFGPUCI---AJ---", parent: DNU-GS, at: {anchor: Zaporizhzhia}, strength: {personnel: 600, vehicles: 40}}
   - {id: DNU-55MB, faction: DNU, name: "55th Mechanized Brigade", echelon: brigade, symbol: "SFGPUCIZ---H---", parent: DNU-OC-SOUTH, at: {anchor: Pokrovsk}, strength: {personnel: 2900, vehicles: 130, morale: 0.64, supply_days: 5}}
   - {id: DNU-9MAR, faction: DNU, name: "9th Marine Brigade", echelon: brigade, symbol: "SFGPUCIA---H---", parent: DNU-OC-SOUTH, at: {anchor: Berdiansk}, strength: {personnel: 2100, vehicles: 70, morale: 0.72, supply_days: 6}}
   - {id: DNU-RES1, faction: DNU, name: "1st Reserve Division", echelon: division, symbol: "SFGPUCI----I---", parent: DNU-GS, at: {anchor: Dnipro}, strength: {personnel: 7800, vehicles: 180, morale: 0.58, supply_days: 8}}
   # --- Eastern Directorate
   - {id: EDR-DIR, faction: EDR, kind: person, name: "Director-General Arkady Velin", role: head of state, significant: true, at: {anchor: Voronezh}}
-  - {id: EDR-HQ, faction: EDR, kind: unit, name: "Directorate Supreme Command", echelon: command, symbol: "SHGPUH----AL---", significant: true, at: {anchor: Voronezh}}
-  - {id: EDR-1A, faction: EDR, name: "1st Guards Army", echelon: army, symbol: "SHGPUCI---AK---", parent: EDR-HQ, at: {anchor: Belgorod}}
+  - {id: EDR-HQ, faction: EDR, kind: unit, name: "Directorate Supreme Command", echelon: command, symbol: "SHGPUCI---AL---", significant: true, at: {anchor: Voronezh}, strength: {personnel: 900, vehicles: 60}}
+  - {id: EDR-1A, faction: EDR, name: "1st Guards Army", echelon: army, symbol: "SHGPUCI---AK---", parent: EDR-HQ, at: {anchor: Belgorod}, strength: {personnel: 800, vehicles: 50}}
   - {id: EDR-11MB, faction: EDR, name: "11th Motor Rifle Brigade", echelon: brigade, symbol: "SHGPUCIZ---H---", parent: EDR-1A, at: {anchor: Vovchansk, dir: NE, km: 10}, strength: {personnel: 3300, vehicles: 160, morale: 0.63, supply_days: 4}}
   - {id: EDR-4TB, faction: EDR, name: "4th Tank Brigade", echelon: brigade, symbol: "SHGPUCA----H---", parent: EDR-1A, at: {anchor: Valuyki}, strength: {personnel: 2400, vehicles: 140, morale: 0.6, supply_days: 3}}
   - {id: EDR-7AB, faction: EDR, name: "7th Rocket Artillery Brigade", echelon: brigade, symbol: "SHGPUCFR---H---", parent: EDR-1A, at: {anchor: Kupiansk, dir: E, km: 25}, strength: {personnel: 1600, vehicles: 80, morale: 0.68, supply_days: 4}}
-  - {id: EDR-2A, faction: EDR, name: "2nd Don Army", echelon: army, symbol: "SHGPUCI---AK---", parent: EDR-HQ, at: {anchor: Rostov-on-Don}}
+  - {id: EDR-2A, faction: EDR, name: "2nd Don Army", echelon: army, symbol: "SHGPUCI---AK---", parent: EDR-HQ, at: {anchor: Rostov-on-Don}, strength: {personnel: 800, vehicles: 50}}
   - {id: EDR-19MB, faction: EDR, name: "19th Motor Rifle Brigade", echelon: brigade, symbol: "SHGPUCIZ---H---", parent: EDR-2A, at: {anchor: Horlivka}, strength: {personnel: 3000, vehicles: 140, morale: 0.61, supply_days: 4}}
   - {id: EDR-23IB, faction: EDR, name: "23rd Rifle Brigade", echelon: brigade, symbol: "SHGPUCI----H---", parent: EDR-2A, at: {anchor: Makiivka}, strength: {personnel: 3600, vehicles: 70, morale: 0.57, supply_days: 3}}
   - {id: EDR-31MB, faction: EDR, name: "31st Motor Rifle Brigade", echelon: brigade, symbol: "SHGPUCIZ---H---", parent: EDR-2A, at: {anchor: Mariupol}, strength: {personnel: 2800, vehicles: 120, morale: 0.62, supply_days: 5}}

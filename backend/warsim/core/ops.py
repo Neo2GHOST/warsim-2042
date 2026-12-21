@@ -45,8 +45,12 @@ def _check_cells(world: WorldBase, cells: list[str], i: int, errors: list[str]) 
 def _path_terrain_issue(world: WorldBase, st: WorldState, kind: str, pts: list[tuple[float, float]]) -> str | None:
     if kind in WATER_KINDS and kind not in LAND_FORBIDDEN:
         return None
+    # the start and end cells are exempt: coastal towns can sit in a mostly-sea hex
+    ends = {world.cell_of(*pts[0]), world.cell_of(*pts[-1])}
     for a, b in zip(pts, pts[1:]):
         for lat, lon in interpolate(a[0], a[1], b[0], b[1], 4.0):
+            if world.cell_of(lat, lon) in ends:
+                continue
             t = world.terrain_at(world.cell_of(lat, lon), st.terrain)
             if t is None:
                 continue
@@ -84,7 +88,8 @@ def apply_ops(state: WorldState, ops: list, world: WorldBase, *, strict: bool = 
                     continue
                 pts = [(e.position.lat, e.position.lon)] + [tuple(p) for p in op.path] + [(op.position.lat, op.position.lon)]
                 dist = sum(haversine_km(a[0], a[1], b[0], b[1]) for a, b in zip(pts, pts[1:]))
-                limit = SPEED_KM_DAY.get(e.kind, 35) * step_days
+                from ..engine.rules import SPEED, unit_type  # local import: engine depends on core
+                limit = max(SPEED_KM_DAY.get(e.kind, 35), SPEED.get(unit_type(e, st), 0)) * step_days * 1.15 + 15
                 if dist > limit:
                     (errors if strict else warnings).append(
                         f"op {i}: {e.id} moves {dist:.0f} km, limit {limit:.0f} km for {e.kind} in {step_days:g} day(s)")

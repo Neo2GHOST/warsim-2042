@@ -12,6 +12,7 @@ import json
 import random
 import re
 import sqlite3
+import threading
 import time
 import zlib
 from contextlib import contextmanager
@@ -64,6 +65,7 @@ def _hash(data: bytes) -> str:
 class Campaign:
     def __init__(self, path: Path):
         self.path = path
+        self.lock = threading.RLock()   # one connection shared by the API and the run thread
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
@@ -79,7 +81,7 @@ class Campaign:
         d.mkdir(parents=True, exist_ok=True)
         c = cls(d / "campaign.db")
         with c.tx():
-            for k, v in {**meta, "name": name, "created": time.time()}.items():
+            for k, v in {"seed": random.randrange(2**31), **meta, "name": name, "created": time.time()}.items():
                 c.db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (k, json.dumps(v)))
             h = c.put_blob(initial.model_dump(mode="json"))
             c.db.execute("INSERT INTO steps VALUES (0, ?, ?, 0, 'done', ?, ?, ?)",
@@ -138,8 +140,40 @@ class Campaign:
         for r in rows:
             d = dict(r)
             d["edits"] = self.db.execute("SELECT COUNT(*) FROM edits WHERE step_no = ? AND undone = 0", (r["step_no"],)).fetchone()[0]
+            km = self.db.execute("SELECT blob FROM artifacts WHERE step_no = ? AND phase = 'P8' AND kind = 'key_moments'",
+                                 (r["step_no"],)).fetchone()
+            d["key_moments"] = self.get_blob(km["blob"]) if km else []
             out.append(d)
         return out
+
+    def step_seed(self, step_no: int, reroll: bool = False) -> int:
+        """Deterministic dice per step (design 3.2): same seed when a step is regenerated unless rerolled."""
+        if reroll:
+            return random.randrange(2**31)
+        base = self.meta().get("seed", 12345)
+        return int(hashlib.sha256(f"{base}:{step_no}".encode()).hexdigest()[:8], 16)
+
+    # ------------------------------------------------ artifacts (design 3.4)
+    PHASE_OF = {"orders": "P1", "weather": "P2", "events": "P2", "dice": "P2", "outcomes": "P5", "ops": "P5",
+                "warnings": "P5", "chronicle": "P8", "key_moments": "P8"}
+
+    def put_artifacts(self, step_no: int, artifacts: dict, author: str = "rules") -> None:
+        for kind, data in artifacts.items():
+            h = self.put_blob(data)
+            self.db.execute("INSERT OR REPLACE INTO artifacts VALUES (?, ?, ?, ?, 0, ?, ?)",
+                            (step_no, self.PHASE_OF.get(kind, "P9"), kind, h, author, time.time()))
+
+    def artifacts(self, step_no: int) -> dict:
+        rows = self.db.execute("SELECT kind, blob, locked, author FROM artifacts WHERE step_no = ?", (step_no,)).fetchall()
+        return {r["kind"]: self.get_blob(r["blob"]) for r in rows}
+
+    def truncate_after(self, step_no: int) -> int:
+        """Discard all steps after step_no into the trash (regenerate the future from here)."""
+        later = self.later_steps(step_no)
+        if later:
+            with self.tx():
+                self._discard_after(step_no)
+        return later
 
     def last_step(self) -> int:
         return self.db.execute("SELECT MAX(step_no) FROM steps").fetchone()[0]
@@ -150,12 +184,15 @@ class Campaign:
             raise CampaignError(f"step {step_no} not found")
         return WorldState.model_validate(self.get_blob(r["state_hash"]))
 
-    def append_step(self, state: WorldState, date_from: str, days: float, seed: int | None = None) -> int:
+    def append_step(self, state: WorldState, date_from: str, days: float, seed: int | None = None,
+                    artifacts: dict | None = None, author: str = "rules") -> int:
         n = self.last_step() + 1
         with self.tx():
             h = self.put_blob(state.model_dump(mode="json"))
             self.db.execute("INSERT INTO steps VALUES (?, ?, ?, ?, 'done', ?, ?, ?)",
                             (n, date_from, state.date, days, seed if seed is not None else random.randrange(2**31), h, time.time()))
+            if artifacts:
+                self.put_artifacts(n, artifacts, author)
         return n
 
     # ------------------------------------------------ editing (design 3.2)
