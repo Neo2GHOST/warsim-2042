@@ -4,6 +4,7 @@ import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from
 import Inspector from "./Inspector";
 import ToolsPanel from "./ToolsPanel";
 import type { Marker, Op, Place, StepInfo, WorldBase, WorldState } from "./types";
+import type { IconStyle } from "./icons";
 
 type Loaded = { base: WorldBase; places: Place[]; geo: Record<string, GeoJSON.FeatureCollection>; info: any };
 
@@ -14,7 +15,7 @@ const DEFAULT_LAYERS: Layers = {
 
 const DEFAULT_TOOL: Tool = {
   mode: "select", owner: "DNU", terrain: "forest", control: "grey", radius: 0, markerType: "fire",
-  entity: { faction: "DNU", kind: "unit", name: "", echelon: "brigade", symbol: "SFGPUCI----H---" },
+  entity: { faction: "DNU", kind: "unit", name: "", echelon: "brigade", symbol: "SFGPUCI----H---", unit_type: "infantry" },
 };
 
 function daysBetween(a: string, b: string): number {
@@ -43,6 +44,8 @@ export default function App() {
   const [flyTo, setFlyTo] = useState<{ lat: number; lon: number; zoom?: number; seq: number } | null>(null);
   const [showAllMarkers, setShowAllMarkers] = useState(false);
   const [newName, setNewName] = useState("Campaign 1");
+  const [iconStyle, setIconStyle] = useState<IconStyle>(() => (localStorage.getItem("warsim.iconStyle") as IconStyle) || "pictorial");
+  useEffect(() => { localStorage.setItem("warsim.iconStyle", iconStyle); }, [iconStyle]);
 
   // ------------------------------------------------------------ boot
   useEffect(() => {
@@ -216,6 +219,8 @@ export default function App() {
               <label key={k} className="check"><input type="checkbox" checked={layers[k]}
                 onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} /> {k}</label>
             ))}
+            <label>Unit icons <select value={iconStyle} onChange={(e) => setIconStyle(e.target.value as IconStyle)}>
+              <option value="pictorial">pictorial</option><option value="app6">military (APP-6)</option></select></label>
             <label className="check"><input type="checkbox" checked={showAllMarkers} onChange={(e) => setShowAllMarkers(e.target.checked)} /> show faded markers</label>
           </section>
           <section>
@@ -236,7 +241,7 @@ export default function App() {
         {state ? (
           <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} layers={layers}
             tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={setSelection}
-            onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} />
+            onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle} />
         ) : <div className="splash">Create or open a campaign.</div>}
         <div className="statusbar">
           {cursor ? <>

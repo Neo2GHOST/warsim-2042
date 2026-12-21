@@ -1,5 +1,8 @@
 import ms from "milsymbol";
 import type { Entity, Faction, Marker, Objective } from "./types";
+import { pictorialSvg, UNIT_TYPES } from "./unitIcons";
+
+(window as any).__warsimIcons = { pictorialSvg, UNIT_TYPES }; // debugging aid: icon gallery
 
 const DEFAULT_SIDC: Record<string, string> = {
   unit: "SFGPUCI----H---", detachment: "SFGPUCR----E---", convoy: "SFGPUSS--------", ship: "SFSPCL---------",
@@ -14,15 +17,30 @@ export function affiliation(entityFaction: string, viewer: string | null, factio
   return f && f.playable ? "H" : "N";
 }
 
-export function entityIcon(e: Entity, viewer: string | null, factions: Record<string, Faction>, size = 26): HTMLElement {
+export type IconStyle = "pictorial" | "app6";
+
+export function entityIcon(e: Entity, viewer: string | null, factions: Record<string, Faction>, size = 26,
+                           style: IconStyle = "pictorial"): HTMLElement {
   const el = document.createElement("div");
   el.className = "ent-icon";
   if (e.kind === "person") {
     const color = factions[e.faction]?.color ?? "#777";
     const initials = e.name.split(/\s+/).filter(Boolean).slice(-1)[0]?.[0] ?? "?";
-    el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="${color}" stroke="#222" stroke-width="1.5"/>`
+    const ps = Math.round(size * 1.15);
+    el.innerHTML = `<svg width="${ps}" height="${ps}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="${color}" stroke="#222" stroke-width="1.5"/>`
       + `<circle cx="13" cy="9.5" r="4" fill="#fff"/><path d="M5.5 20.5c1.5-4.5 13.5-4.5 15 0" fill="#fff"/>`
       + `<text x="21" y="25" font-size="8" font-family="sans-serif" fill="#111">${initials}</text></svg>`;
+    el.dataset.anchorX = String(ps / 2);
+    el.dataset.anchorY = String(ps / 2);
+    return el;
+  }
+  if (style === "pictorial") {
+    const w = Math.round(size * 1.75);
+    const own = viewer === null ? null : e.faction === viewer;
+    el.innerHTML = pictorialSvg(e, factions, w, own);
+    const svg = el.firstElementChild as SVGSVGElement;
+    el.dataset.anchorX = String(w / 2);
+    el.dataset.anchorY = String(Number(svg.getAttribute("height")) / 2);
     return el;
   }
   let sidc = (e.symbol && e.symbol.length === 15 ? e.symbol : DEFAULT_SIDC[e.kind] ?? DEFAULT_SIDC.unit).toUpperCase();

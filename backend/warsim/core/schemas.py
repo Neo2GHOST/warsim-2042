@@ -13,6 +13,9 @@ EntityKind = Literal["unit", "detachment", "person", "convoy", "ship", "air_grou
 Echelon = Literal["none", "battalion", "regiment", "brigade", "division", "corps", "army", "army_group", "fleet", "command"]
 Activity = Literal["holding", "moving", "advancing", "attacking", "defending", "retreating", "resupplying",
                    "hiding", "patrolling", "negotiating", "destroyed"]
+UnitType = Literal["armor", "mechanized", "motorized", "infantry", "marines", "airborne", "artillery",
+                   "rocket_artillery", "air_defense", "recon", "engineers", "hq", "supply", "partisans", "civilian",
+                   "ship", "air", "drone"]
 MarkerType = Literal["missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "fire",
                      "destroyed_target", "military_casualties", "civilian_casualties", "battle", "explosion",
                      "accident", "epidemic", "contamination", "refugees", "weather", "political", "other"]
@@ -59,6 +62,7 @@ class Entity(Strict):
     kind: EntityKind = "unit"
     name: str
     symbol: str | None = None           # APP-6 / MIL-STD-2525C SIDC (15 chars)
+    unit_type: UnitType | None = None   # pictorial icon; None = derived from symbol / kind
     echelon: Echelon = "none"
     parent: str | None = None
     position: LatLon

@@ -1,5 +1,6 @@
 import type { Tool } from "./MapView";
 import { ECHELONS, ENTITY_KINDS, MARKER_TYPES, type Faction } from "./types";
+import { UNIT_TYPES, UNIT_TYPE_LABEL } from "./unitIcons";
 
 const MODES: [Tool["mode"], string, string][] = [
   ["select", "Select", "Click units, markers, objectives or hex cells to inspect them"],
@@ -69,8 +70,13 @@ export default function ToolsPanel({ tool, setTool, factions, terrainNames }: {
           <label>Echelon <select value={tool.entity.echelon} onChange={(e) => set({ entity: { ...tool.entity, echelon: e.target.value } })}>
             {ECHELONS.map((k) => <option key={k}>{k}</option>)}
           </select></label>
+          {(tool.entity.kind === "unit" || tool.entity.kind === "detachment") && (
+            <label>Icon <select value={tool.entity.unit_type} onChange={(e) => set({ entity: { ...tool.entity, unit_type: e.target.value } })}>
+              {UNIT_TYPES.map((u) => <option key={u} value={u}>{UNIT_TYPE_LABEL[u]}</option>)}
+            </select></label>
+          )}
           {tool.entity.kind !== "person" && (
-            <label>Symbol <select value={tool.entity.symbol} onChange={(e) => set({ entity: { ...tool.entity, symbol: e.target.value } })}>
+            <label>APP-6 <select value={tool.entity.symbol} onChange={(e) => set({ entity: { ...tool.entity, symbol: e.target.value } })}>
               {SIDC_PRESETS.map(([s, n]) => <option key={s} value={s}>{n}</option>)}
             </select></label>
           )}

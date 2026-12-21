@@ -10,7 +10,7 @@ export type Faction = {
 export type Strength = { personnel: number; vehicles: number; morale: number; fatigue: number; supply_days: number };
 
 export type Entity = {
-  id: string; faction: string; kind: string; name: string; symbol?: string | null; echelon: string;
+  id: string; faction: string; kind: string; name: string; symbol?: string | null; unit_type?: string | null; echelon: string;
   parent?: string | null; position: LatLon; near_anchor?: string | null; heading?: number | null;
   path: [number, number][]; destination?: LatLon | null; activity: string; strength: Strength;
   role?: string | null; significant: boolean; task?: string | null; merge_into?: string | null;

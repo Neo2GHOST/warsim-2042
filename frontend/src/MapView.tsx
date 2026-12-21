@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import maplibregl, { type GeoJSONSource, type MapMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { cellToBoundary, cellsToMultiPolygon, gridDisk, latLngToCell } from "h3-js";
-import { entityIcon, markerColor, markerIcon, objectiveIcon } from "./icons";
+import { entityIcon, markerColor, markerIcon, objectiveIcon, type IconStyle } from "./icons";
 import { TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
 
 export type Layers = {
@@ -14,7 +14,7 @@ export type Tool = {
   mode: "select" | "move" | "owner" | "terrain" | "control" | "add_entity" | "add_marker";
   owner: string | null; terrain: string; control: "firm" | "contested" | "grey"; radius: number;
   markerType: string;
-  entity: { faction: string; kind: string; name: string; echelon: string; symbol: string };
+  entity: { faction: string; kind: string; name: string; echelon: string; symbol: string; unit_type: string };
 };
 
 export type Selection = { type: "entity" | "marker" | "objective" | "cell"; id: string } | null;
@@ -35,6 +35,7 @@ type Props = {
   onOps: (ops: Op[], note: string) => void;
   onCursor: (c: CursorInfo | null) => void;
   flyTo: { lat: number; lon: number; zoom?: number; seq: number } | null;
+  iconStyle: IconStyle;
 };
 
 const PAINT_MODES = new Set(["owner", "terrain", "control"]);
@@ -280,7 +281,7 @@ export default function MapView(p: Props) {
     if (layers.units) {
       for (const e of Object.values(state.entities)) {
         if (!visibleEntity(e) || e.off_map_region) continue;
-        const el = entityIcon(e, viewer, state.factions, iconSize());
+        const el = entityIcon(e, viewer, state.factions, iconSize(), props.current.iconStyle);
         if (selection?.type === "entity" && selection.id === e.id) el.classList.add("selected");
         el.addEventListener("mouseenter", () => showTooltip([e.position.lon, e.position.lat],
           `<b>${esc(e.name)}</b><br>${esc(state.factions[e.faction]?.name ?? e.faction)} · ${esc(e.echelon)} · ${esc(e.activity)}`
@@ -313,7 +314,7 @@ export default function MapView(p: Props) {
 
   function iconSize(): number {
     const z = mapRef.current?.getZoom() ?? 5;
-    return Math.round(Math.max(9, Math.min(30, 9 + (z - 4.5) * 4)));
+    return Math.round(Math.max(13, Math.min(34, 13 + (z - 4.5) * 4)));
   }
 
   function refreshAll() {
@@ -400,6 +401,7 @@ export default function MapView(p: Props) {
       const id = `${T.entity.faction}-${Date.now().toString(36).toUpperCase()}`;
       P.onOps([{ op: "create_entity", entity: { id, faction: T.entity.faction, kind: T.entity.kind, name: T.entity.name || id,
         echelon: T.entity.echelon, symbol: T.entity.kind === "person" ? null : (T.entity.symbol || null),
+        unit_type: T.entity.kind === "unit" || T.entity.kind === "detachment" ? T.entity.unit_type : null,
         position: { lat: round(lat), lon: round(lng) } } }], `add ${id}`);
       return;
     }
@@ -423,7 +425,7 @@ export default function MapView(p: Props) {
   // ------------------------------------------------------------ react to prop changes
   useEffect(() => { refreshHexes(); }, [p.state.owner, p.state.terrain, p.state.control, p.state.factions]);
   useEffect(() => { applyLayerVisibility(); }, [p.layers]);
-  useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity]);
+  useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity, p.iconStyle]);
   useEffect(() => {
     if (!PAINT_MODES.has(p.tool.mode) && mapRef.current && ready.current) showBrush([]);
     if (p.tool.mode !== "add_marker" && pendingStart.current && mapRef.current) {

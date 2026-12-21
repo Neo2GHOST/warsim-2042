@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Selection } from "./MapView";
 import { ACTIVITIES, MARKER_TYPES, type Op, type WorldBase, type WorldState } from "./types";
+import { UNIT_TYPES, UNIT_TYPE_LABEL, unitTypeOf } from "./unitIcons";
 
 type Props = {
   state: WorldState; base: WorldBase; selection: Selection;
@@ -22,16 +23,16 @@ export default function Inspector({ state, base, selection, onOps, onFly, onClos
 
 function EntityForm({ state, id, onOps, onFly }: { state: WorldState; id: string; onOps: Props["onOps"]; onFly: Props["onFly"] }) {
   const e = state.entities[id];
-  const [f, setF] = useState(() => e && { name: e.name, activity: e.activity, task: e.task ?? "", notes: e.notes,
+  const [f, setF] = useState(() => e && { name: e.name, unit_type: e.unit_type ?? "", activity: e.activity, task: e.task ?? "", notes: e.notes,
     personnel: e.strength.personnel, vehicles: e.strength.vehicles, morale: e.strength.morale, supply_days: e.strength.supply_days,
     significant: e.significant });
   useEffect(() => {
-    if (e) setF({ name: e.name, activity: e.activity, task: e.task ?? "", notes: e.notes, personnel: e.strength.personnel,
+    if (e) setF({ name: e.name, unit_type: e.unit_type ?? "", activity: e.activity, task: e.task ?? "", notes: e.notes, personnel: e.strength.personnel,
       vehicles: e.strength.vehicles, morale: e.strength.morale, supply_days: e.strength.supply_days, significant: e.significant });
   }, [e]);
   if (!e || !f) return <p className="muted">Entity {id} no longer exists.</p>;
   const save = () => onOps([{ op: "update_entity", id, fields: {
-    name: f.name, activity: f.activity, task: f.task || null, notes: f.notes, significant: f.significant,
+    name: f.name, unit_type: f.unit_type || null, activity: f.activity, task: f.task || null, notes: f.notes, significant: f.significant,
     strength: { personnel: Number(f.personnel), vehicles: Number(f.vehicles), morale: Number(f.morale), supply_days: Number(f.supply_days) },
   } }], `edit ${id}`);
   return (
@@ -40,6 +41,9 @@ function EntityForm({ state, id, onOps, onFly }: { state: WorldState; id: string
       <div className="kv">{e.near_anchor} <span className="muted">({e.position.lat.toFixed(4)}, {e.position.lon.toFixed(4)})</span></div>
       {e.parent && <div className="kv muted">parent: {e.parent}</div>}
       <label>Name <input value={f.name} onChange={(x) => setF({ ...f, name: x.target.value })} /></label>
+      {e.kind !== "person" && <label>Icon <select value={f.unit_type} onChange={(x) => setF({ ...f, unit_type: x.target.value })}>
+        <option value="">auto ({UNIT_TYPE_LABEL[unitTypeOf({ ...e, unit_type: null }, state.factions)]})</option>
+        {UNIT_TYPES.map((u) => <option key={u} value={u}>{UNIT_TYPE_LABEL[u]}</option>)}</select></label>}
       <label>Activity <select value={f.activity} onChange={(x) => setF({ ...f, activity: x.target.value })}>
         {ACTIVITIES.map((a) => <option key={a}>{a}</option>)}</select></label>
       {e.kind !== "person" && <>
