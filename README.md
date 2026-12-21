@@ -31,6 +31,12 @@ side or a significant unit (contacts, uncertainty circles, grey hexes out of sig
 side's beliefs over the truth, a synchronized split view and an intel tab. All agent roles currently run
 on the local model (`config/ai.yaml`).
 
+M5: editing the past. Any step's chronicle, outcome texts, faction orders, intelligence reports and faction
+notebooks can be edited in the GUI; edits are logged (undo/redo) and marked ✎, and the steps generated from
+the old text are discarded (restorable once). Edited orders are kept when the step is re-run (⟳ Re-run step),
+the other sides are generated again (rules or AI). Edited chronicles, reports and notebooks feed the agents
+of the next step. The Prompts button shows every agent call with the full prompt and answer.
+
 `tools/ai_step_smoke.py` runs one AI step from the command line (`--god-local` routes the adjudicator to
 the local model, `--rules-orders` forces fighting).
 

@@ -227,9 +227,17 @@ class SetObjective(OpBase):
     fields: dict
 
 
+class SetText(OpBase):
+    """Edit a text that lives in the world state and feeds the agents (design 3.2)."""
+    op: Literal["set_text"]
+    field: Literal["notebook", "intel_report"]
+    faction: str
+    text: str
+
+
 MapOp = Annotated[
     MoveEntity | CreateEntity | UpdateEntity | RemoveEntity | MergeEntity | SetOwner | SetControl | SetTerrain
-    | AddMarker | UpdateMarker | RemoveMarker | SetObjective,
+    | AddMarker | UpdateMarker | RemoveMarker | SetObjective | SetText,
     Field(discriminator="op"),
 ]
 

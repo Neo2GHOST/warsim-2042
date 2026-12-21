@@ -66,5 +66,11 @@ export const api = {
   call: (name: string, id: number) => req<any>(`/api/campaigns/${encodeURIComponent(name)}/calls/${id}`),
   runStatus: (name: string) => req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/run`),
   runStop: (name: string) => req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/run/stop`, { method: "POST" }),
+  editArtifact: (name: string, step: number, kind: string, data: unknown, confirm_discard = false, note = "") =>
+    req<{ ok: boolean }>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/artifacts/${kind}`, {
+      method: "PUT", body: JSON.stringify({ data, confirm_discard, note }) }),
+  rerun: (name: string, step: number, use_ai = false, confirm_discard = false, reroll = false) =>
+    req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/rerun`, {
+      method: "POST", body: JSON.stringify({ use_ai, confirm_discard, reroll }) }),
   restoreTrash: (name: string) => req<{ restored: number }>(`/api/campaigns/${encodeURIComponent(name)}/trash/restore`, { method: "POST" }),
 };

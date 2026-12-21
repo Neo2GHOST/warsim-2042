@@ -3,6 +3,7 @@ import { api, ApiError, type RunStatus } from "./api";
 import RunDialog, { type RunParams } from "./RunDialog";
 import AISettings from "./AISettings";
 import PromptsView from "./PromptsView";
+import OrdersEditor from "./OrdersEditor";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
 import Inspector from "./Inspector";
 import ToolsPanel from "./ToolsPanel";
@@ -60,6 +61,10 @@ export default function App() {
   const [cam2, setCam2] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promptsOpen, setPromptsOpen] = useState(false);
+  // M5: editing texts and orders of a step
+  const [editOrders, setEditOrders] = useState<string | null>(null);
+  const [editText, setEditText] = useState<{ key: string; text: string } | null>(null);
+  const [rerunAI, setRerunAI] = useState(false);
   const [calls, setCalls] = useState<any[]>([]);
   const [callDetail, setCallDetail] = useState<any>(null);
   useEffect(() => {
@@ -185,6 +190,41 @@ export default function App() {
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, step, speed, steps]);
+
+  const saveArtifact = async (kind: string, data: unknown, confirmDiscard = false): Promise<boolean> => {
+    if (!campaign) return false;
+    try {
+      await api.editArtifact(campaign, step, kind, data, confirmDiscard);
+      await refreshCampaign(campaign, step);
+      notify(`${kind} of step ${step} saved (edited by you)`);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && e.body?.code === "discard_required") {
+        return await new Promise<boolean>((resolve) => setConfirm({
+          text: `The ${e.body.later_steps} step(s) after step ${step} were generated from the old text and will be discarded. The discarded future can be restored once.`,
+          run: async () => resolve(await saveArtifact(kind, data, true)),
+        }));
+      }
+      notify(String((e as Error).message), "err");
+      return false;
+    }
+  };
+
+  const rerunStep = async (confirmDiscard = false) => {
+    if (!campaign) return;
+    try {
+      follow.current = true;
+      setRun(await api.rerun(campaign, step, rerunAI, confirmDiscard));
+      notify(`Re-running step ${step}${rerunAI ? " with AI agents" : ""}…`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && e.body?.code === "discard_required") {
+        setConfirm({ text: `Re-running step ${step} discards it and the ${e.body.later_steps} step(s) after it. The discarded future can be restored once.`,
+          run: () => rerunStep(true) });
+        return;
+      }
+      notify(String((e as Error).message), "err");
+    }
+  };
 
   const regenerateFromHere = () => {
     if (!campaign) return;
@@ -444,7 +484,20 @@ export default function App() {
           {tab === "chronicle" && (
             <div className="briefing">
               {step === 0 ? <p className="muted">Step 0 is the starting situation. Run the game to write the chronicle.</p> : <>
-                <p>{artifacts.chronicle ?? "No chronicle for this step."}</p>
+                {editText?.key === "chronicle" ? (
+                  <div>
+                    <textarea className="bigtext" value={editText.text} onChange={(e) => setEditText({ key: "chronicle", text: e.target.value })} />
+                    <div className="row">
+                      <button className="active" onClick={async () => { if (await saveArtifact("chronicle", editText.text)) setEditText(null); }}>Save chronicle</button>
+                      <button onClick={() => setEditText(null)}>Cancel</button>
+                      <span className="muted small">The next step's agents read this chronicle as “last turn”.</span>
+                    </div>
+                  </div>
+                ) : (
+                  <p>{artifacts.chronicle ?? "No chronicle for this step."}{" "}
+                    {artifacts._meta?.chronicle?.locked && <span className="badge">✎ edited</span>}{" "}
+                    <button className="tiny" disabled={run?.running} onClick={() => setEditText({ key: "chronicle", text: artifacts.chronicle ?? "" })}>✎ edit</button></p>
+                )}
                 {artifacts.key_moments?.length ? <ul>{artifacts.key_moments.map((k: string, i: number) => <li key={i}>◆ {k}</li>)}</ul> : null}
                 {artifacts.public_news?.length ? <><h4>Public news</h4><ul>{artifacts.public_news.map((k: string, i: number) => <li key={i}>{k}</li>)}</ul></> : null}
                 {artifacts.orders && Object.values(artifacts.orders as Record<string, any>).some((od: any) => od.public_statements?.length) && <>
@@ -455,10 +508,34 @@ export default function App() {
               </>}
             </div>
           )}
+          {tab === "orders" && artifacts._meta?.orders?.locked && (
+            <div className="rerunbar">
+              ✎ Orders of this step were edited ({Object.entries(artifacts.orders ?? {}).filter(([, od]: any) => od.edited).map(([f]) => state?.factions[f]?.short ?? f).join(", ") || "—"}).
+              Re-run the step so the edited orders take effect:
+              <button className="active" disabled={run?.running} onClick={() => rerunStep()}>⟳ Re-run step {step}</button>
+              <label className="check"><input type="checkbox" checked={rerunAI} onChange={(e) => setRerunAI(e.target.checked)} /> AI agents for the other sides</label>
+            </div>
+          )}
           {tab === "orders" && (
             artifacts.orders ? Object.entries(artifacts.orders as Record<string, any>).map(([f, od]) => (
               <div key={f}>
-                <h4><span className="swatch" style={{ background: state?.factions[f]?.color }} /> {state?.factions[f]?.name ?? f} <span className="muted small">({od.author})</span></h4>
+                <h4><span className="swatch" style={{ background: state?.factions[f]?.color }} /> {state?.factions[f]?.name ?? f} <span className="muted small">({od.author})</span>
+                  {od.edited && <span className="badge">✎ edited</span>}
+                  {editOrders !== f && <button className="tiny" disabled={run?.running} onClick={() => setEditOrders(f)}>✎ edit orders</button>}</h4>
+                {editOrders === f && state && (
+                  <OrdersEditor faction={f} od={od} state={state} onCancel={() => setEditOrders(null)}
+                    onSave={async (nod) => { if (await saveArtifact("orders", { ...artifacts.orders, [f]: nod })) setEditOrders(null); }} />
+                )}
+                <div className="small notebook"><b>Notebook after this step:</b>{" "}
+                  {editText?.key === `nb:${f}` ? (
+                    <span>
+                      <textarea className="bigtext" value={editText.text} onChange={(e) => setEditText({ key: `nb:${f}`, text: e.target.value })} />
+                      <button className="active" onClick={() => { sendOps([{ op: "set_text", field: "notebook", faction: f, text: editText.text }], `notebook ${f}`); setEditText(null); }}>Save notebook</button>
+                      <button onClick={() => setEditText(null)}>Cancel</button>
+                    </span>
+                  ) : <>{state?.notebooks?.[f] || <span className="muted">(empty)</span>}{" "}
+                    <button className="tiny" disabled={run?.running} onClick={() => setEditText({ key: `nb:${f}`, text: state?.notebooks?.[f] ?? "" })}>✎</button></>}
+                </div>
                 {od.assessment && <p className="small"><b>Assessment:</b> {od.assessment}</p>}
                 {od.directives?.length ? <ul className="small">{od.directives.map((d: string, i: number) => <li key={i}>{d}</li>)}</ul> : null}
                 <table className="grid">
@@ -474,9 +551,18 @@ export default function App() {
           {tab === "outcomes" && (
             artifacts.outcomes?.length ? (
               <table className="grid">
-                <thead><tr><th>type</th><th>result</th><th>what happened</th><th>dice</th></tr></thead>
+                <thead><tr><th>type</th><th>result</th><th>what happened {artifacts._meta?.outcomes?.locked && <span className="badge">✎ edited</span>}</th><th>dice</th><th></th></tr></thead>
                 <tbody>{artifacts.outcomes.map((o: any, i: number) => (
-                  <tr key={i}><td>{o.type}</td><td>{o.result}</td><td>{o.text}</td><td className="muted">{o.p !== undefined ? `p=${o.p} R=${o.R}` : ""}</td></tr>
+                  <tr key={i}><td>{o.type}</td><td>{o.result}</td>
+                    <td>{editText?.key === `out:${i}` ? (
+                      <span><textarea className="bigtext" value={editText.text} onChange={(e) => setEditText({ key: `out:${i}`, text: e.target.value })} />
+                        <button className="active" onClick={async () => {
+                          const outs = artifacts.outcomes.map((x: any, j: number) => (j === i ? { ...x, text: editText.text, edited: true } : x));
+                          if (await saveArtifact("outcomes", outs)) setEditText(null);
+                        }}>Save</button><button onClick={() => setEditText(null)}>Cancel</button></span>
+                    ) : <>{o.text}{o.edited && <span className="badge">✎</span>}</>}</td>
+                    <td className="muted">{o.p !== undefined ? `p=${o.p}${o.R !== undefined ? ` R=${o.R}` : ""}` : ""}</td>
+                    <td>{editText?.key !== `out:${i}` && <button className="tiny" disabled={run?.running} onClick={() => setEditText({ key: `out:${i}`, text: o.text })}>✎</button>}</td></tr>
                 ))}</tbody>
               </table>
             ) : <p className="muted">No outcomes for this step.</p>
@@ -488,7 +574,17 @@ export default function App() {
                 return (
                   <div key={f}>
                     <h4><span className="swatch" style={{ background: state.factions[f]?.color }} /> {state.factions[f]?.name}: {kn.length} contact(s)</h4>
-                    <p className="small">{state.intel_reports?.[f] ?? "No report."}</p>
+                    {editText?.key === `intel:${f}` ? (
+                      <div>
+                        <textarea className="bigtext" value={editText.text} onChange={(e) => setEditText({ key: `intel:${f}`, text: e.target.value })} />
+                        <button className="active" onClick={() => { sendOps([{ op: "set_text", field: "intel_report", faction: f, text: editText.text }], `intel report ${f}`); setEditText(null); }}>Save report</button>
+                        <button onClick={() => setEditText(null)}>Cancel</button>
+                        <span className="muted small"> The side's agents read this report in the next step.</span>
+                      </div>
+                    ) : (
+                      <p className="small">{state.intel_reports?.[f] ?? "No report."}{" "}
+                        <button className="tiny" disabled={run?.running} onClick={() => setEditText({ key: `intel:${f}`, text: state.intel_reports?.[f] ?? "" })}>✎</button></p>
+                    )}
                     {kn.length > 0 && (
                       <table className="grid">
                         <thead><tr><th>contact</th><th>believed</th><th>type</th><th>location</th><th>±km</th><th>personnel</th><th>conf.</th><th>last seen</th><th>source</th>{!viewer && <th>truth (God)</th>}</tr></thead>

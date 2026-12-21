@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from .schemas import (CONTROL, TERRAIN, WATER_TERRAIN, AddMarker, CreateEntity, Entity, LatLon, Marker, MergeEntity,
                       MoveEntity, Objective, RemoveEntity, RemoveMarker, SetControl, SetObjective, SetOwner,
-                      SetTerrain, UpdateEntity, UpdateMarker, WorldState)
+                      SetTerrain, SetText, UpdateEntity, UpdateMarker, WorldState)
 from .world import WorldBase, haversine_km, interpolate
 
 # Maximum movement in km per day (road-assisted, good weather). Refined by terrain in M2.
@@ -210,6 +210,13 @@ def apply_ops(state: WorldState, ops: list, world: WorldBase, *, strict: bool = 
                     errors.append(f"op {i}: unknown objective {op.id}")
                     continue
                 st.objectives[op.id] = Objective.model_validate({**o.model_dump(), **op.fields})
+
+            elif isinstance(op, SetText):
+                if op.faction not in st.factions:
+                    errors.append(f"op {i}: unknown faction {op.faction}")
+                    continue
+                target = st.notebooks if op.field == "notebook" else st.intel_reports
+                target[op.faction] = op.text[:5000]
 
             else:
                 errors.append(f"op {i}: unsupported operation {type(op).__name__}")

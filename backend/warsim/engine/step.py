@@ -51,7 +51,7 @@ class StepResult:
 
 
 def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, seed: int, scenario_id: str = "F",
-             agents=None, prev_chronicle: str = "") -> StepResult:
+             agents=None, prev_chronicle: str = "", fixed_orders: dict | None = None) -> StepResult:
     """agents: None for the rule-based stand-ins, or an ai.agents.AIAgents instance (M3)."""
     rng = random.Random(seed)
     if not state.knowledge:   # campaigns created before M4: give both sides an initial picture
@@ -66,10 +66,14 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
 
     # P1: faction orders (rule-based stand-in for the faction agents)
     playable = sorted(f.id for f in st.factions.values() if f.playable)
-    if agents is not None:
-        orders = agents.faction_orders(world, state, days, prev_chronicle, rng)
+    fixed = {f: od for f, od in (fixed_orders or {}).items() if f in playable}
+    if agents is not None and len(fixed) < len(playable):
+        orders = agents.faction_orders(world, state, days, prev_chronicle, rng, skip=set(fixed))
     else:
-        orders = {f: faction_orders(world, state, f, rng, days) for f in playable}
+        orders = {f: faction_orders(world, state, f, rng, days) for f in playable if f not in fixed}
+    for f, od in fixed.items():   # orders edited by the user (design 3.2) replace generated ones
+        orders[f] = {**od, "author": "user (edited)"}
+    orders = {f: orders[f] for f in playable if f in orders}
     all_orders = [o for f in playable for o in orders[f]["orders"]]
 
     # P2: dice for random events, then effects that act before orders

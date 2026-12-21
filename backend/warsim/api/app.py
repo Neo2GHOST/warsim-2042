@@ -16,7 +16,7 @@ from ..core.world import LocationError, get_world
 from ..scenario import build_initial_state, list_scenarios, load_yaml
 from ..ai.config import has_secret, load_config, save_config, set_secret
 from ..ai.llm import test_provider
-from ..engine.runner import Runner
+from ..engine.runner import STEP_SIZES, Runner
 from ..storage.campaign import Campaign, CampaignError, DiscardRequired
 
 app = FastAPI(title="WARSIM 2042", version="0.1.0")
@@ -152,7 +152,7 @@ def step_edits(name: str, step: int):
 def step_artifacts(name: str, step: int):
     c = campaign(name)
     with c.lock:
-        return c.artifacts(step)
+        return {**c.artifacts(step), "_meta": c.artifact_meta(step)}
 
 
 def _not_running(name: str) -> None:
@@ -205,6 +205,79 @@ def truncate(name: str, step: int, req: Confirm):
             raise DiscardRequired(later)
         c.truncate_after(step)
         return {"discarded": later, "steps": c.steps(), "trash": c.trash_info()}
+
+
+class ArtifactEdit(BaseModel):
+    data: object
+    confirm_discard: bool = False
+    note: str = ""
+
+
+@app.put("/api/campaigns/{name}/steps/{step}/artifacts/{kind}")
+def edit_artifact(name: str, step: int, kind: str, req: ArtifactEdit):
+    """Edit a text or the orders of a past step (design 3.2); the future after it is discarded."""
+    _not_running(name)
+    if kind == "orders":
+        _check_orders(req.data)
+    c = campaign(name)
+    with c.lock:
+        data = req.data
+        if kind == "orders":   # mark only the sides whose orders really changed
+            old = c.artifacts(step).get("orders") or {}
+            data = {f: {**od, "edited": bool(od.get("edited")) or _strip(od) != _strip(old.get(f, {}))} for f, od in data.items()}
+        eid = c.edit_artifact(step, kind, data, req.confirm_discard, req.note)
+        return {"ok": True, "edit_id": eid, "steps": c.steps(), "trash": c.trash_info()}
+
+
+def _strip(od: dict) -> dict:
+    return {k: v for k, v in od.items() if k not in ("edited", "author")}
+
+
+def _check_orders(data) -> None:
+    if not isinstance(data, dict):
+        raise HTTPException(400, "orders must be an object: faction -> {orders: [...]}")
+    for f, od in data.items():
+        if not isinstance(od, dict) or not isinstance(od.get("orders"), list):
+            raise HTTPException(400, f"{f}: missing orders list")
+        for o in od["orders"]:
+            if not isinstance(o, dict) or not o.get("recipients") or o.get("type") not in ("hold", "defend", "move", "attack", "strike", "resupply"):
+                raise HTTPException(400, f"{f}: each order needs recipients and a type (hold, defend, move, attack, strike, resupply)")
+            if o.get("target"):
+                try:
+                    get_world().resolve(o["target"])
+                except (LocationError, KeyError, TypeError, ValueError) as e:
+                    raise HTTPException(400, f"{f} {o.get('id', '')}: bad target: {e}")
+
+
+class RerunReq(BaseModel):
+    confirm_discard: bool = False
+    use_ai: bool = False
+    reroll: bool = False
+
+
+@app.post("/api/campaigns/{name}/steps/{step}/rerun")
+def rerun(name: str, step: int, req: RerunReq):
+    """Generate this step again from the previous one; edited (locked) orders of this step are kept."""
+    _not_running(name)
+    if step < 1:
+        raise HTTPException(400, "step 0 is the starting situation")
+    c = campaign(name)
+    with c.lock:
+        info = next((s for s in c.steps() if s["step_no"] == step), None)
+        if not info:
+            raise HTTPException(404, "step not found")
+        later = c.later_steps(step - 1)
+        if later > 1 and not req.confirm_discard:
+            raise DiscardRequired(later - 1)
+        meta = c.artifact_meta(step)
+        fixed = None
+        if meta.get("orders", {}).get("locked"):
+            fixed = {f: od for f, od in c.artifacts(step)["orders"].items() if od.get("edited")} or None
+        c.truncate_after(step - 1)
+    size = next((k for k, v in STEP_SIZES.items() if abs(v - info["days"]) < 1e-6), "1d")
+    r = runner(name)
+    r.start(STEP_SIZES[size], size, [], req.reroll, req.use_ai, fixed_orders=fixed)
+    return r.snapshot()
 
 
 @app.post("/api/campaigns/{name}/trash/restore")

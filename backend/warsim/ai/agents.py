@@ -114,8 +114,9 @@ class AIAgents:
         return "\n".join(lines)
 
     # ---------------------------------------------------------------- P1 faction orders
-    def faction_orders(self, world: WorldBase, state: WorldState, days: float, prev_chronicle: str, rng) -> dict:
-        playable = sorted(f.id for f in state.factions.values() if f.playable)
+    def faction_orders(self, world: WorldBase, state: WorldState, days: float, prev_chronicle: str, rng,
+                       skip: set[str] | None = None) -> dict:
+        playable = sorted(f.id for f in state.factions.values() if f.playable and f.id not in (skip or set()))
         self.phase("P1 faction agents")
         with ThreadPoolExecutor(max_workers=max(1, len(playable))) as ex:
             futs = {f: ex.submit(self._one_faction, world, state, f, days, prev_chronicle) for f in playable}

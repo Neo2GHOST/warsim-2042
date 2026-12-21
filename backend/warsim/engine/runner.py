@@ -42,7 +42,9 @@ class Runner:
         d["log"] = d["log"][-30:]
         return d
 
-    def start(self, advance_days: float, step_size: str, pause_on: list[str], reroll: bool = False, use_ai: bool = False) -> None:
+    def start(self, advance_days: float, step_size: str, pause_on: list[str], reroll: bool = False, use_ai: bool = False,
+              fixed_orders: dict | None = None) -> None:
+        """fixed_orders: orders edited by the user for the first step of this run (re-run of an edited step)."""
         if self.status.running:
             raise RuntimeError("a run is already in progress")
         days = STEP_SIZES.get(step_size)
@@ -54,13 +56,13 @@ class Runner:
         self._stop.clear()
         self.status = RunStatus(running=True, total_steps=n, started=time.time(), phase="starting")
         self.status.use_ai = use_ai
-        self._thread = threading.Thread(target=self._run, args=(n, days, set(pause_on) & PAUSE_CHOICES, reroll, use_ai), daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(n, days, set(pause_on) & PAUSE_CHOICES, reroll, use_ai, fixed_orders), daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
 
-    def _run(self, n: int, days: float, pause_on: set[str], reroll: bool, use_ai: bool) -> None:
+    def _run(self, n: int, days: float, pause_on: set[str], reroll: bool, use_ai: bool, fixed_orders: dict | None = None) -> None:
         s = self.status
         try:
             world = get_world()
@@ -95,7 +97,8 @@ class Runner:
                     def phase(p, step_no=step_no):
                         s.phase = f"step {step_no}: {p}"
                     agents = AIAgents(cfg, meta, log, phase)
-                res = run_step(world, state, step_no, days, seed, scenario_id, agents=agents, prev_chronicle=prev)
+                res = run_step(world, state, step_no, days, seed, scenario_id, agents=agents, prev_chronicle=prev,
+                               fixed_orders=fixed_orders if i == 0 else None)
                 if agents is not None:
                     s.cost_usd = round(s.cost_usd + agents.cost, 4)
                     res.artifacts["agents"] = {"cost_usd": round(agents.cost, 4), "authors": agents.authors, "notes": agents.notes}

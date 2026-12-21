@@ -168,6 +168,38 @@ class Campaign:
             self.db.execute("INSERT OR REPLACE INTO artifacts VALUES (?, ?, ?, ?, 0, ?, ?)",
                             (step_no, self.PHASE_OF.get(kind, "P9"), kind, h, author, time.time()))
 
+    EDITABLE = {"orders", "outcomes", "chronicle", "public_news", "key_moments", "intel"}
+
+    def edit_artifact(self, step_no: int, kind: str, data, confirm_discard: bool = False, note: str = "") -> int:
+        """User edit of a step artifact (design 3.2): stored locked, logged in the edit history; the future after
+        this step is discarded (it was generated from the old text)."""
+        if kind not in self.EDITABLE:
+            raise CampaignError(f"artifact {kind!r} cannot be edited")
+        r = self.db.execute("SELECT state_hash FROM steps WHERE step_no = ?", (step_no,)).fetchone()
+        if not r:
+            raise CampaignError(f"step {step_no} not found")
+        later = self.later_steps(step_no)
+        if later and not confirm_discard:
+            raise DiscardRequired(later)
+        with self.tx():
+            if later:
+                self._discard_after(step_no)
+            self.db.execute("DELETE FROM edits WHERE step_no = ? AND undone = 1", (step_no,))
+            old = self.db.execute("SELECT blob FROM artifacts WHERE step_no = ? AND kind = ?", (step_no, kind)).fetchone()
+            h = self.put_blob(data)
+            self.db.execute("INSERT OR REPLACE INTO artifacts VALUES (?, ?, ?, ?, 1, 'user', ?)",
+                            (step_no, self.PHASE_OF.get(kind, "P9"), kind, h, time.time()))
+            cur = self.db.execute(
+                "INSERT INTO edits (step_no, author, note, ops, before_hash, after_hash, undone, created) VALUES (?, 'user', ?, ?, ?, ?, 0, ?)",
+                (step_no, note or f"edit {kind}", json.dumps([{"op": "edit_artifact", "kind": kind,
+                                                              "before": old["blob"] if old else None, "after": h}]),
+                 r["state_hash"], r["state_hash"], time.time()))
+        return cur.lastrowid
+
+    def artifact_meta(self, step_no: int) -> dict:
+        rows = self.db.execute("SELECT kind, locked, author FROM artifacts WHERE step_no = ?", (step_no,)).fetchall()
+        return {r["kind"]: {"locked": bool(r["locked"]), "author": r["author"]} for r in rows}
+
     def artifacts(self, step_no: int) -> dict:
         rows = self.db.execute("SELECT kind, blob, locked, author FROM artifacts WHERE step_no = ?", (step_no,)).fetchall()
         return {r["kind"]: self.get_blob(r["blob"]) for r in rows}
@@ -277,7 +309,7 @@ class Campaign:
         return [{**dict(r), "ops": json.loads(r["ops"])} for r in rows]
 
     def undo(self, step_no: int, confirm_discard: bool = False) -> bool:
-        r = self.db.execute("SELECT id, before_hash FROM edits WHERE step_no = ? AND undone = 0 ORDER BY id DESC LIMIT 1",
+        r = self.db.execute("SELECT id, before_hash, ops FROM edits WHERE step_no = ? AND undone = 0 ORDER BY id DESC LIMIT 1",
                             (step_no,)).fetchone()
         if not r:
             return False
@@ -289,10 +321,11 @@ class Campaign:
                 self._discard_after(step_no)
             self.db.execute("UPDATE edits SET undone = 1 WHERE id = ?", (r["id"],))
             self.db.execute("UPDATE steps SET state_hash = ? WHERE step_no = ?", (r["before_hash"], step_no))
+            self._artifact_ops(step_no, r["ops"], undo=True)
         return True
 
     def redo(self, step_no: int, confirm_discard: bool = False) -> bool:
-        r = self.db.execute("SELECT id, after_hash FROM edits WHERE step_no = ? AND undone = 1 ORDER BY id ASC LIMIT 1",
+        r = self.db.execute("SELECT id, after_hash, ops FROM edits WHERE step_no = ? AND undone = 1 ORDER BY id ASC LIMIT 1",
                             (step_no,)).fetchone()
         if not r:
             return False
@@ -304,7 +337,20 @@ class Campaign:
                 self._discard_after(step_no)
             self.db.execute("UPDATE edits SET undone = 0 WHERE id = ?", (r["id"],))
             self.db.execute("UPDATE steps SET state_hash = ? WHERE step_no = ?", (r["after_hash"], step_no))
+            self._artifact_ops(step_no, r["ops"], undo=False)
         return True
+
+    def _artifact_ops(self, step_no: int, ops_json: str, undo: bool) -> None:
+        """Undo/redo of artifact edits: put back the previous (or the edited) text."""
+        for op in json.loads(ops_json or "[]"):
+            if op.get("op") != "edit_artifact":
+                continue
+            h = op["before"] if undo else op["after"]
+            kind = op["kind"]
+            self.db.execute("DELETE FROM artifacts WHERE step_no = ? AND kind = ?", (step_no, kind))
+            if h:
+                self.db.execute("INSERT INTO artifacts VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                (step_no, self.PHASE_OF.get(kind, "P9"), kind, h, 0 if undo else 1, "rules" if undo else "user", time.time()))
 
     # ------------------------------------------------ trash (one level)
     def _discard_after(self, step_no: int) -> None:

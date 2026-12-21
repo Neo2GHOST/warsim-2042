@@ -100,14 +100,20 @@ def execute_movement(c: Ctx, orders: list[dict]) -> list[dict]:
             if typ == "strike":
                 u.activity = "holding"
                 continue
-            if typ not in ("move", "attack") or not o.get("target"):
-                continue
-            try:
-                goal = c.world.resolve(o["target"])
-            except ValueError as ex:
-                c.warnings.append(f"order {o['id']}: {ex}")
+            if typ not in ("move", "attack") or not (o.get("target") or o.get("target_unit")):
                 continue
             target_unit, aim, contact = resolve_target(c, u, o.get("target_unit"))
+            if o.get("target"):
+                try:
+                    goal = c.world.resolve(o["target"])
+                except ValueError as ex:
+                    c.warnings.append(f"order {o.get('id', '?')}: {ex}")
+                    continue
+            elif aim:
+                goal = aim
+            else:
+                c.warnings.append(f"order {o.get('id', '?')}: target {o.get('target_unit')} is not a known contact")
+                continue
             if typ == "attack" and aim:
                 goal = aim   # where the attacker believes the enemy is
                 d = haversine_km(u.position.lat, u.position.lon, *goal)
