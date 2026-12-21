@@ -1,0 +1,277 @@
+"""Campaign storage (design 3): one linear timeline of steps in SQLite.
+
+- blobs: content-addressed, zlib-compressed JSON (states, artifacts), shared between steps
+- steps: step_no, dates, status, seed, current state hash
+- edits: user/AI edit batches per step with before/after state hashes (undo/redo)
+- trash: the last discarded future (one level), restorable until the next discard
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import re
+import sqlite3
+import time
+import zlib
+from contextlib import contextmanager
+from pathlib import Path
+
+from .. import CAMPAIGN_DIR
+from ..core.schemas import WorldState
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS blobs (hash TEXT PRIMARY KEY, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS steps (
+  step_no INTEGER PRIMARY KEY, date_from TEXT NOT NULL, date_to TEXT NOT NULL, days REAL NOT NULL,
+  status TEXT NOT NULL, seed INTEGER NOT NULL, state_hash TEXT NOT NULL, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS edits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, step_no INTEGER NOT NULL, author TEXT NOT NULL, note TEXT,
+  ops TEXT NOT NULL, before_hash TEXT NOT NULL, after_hash TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0,
+  created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS artifacts (
+  step_no INTEGER NOT NULL, phase TEXT NOT NULL, kind TEXT NOT NULL, blob TEXT NOT NULL,
+  locked INTEGER NOT NULL DEFAULT 0, author TEXT NOT NULL, created REAL NOT NULL,
+  PRIMARY KEY (step_no, phase, kind)
+);
+CREATE TABLE IF NOT EXISTS trash (step_no INTEGER PRIMARY KEY, row TEXT NOT NULL, discarded REAL NOT NULL);
+"""
+
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
+
+
+class CampaignError(RuntimeError):
+    pass
+
+
+class DiscardRequired(CampaignError):
+    def __init__(self, later_steps: int):
+        super().__init__(f"{later_steps} later step(s) would be discarded")
+        self.later_steps = later_steps
+
+
+def _base() -> Path:
+    return CAMPAIGN_DIR
+
+
+def _hash(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class Campaign:
+    def __init__(self, path: Path):
+        self.path = path
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+
+    # ------------------------------------------------ creation
+    @classmethod
+    def create(cls, name: str, initial: WorldState, meta: dict, base_dir: Path | None = None) -> "Campaign":
+        if not NAME_RE.match(name):
+            raise CampaignError("campaign name: letters, digits, space, _ . - (max 64)")
+        d = (base_dir or _base()) / name
+        if (d / "campaign.db").exists():
+            raise CampaignError(f"campaign {name!r} already exists")
+        d.mkdir(parents=True, exist_ok=True)
+        c = cls(d / "campaign.db")
+        with c.tx():
+            for k, v in {**meta, "name": name, "created": time.time()}.items():
+                c.db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (k, json.dumps(v)))
+            h = c.put_blob(initial.model_dump(mode="json"))
+            c.db.execute("INSERT INTO steps VALUES (0, ?, ?, 0, 'done', ?, ?, ?)",
+                         (initial.date, initial.date, random.randrange(2**31), h, time.time()))
+        return c
+
+    @classmethod
+    def open(cls, name: str, base_dir: Path | None = None) -> "Campaign":
+        if not NAME_RE.match(name):
+            raise CampaignError("bad campaign name")
+        p = (base_dir or _base()) / name / "campaign.db"
+        if not p.exists():
+            raise CampaignError(f"campaign {name!r} not found")
+        return cls(p)
+
+    @staticmethod
+    def list(base_dir: Path | None = None) -> list[str]:
+        base_dir = base_dir or _base()
+        if not base_dir.exists():
+            return []
+        return sorted(p.parent.name for p in base_dir.glob("*/campaign.db"))
+
+    def close(self) -> None:
+        self.db.close()
+
+    @contextmanager
+    def tx(self):
+        try:
+            self.db.execute("BEGIN")
+            yield
+            self.db.execute("COMMIT")
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
+
+    # ------------------------------------------------ blobs
+    def put_blob(self, obj) -> str:
+        data = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+        h = _hash(data)
+        self.db.execute("INSERT OR IGNORE INTO blobs VALUES (?, ?)", (h, zlib.compress(data, 6)))
+        return h
+
+    def get_blob(self, h: str):
+        r = self.db.execute("SELECT data FROM blobs WHERE hash = ?", (h,)).fetchone()
+        if not r:
+            raise CampaignError(f"missing blob {h}")
+        return json.loads(zlib.decompress(r["data"]))
+
+    # ------------------------------------------------ meta / steps
+    def meta(self) -> dict:
+        return {r["key"]: json.loads(r["value"]) for r in self.db.execute("SELECT key, value FROM meta")}
+
+    def steps(self) -> list[dict]:
+        rows = self.db.execute("SELECT step_no, date_from, date_to, days, status, seed, state_hash FROM steps ORDER BY step_no")
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["edits"] = self.db.execute("SELECT COUNT(*) FROM edits WHERE step_no = ? AND undone = 0", (r["step_no"],)).fetchone()[0]
+            out.append(d)
+        return out
+
+    def last_step(self) -> int:
+        return self.db.execute("SELECT MAX(step_no) FROM steps").fetchone()[0]
+
+    def state(self, step_no: int) -> WorldState:
+        r = self.db.execute("SELECT state_hash FROM steps WHERE step_no = ?", (step_no,)).fetchone()
+        if not r:
+            raise CampaignError(f"step {step_no} not found")
+        return WorldState.model_validate(self.get_blob(r["state_hash"]))
+
+    def append_step(self, state: WorldState, date_from: str, days: float, seed: int | None = None) -> int:
+        n = self.last_step() + 1
+        with self.tx():
+            h = self.put_blob(state.model_dump(mode="json"))
+            self.db.execute("INSERT INTO steps VALUES (?, ?, ?, ?, 'done', ?, ?, ?)",
+                            (n, date_from, state.date, days, seed if seed is not None else random.randrange(2**31), h, time.time()))
+        return n
+
+    # ------------------------------------------------ editing (design 3.2)
+    def later_steps(self, step_no: int) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM steps WHERE step_no > ?", (step_no,)).fetchone()[0]
+
+    def record_edit(self, step_no: int, new_state: WorldState, ops: list[dict], author: str, note: str = "",
+                    confirm_discard: bool = False) -> int:
+        later = self.later_steps(step_no)
+        if later and not confirm_discard:
+            raise DiscardRequired(later)
+        r = self.db.execute("SELECT state_hash FROM steps WHERE step_no = ?", (step_no,)).fetchone()
+        if not r:
+            raise CampaignError(f"step {step_no} not found")
+        with self.tx():
+            if later:
+                self._discard_after(step_no)
+            before = r["state_hash"]
+            after = self.put_blob(new_state.model_dump(mode="json"))
+            # a new edit after undo drops the redo chain
+            self.db.execute("DELETE FROM edits WHERE step_no = ? AND undone = 1", (step_no,))
+            cur = self.db.execute(
+                "INSERT INTO edits (step_no, author, note, ops, before_hash, after_hash, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (step_no, author, note, json.dumps(ops), before, after, time.time()))
+            self.db.execute("UPDATE steps SET state_hash = ? WHERE step_no = ?", (after, step_no))
+        return cur.lastrowid
+
+    def edits(self, step_no: int) -> list[dict]:
+        rows = self.db.execute("SELECT id, author, note, ops, undone, created FROM edits WHERE step_no = ? ORDER BY id", (step_no,))
+        return [{**dict(r), "ops": json.loads(r["ops"])} for r in rows]
+
+    def undo(self, step_no: int, confirm_discard: bool = False) -> bool:
+        r = self.db.execute("SELECT id, before_hash FROM edits WHERE step_no = ? AND undone = 0 ORDER BY id DESC LIMIT 1",
+                            (step_no,)).fetchone()
+        if not r:
+            return False
+        later = self.later_steps(step_no)
+        if later and not confirm_discard:
+            raise DiscardRequired(later)
+        with self.tx():
+            if later:
+                self._discard_after(step_no)
+            self.db.execute("UPDATE edits SET undone = 1 WHERE id = ?", (r["id"],))
+            self.db.execute("UPDATE steps SET state_hash = ? WHERE step_no = ?", (r["before_hash"], step_no))
+        return True
+
+    def redo(self, step_no: int, confirm_discard: bool = False) -> bool:
+        r = self.db.execute("SELECT id, after_hash FROM edits WHERE step_no = ? AND undone = 1 ORDER BY id ASC LIMIT 1",
+                            (step_no,)).fetchone()
+        if not r:
+            return False
+        later = self.later_steps(step_no)
+        if later and not confirm_discard:
+            raise DiscardRequired(later)
+        with self.tx():
+            if later:
+                self._discard_after(step_no)
+            self.db.execute("UPDATE edits SET undone = 0 WHERE id = ?", (r["id"],))
+            self.db.execute("UPDATE steps SET state_hash = ? WHERE step_no = ?", (r["after_hash"], step_no))
+        return True
+
+    # ------------------------------------------------ trash (one level)
+    def _discard_after(self, step_no: int) -> None:
+        self.db.execute("DELETE FROM trash")
+        rows = self.db.execute("SELECT * FROM steps WHERE step_no > ?", (step_no,)).fetchall()
+        for r in rows:
+            n = r["step_no"]
+            row = {"step": dict(r),
+                   "edits": [dict(e) for e in self.db.execute("SELECT * FROM edits WHERE step_no = ?", (n,))],
+                   "artifacts": [dict(a) for a in self.db.execute("SELECT * FROM artifacts WHERE step_no = ?", (n,))]}
+            self.db.execute("INSERT INTO trash VALUES (?, ?, ?)", (n, json.dumps(row), time.time()))
+        self.db.execute("DELETE FROM edits WHERE step_no > ?", (step_no,))
+        self.db.execute("DELETE FROM artifacts WHERE step_no > ?", (step_no,))
+        self.db.execute("DELETE FROM steps WHERE step_no > ?", (step_no,))
+        # remember how the cut step looked, so a restore brings back a consistent timeline
+        h = self.db.execute("SELECT state_hash FROM steps WHERE step_no = ?", (step_no,)).fetchone()[0]
+        max_edit = self.db.execute("SELECT COALESCE(MAX(id), 0) FROM edits").fetchone()[0]
+        undone = [r[0] for r in self.db.execute("SELECT id FROM edits WHERE step_no = ? AND undone = 1", (step_no,))]
+        info = {"step": step_no, "state_hash": h, "max_edit_id": max_edit, "undone_ids": undone}
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('trash_from_step', ?)", (json.dumps(step_no),))
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('trash_cut', ?)", (json.dumps(info),))
+
+    def trash_info(self) -> dict:
+        n = self.db.execute("SELECT COUNT(*) FROM trash").fetchone()[0]
+        frm = self.meta().get("trash_from_step")
+        return {"steps": n, "after_step": frm}
+
+    def restore_trash(self) -> int:
+        """Restore the discarded future. Allowed only while the timeline still ends at the step it was cut at,
+        so the restored steps continue from the same point."""
+        rows = self.db.execute("SELECT row FROM trash ORDER BY step_no").fetchall()
+        if not rows:
+            raise CampaignError("nothing to restore")
+        meta = self.meta()
+        frm, cut = meta.get("trash_from_step"), meta.get("trash_cut")
+        if self.last_step() != frm or not cut:
+            raise CampaignError("the timeline changed after the discard; the old future cannot be restored")
+        with self.tx():
+            # put the cut step back as it was when the future was discarded
+            self.db.execute("UPDATE steps SET state_hash = ? WHERE step_no = ?", (cut["state_hash"], frm))
+            self.db.execute("DELETE FROM edits WHERE step_no = ? AND id > ?", (frm, cut["max_edit_id"]))
+            self.db.execute("UPDATE edits SET undone = 0 WHERE step_no = ? AND id <= ?", (frm, cut["max_edit_id"]))
+            for eid in cut["undone_ids"]:
+                self.db.execute("UPDATE edits SET undone = 1 WHERE id = ?", (eid,))
+            for r in rows:
+                row = json.loads(r["row"])
+                s = row["step"]
+                self.db.execute("INSERT INTO steps VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                (s["step_no"], s["date_from"], s["date_to"], s["days"], s["status"], s["seed"],
+                                 s["state_hash"], s["created"]))
+                for e in row["edits"]:
+                    self.db.execute("INSERT INTO edits VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    (e["id"], e["step_no"], e["author"], e["note"], e["ops"], e["before_hash"],
+                                     e["after_hash"], e["undone"], e["created"]))
+                for a in row["artifacts"]:
+                    self.db.execute("INSERT INTO artifacts VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                    (a["step_no"], a["phase"], a["kind"], a["blob"], a["locked"], a["author"], a["created"]))
+            self.db.execute("DELETE FROM trash")
+        return len(rows)

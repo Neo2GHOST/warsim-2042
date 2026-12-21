@@ -1,0 +1,209 @@
+"""Data model of the game world (design sections 2.1-2.6)."""
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+TERRAIN = ["sea", "lake", "plains", "farmland", "forest", "marsh", "hills", "mountains", "urban"]
+WATER_TERRAIN = {"sea", "lake"}
+CONTROL = ["firm", "contested", "grey"]
+
+EntityKind = Literal["unit", "detachment", "person", "convoy", "ship", "air_group", "drone_group", "civilian_group"]
+Echelon = Literal["none", "battalion", "regiment", "brigade", "division", "corps", "army", "army_group", "fleet", "command"]
+Activity = Literal["holding", "moving", "advancing", "attacking", "defending", "retreating", "resupplying",
+                   "hiding", "patrolling", "negotiating", "destroyed"]
+MarkerType = Literal["missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "fire",
+                     "destroyed_target", "military_casualties", "civilian_casualties", "battle", "explosion",
+                     "accident", "epidemic", "contamination", "refugees", "weather", "political", "other"]
+
+# Default display time in days per marker type (design 2.3).
+MARKER_TTL = {
+    "missile_strike": 2, "artillery_fire": 1, "air_sortie": 1, "drone_activity": 1, "naval_track": 3, "fire": 2,
+    "destroyed_target": 7, "military_casualties": 3, "civilian_casualties": 5, "battle": 3, "explosion": 2,
+    "accident": 2, "epidemic": 30, "contamination": 30, "refugees": 3, "weather": 2, "political": 3, "other": 3,
+}
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LatLon(Strict):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+class Faction(Strict):
+    id: str
+    name: str
+    short: str
+    kind: Literal["state", "nonstate", "external", "zone"] = "state"
+    color: str
+    capital: str | None = None          # gazetteer name
+    playable: bool = False              # has an AI pipeline (M3)
+    description: str = ""
+
+
+class Strength(Strict):
+    personnel: int = 0
+    vehicles: int = 0
+    morale: float = Field(0.7, ge=0, le=1)
+    fatigue: float = Field(0.0, ge=0, le=1)
+    supply_days: float = 5
+
+
+class Entity(Strict):
+    id: str
+    faction: str
+    kind: EntityKind = "unit"
+    name: str
+    symbol: str | None = None           # APP-6 / MIL-STD-2525C SIDC (15 chars)
+    echelon: Echelon = "none"
+    parent: str | None = None
+    position: LatLon
+    near_anchor: str | None = None
+    heading: float | None = None
+    path: list[tuple[float, float]] = []
+    destination: LatLon | None = None
+    activity: Activity = "holding"
+    strength: Strength = Strength()
+    role: str | None = None             # persons: president, general, envoy...
+    significant: bool = False
+    task: str | None = None
+    merge_into: str | None = None
+    off_map_region: str | None = None
+    notes: str = ""
+
+
+class Marker(Strict):
+    id: str
+    type: MarkerType
+    label: str
+    description: str = ""
+    position: LatLon
+    path: list[tuple[float, float]] = []    # trajectory (lat, lon) for strikes, sorties, tracks
+    radius_km: float | None = None
+    faction: str | None = None              # who caused it, if known
+    step: int = 0                           # step in which it appeared
+    ttl_days: float | None = None           # None = default for type
+    significance: float = Field(0.5, ge=0, le=1)
+    casualties: dict[str, int] = {}         # e.g. {"kia": 12, "wia": 30}
+    key_moment: bool = False
+    visible_to_public: bool = False
+
+
+class Objective(Strict):
+    id: str
+    name: str
+    kind: Literal["resource", "energy", "dam", "port", "rail_hub", "silo", "strait", "city", "other"]
+    resource: str | None = None
+    position: LatLon
+    importance: float = Field(0.5, ge=0, le=1)
+    status: Literal["intact", "damaged", "destroyed"] = "intact"
+    description: str = ""
+
+
+class WorldState(Strict):
+    """Full truth of the world at the end of a step. Cells not listed have no owner / firm control /
+    base terrain."""
+    date: str
+    owner: dict[str, str] = {}              # h3 cell -> faction id
+    control: dict[str, Literal["contested", "grey"]] = {}
+    terrain: dict[str, str] = {}            # h3 cell -> terrain override
+    factions: dict[str, Faction] = {}
+    entities: dict[str, Entity] = {}
+    markers: dict[str, Marker] = {}
+    objectives: dict[str, Objective] = {}
+
+
+# ---------------------------------------------------------------- map operations (design 2.6)
+
+class OpBase(Strict):
+    reason: str = ""
+
+
+class MoveEntity(OpBase):
+    op: Literal["move_entity"]
+    id: str
+    position: LatLon
+    path: list[tuple[float, float]] = []
+    activity: Activity | None = None
+    destination: LatLon | None = None
+
+
+class CreateEntity(OpBase):
+    op: Literal["create_entity"]
+    entity: Entity
+
+
+class UpdateEntity(OpBase):
+    op: Literal["update_entity"]
+    id: str
+    fields: dict
+
+
+class RemoveEntity(OpBase):
+    op: Literal["remove_entity"]
+    id: str
+
+
+class MergeEntity(OpBase):
+    op: Literal["merge_entity"]
+    id: str
+    into: str
+
+
+class SetOwner(OpBase):
+    op: Literal["set_owner"]
+    cells: list[str]
+    owner: str | None
+    control: Literal["firm", "contested", "grey"] | None = None
+
+
+class SetControl(OpBase):
+    op: Literal["set_control"]
+    cells: list[str]
+    control: Literal["firm", "contested", "grey"]
+
+
+class SetTerrain(OpBase):
+    op: Literal["set_terrain"]
+    cells: list[str]
+    terrain: str | None                     # None = back to base terrain
+
+
+class AddMarker(OpBase):
+    op: Literal["add_marker"]
+    marker: Marker
+
+
+class UpdateMarker(OpBase):
+    op: Literal["update_marker"]
+    id: str
+    fields: dict
+
+
+class RemoveMarker(OpBase):
+    op: Literal["remove_marker"]
+    id: str
+
+
+class SetObjective(OpBase):
+    op: Literal["set_objective"]
+    id: str
+    fields: dict
+
+
+MapOp = Annotated[
+    MoveEntity | CreateEntity | UpdateEntity | RemoveEntity | MergeEntity | SetOwner | SetControl | SetTerrain
+    | AddMarker | UpdateMarker | RemoveMarker | SetObjective,
+    Field(discriminator="op"),
+]
+
+
+class OpBatch(Strict):
+    ops: list[MapOp]
+    author: str = "user"
+    confirm_discard: bool = False
+    note: str = ""
