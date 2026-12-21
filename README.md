@@ -22,6 +22,15 @@ sign-in to the Claude Console) or the environment variable `ANTHROPIC_API_KEY`; 
 afterwards. A key for a local server can be set in ⚙ AI; it is stored in `config/secrets.local.yaml`
 (not in git).
 
+M4: fog of war. Code computes observations (sensor ranges by unit type, terrain, weather, activity, size,
+long-range reports, combat contact, delivery to headquarters) into each side's knowledge: contacts with
+an estimated position, uncertainty, strength estimate, confidence that decays, and occasional false
+contacts. Orders target contacts, so attacks and strikes can hit empty ground. Agents receive only their
+side's knowledge and an intelligence report (IntelOfficer agent). The GUI shows the world as seen by a
+side or a significant unit (contacts, uncertainty circles, grey hexes out of sight), an overlay of a
+side's beliefs over the truth, a synchronized split view and an intel tab. All agent roles currently run
+on the local model (`config/ai.yaml`).
+
 `tools/ai_step_smoke.py` runs one AI step from the command line (`--god-local` routes the adjudicator to
 the local model, `--rules-orders` forces fighting).
 

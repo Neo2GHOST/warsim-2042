@@ -147,6 +147,28 @@ const PICTURES: Record<UnitType, () => string> = {
   drone: () => drone(3, 2.5, 1.15) + drone(26, 9, 0.75),
 };
 
+const UNKNOWN_PICTURE = () =>
+  `<text x="22" y="20" text-anchor="middle" font-size="19" font-weight="800" font-family="Segoe UI, sans-serif" fill="#fff" stroke="#1b1d21" stroke-width="1.2">?</text>`;
+
+/** Icon of a contact (what a side believes): faded by confidence, dashed, "?" when the type is unknown. */
+export function contactSvg(k: { name: string; unit_type?: string | null; echelon: string; faction?: string | null; confidence: number; is_false?: boolean },
+                           factions: Record<string, Faction>, size: number, opts: { label: string; godView?: boolean }): string {
+  const known = k.unit_type && (UNIT_TYPES as readonly string[]).includes(k.unit_type);
+  const color = (k.faction && factions[k.faction]?.color) || "#888";
+  const ech = ECHELON_MARK[k.echelon] ?? "";
+  const w = 44, h = 26, top = 9, bottom = 9;
+  const W = size, H = Math.round((size * (h + top + bottom)) / w);
+  const pic = known ? PICTURES[k.unit_type as UnitType]() : UNKNOWN_PICTURE();
+  const falseMark = opts.godView && k.is_false
+    ? `<path d="M3 ${top + 2} L41 ${top + h - 2} M41 ${top + 2} L3 ${top + h - 2}" stroke="#b3261e" stroke-width="2"/>` : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${w} ${h + top + bottom}" opacity="${(0.35 + 0.6 * k.confidence).toFixed(2)}">`
+    + (ech ? `<text x="22" y="7.5" text-anchor="middle" font-size="8" font-weight="700" font-family="Segoe UI, sans-serif" fill="#1b1d21" stroke="#fff" stroke-width="2.4" paint-order="stroke">${ech}</text>` : "")
+    + `<rect x="1" y="${top + 0.5}" width="${w - 2}" height="${h - 1}" rx="5" fill="${color}" fill-opacity="0.75" stroke="#1b1d21" stroke-width="1.4" stroke-dasharray="3 2"/>`
+    + `<g transform="translate(0 ${top})">${pic}</g>` + falseMark
+    + `<text x="22" y="${top + h + 7.8}" text-anchor="middle" font-size="7" font-weight="700" font-family="Segoe UI, sans-serif" fill="#1b1d21" stroke="#fff" stroke-width="2.4" paint-order="stroke">${opts.label}</text>`
+    + `</svg>`;
+}
+
 const ECHELON_MARK: Record<string, string> = {
   battalion: "II", regiment: "III", brigade: "X", division: "XX", corps: "XXX", army: "XXXX",
   army_group: "XXXXX", command: "★", fleet: "⚓",

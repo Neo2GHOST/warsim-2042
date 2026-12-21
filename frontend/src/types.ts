@@ -29,8 +29,18 @@ export type Objective = {
   importance: number; status: "intact" | "damaged" | "destroyed"; description: string;
 };
 
+export type KnowledgeItem = {
+  id: string; about?: string | null; is_false: boolean; faction?: string | null; kind: string; unit_type?: string | null;
+  name: string; echelon: string; position: LatLon; error_km: number; est_personnel?: number | null; est_vehicles?: number | null;
+  activity?: string | null; confidence: number; first_seen: string; last_seen: string; method: string; sources: string[];
+};
+
 export type WorldState = {
   date: string;
+  knowledge?: Record<string, Record<string, KnowledgeItem>>;
+  known_markers?: Record<string, string[]>;
+  intel_reports?: Record<string, string>;
+  notebooks?: Record<string, string>;
   owner: Record<string, string>;
   control: Record<string, "contested" | "grey">;
   terrain: Record<string, string>;

@@ -87,3 +87,12 @@ h4 .swatch { vertical-align: -1px; }
 .modal.calldetail pre { white-space: pre-wrap; background: #f6f5f0; border: 1px solid #e2dfd3; padding: 6px; font-size: 11px; max-height: 300px; overflow: auto; }
 .ok { color: #2f7d4f; } .bad { color: #a3261e; }
 .nowrap { white-space: nowrap; }
+
+/* M4: split view, contacts, intel */
+.maps { position: absolute; inset: 0 0 24px 0; display: grid; grid-template-columns: 1fr; }
+.maps.split { grid-template-columns: 1fr 1fr; gap: 2px; background: #888; }
+.mapcell { position: relative; min-width: 0; }
+.mapcell .map { inset: 0; }
+.maplabel { position: absolute; left: 8px; top: 8px; background: #23272ecc; color: #fff; padding: 2px 8px; border-radius: 3px; font-size: 12px; pointer-events: none; }
+.ent-icon.contact { opacity: 1; }
+.kv.god { background: #fff6dc; padding: 2px 4px; border-radius: 3px; }

@@ -20,7 +20,7 @@ const DEFAULT_TOOL: Tool = {
   entity: { faction: "DNU", kind: "unit", name: "", echelon: "brigade", symbol: "SFGPUCI----H---", unit_type: "infantry" },
 };
 
-type Tab = "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "agents" | "edits" | "entities" | "factions";
+type Tab = "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "intel" | "agents" | "edits" | "entities" | "factions";
 
 function daysBetween(a: string, b: string): number {
   return (Date.parse(b) - Date.parse(a)) / 86400000;
@@ -52,6 +52,11 @@ export default function App() {
   const [animateMs, setAnimateMs] = useState(0);
   const [hiddenMarkers, setHiddenMarkers] = useState<Set<string>>(new Set());
   const follow = useRef(true);
+  const [beliefsOf, setBeliefsOf] = useState<string | null>(null);
+  const [split, setSplit] = useState(false);
+  const [viewer2, setViewer2] = useState<string | null>("DNU");
+  const [cam1, setCam1] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
+  const [cam2, setCam2] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [calls, setCalls] = useState<any[]>([]);
   const [callDetail, setCallDetail] = useState<any>(null);
@@ -313,7 +318,21 @@ export default function App() {
               <label key={f.id} className="radio"><input type="radio" checked={viewer === f.id} onChange={() => setViewer(f.id)} />
                 <span className="swatch" style={{ background: f.color }} /> {f.name}</label>
             ))}
-            <p className="muted small">Faction views show own forces only until knowledge arrives (M4).</p>
+            <label>Unit or person <select value={viewer && state.entities[viewer] ? viewer : ""}
+              onChange={(e) => e.target.value && setViewer(e.target.value)}>
+              <option value="">— significant entity —</option>
+              {Object.values(state.entities).filter((e) => e.significant).map((e) => <option key={e.id} value={e.id}>{e.name} ({e.faction})</option>)}
+            </select></label>
+            {viewer === null && <label>Overlay beliefs of <select value={beliefsOf ?? ""} onChange={(e) => setBeliefsOf(e.target.value || null)}>
+              <option value="">(none)</option>
+              {factions.filter((f) => f.playable).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select></label>}
+            <label className="check"><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> split view</label>
+            {split && <label>Second map <select value={viewer2 ?? ""} onChange={(e) => setViewer2(e.target.value || null)}>
+              <option value="">Truth (God)</option>
+              {factions.filter((f) => f.playable).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select></label>}
+            <p className="muted small">A side sees its own forces exactly and the enemy only as contacts (dashed, faded by confidence, circle = uncertainty). Grey hexes are outside its sight.</p>
           </section>
           <section>
             <h3>Layers</h3>
@@ -352,10 +371,26 @@ export default function App() {
 
       <main className="center">
         {state ? (
-          <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} layers={layers}
-            tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={setSelection}
-            onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-            hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} />
+          <div className={"maps" + (split ? " split" : "")}>
+            <div className="mapcell">
+              <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} beliefsOf={beliefsOf}
+                layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={setSelection}
+                onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
+                hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} camera={cam1}
+                onCamera={split ? (c) => setCam2({ ...c, seq: Date.now() }) : undefined} />
+              {split && <div className="maplabel">{viewer ? (state.factions[viewer]?.name ?? state.entities[viewer]?.name) : "Truth (God)"}</div>}
+            </div>
+            {split && (
+              <div className="mapcell">
+                <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer2} beliefsOf={null}
+                  layers={layers} tool={{ ...tool, mode: "select" }} markerOpacity={markerOpacity} selection={selection} onSelect={setSelection}
+                  onOps={() => notify("Edit on the left map", "warn")} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
+                  hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} camera={cam2}
+                  onCamera={(c) => setCam1({ ...c, seq: Date.now() })} />
+                <div className="maplabel">{viewer2 ? state.factions[viewer2]?.name : "Truth (God)"}</div>
+              </div>
+            )}
+          </div>
         ) : <div className="splash">Create or open a campaign.</div>}
         <div className="statusbar">
           {cursor ? <>
@@ -397,7 +432,7 @@ export default function App() {
           </div>
         </div>
         <div className="tabs">
-          {(["briefing", "chronicle", "orders", "outcomes", "events", "agents", "edits", "entities", "factions"] as const).map((t) => (
+          {(["briefing", "chronicle", "orders", "outcomes", "events", "intel", "agents", "edits", "entities", "factions"] as const).map((t) => (
             <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
           ))}
           {run?.log?.length ? <span className="muted small runlog" title={run.log.join("\n")}>{run.log[run.log.length - 1]}</span> : null}
@@ -442,6 +477,31 @@ export default function App() {
                 ))}</tbody>
               </table>
             ) : <p className="muted">No outcomes for this step.</p>
+          )}
+          {tab === "intel" && state && (
+            <div className="intel">
+              {(viewer && state.factions[viewer] ? [viewer] : factions.filter((f) => f.playable).map((f) => f.id)).map((f) => {
+                const kn = Object.values(state.knowledge?.[f] ?? {}).sort((a, b) => b.confidence - a.confidence);
+                return (
+                  <div key={f}>
+                    <h4><span className="swatch" style={{ background: state.factions[f]?.color }} /> {state.factions[f]?.name}: {kn.length} contact(s)</h4>
+                    <p className="small">{state.intel_reports?.[f] ?? "No report."}</p>
+                    {kn.length > 0 && (
+                      <table className="grid">
+                        <thead><tr><th>contact</th><th>believed</th><th>type</th><th>location</th><th>±km</th><th>personnel</th><th>conf.</th><th>last seen</th><th>source</th>{!viewer && <th>truth (God)</th>}</tr></thead>
+                        <tbody>{kn.map((k) => (
+                          <tr key={k.id} className="link" onClick={() => { setSelection({ type: "contact", id: k.id, owner: f }); setFlyTo({ lat: k.position.lat, lon: k.position.lon, seq: Date.now() }); }}>
+                            <td>{k.id}</td><td>{k.name}</td><td>{k.unit_type ?? "?"}</td><td>{k.position.lat.toFixed(2)}, {k.position.lon.toFixed(2)}</td>
+                            <td>{k.error_km}</td><td>{k.est_personnel ?? "?"}</td><td>{Math.round(k.confidence * 100)}%</td><td>{k.last_seen}</td><td>{k.method}</td>
+                            {!viewer && <td className={k.is_false ? "bad" : ""}>{k.is_false ? "false contact" : state.entities[k.about ?? ""]?.name ?? "—"}</td>}
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           )}
           {tab === "agents" && (
             calls.length ? (

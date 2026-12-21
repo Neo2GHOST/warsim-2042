@@ -3,7 +3,8 @@ import maplibregl, { type GeoJSONSource, type MapMouseEvent } from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css";
 import { cellToBoundary, cellsToMultiPolygon, gridDisk, latLngToCell } from "h3-js";
 import { entityIcon, markerColor, markerIcon, objectiveIcon, type IconStyle } from "./icons";
-import { TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
+import { contactSvg } from "./unitIcons";
+import { TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type KnowledgeItem, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
 
 export type Layers = {
   terrain: boolean; owners: boolean; borders: boolean; grey: boolean; grid: boolean; rivers: boolean;
@@ -17,7 +18,7 @@ export type Tool = {
   entity: { faction: string; kind: string; name: string; echelon: string; symbol: string; unit_type: string };
 };
 
-export type Selection = { type: "entity" | "marker" | "objective" | "cell"; id: string } | null;
+export type Selection = { type: "entity" | "marker" | "objective" | "cell" | "contact"; id: string; owner?: string } | null;
 
 export type CursorInfo = { lat: number; lon: number; cell: string; terrain: string; owner: string | null; near: string };
 
@@ -26,7 +27,10 @@ type Props = {
   places: Place[];
   geo: Record<string, GeoJSON.FeatureCollection>;
   state: WorldState;
-  viewer: string | null;
+  viewer: string | null;              // null = truth, a faction id, or a significant entity id
+  beliefsOf: string | null;           // truth view: overlay what this side believes
+  camera?: { center: [number, number]; zoom: number; seq: number } | null;
+  onCamera?: (c: { center: [number, number]; zoom: number }) => void;
   layers: Layers;
   tool: Tool;
   markerOpacity: (m: Marker) => number;
@@ -104,6 +108,7 @@ export default function MapView(p: Props) {
           borders: { type: "geojson", data: emptyFC() },
           brush: { type: "geojson", data: emptyFC() },
           traj: { type: "geojson", data: emptyFC() },
+          uncert: { type: "geojson", data: emptyFC() },
           pending: { type: "geojson", data: emptyFC() },
           places: { type: "geojson", data: placeFC },
           extent: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[[lon0, lat0], [lon1, lat0], [lon1, lat1], [lon0, lat1], [lon0, lat0]]] } } },
@@ -115,11 +120,14 @@ export default function MapView(p: Props) {
           { id: "hex-owner", type: "fill", source: "hexes", filter: ["has", "ocolor"], paint: { "fill-color": ["get", "ocolor"], "fill-opacity": 0.32, "fill-antialias": false } },
           { id: "hex-grey", type: "fill", source: "hexes", filter: ["==", ["get", "control"], "grey"], paint: { "fill-color": "#555", "fill-opacity": 0.28, "fill-antialias": false } },
           { id: "hex-contested", type: "fill", source: "hexes", filter: ["==", ["get", "control"], "contested"], paint: { "fill-color": "#c0392b", "fill-opacity": 0.22, "fill-antialias": false } },
+          { id: "hex-fog", type: "fill", source: "hexes", filter: ["==", ["get", "fog"], 1], paint: { "fill-color": "#3d4148", "fill-opacity": 0.3, "fill-antialias": false } },
           { id: "hex-grid", type: "line", source: "hexes", paint: { "line-color": "#000", "line-opacity": 0.08, "line-width": 0.5 } },
           { id: "lakes", type: "fill", source: "lakes", paint: { "fill-color": "#9cc3d9" } },
           { id: "rivers", type: "line", source: "rivers", paint: { "line-color": "#5b8fb9", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.6, 8, 1.8] } },
           { id: "borders", type: "line", source: "borders", paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 4, 1.4, 8, 3] } },
           { id: "extent", type: "line", source: "extent", paint: { "line-color": "#333", "line-dasharray": [4, 3], "line-width": 1 } },
+          { id: "uncert-fill", type: "fill", source: "uncert", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.08 } },
+          { id: "uncert-line", type: "line", source: "uncert", paint: { "line-color": ["get", "color"], "line-width": 1.2, "line-dasharray": [2, 2], "line-opacity": 0.7 } },
           { id: "traj", type: "line", source: "traj", paint: { "line-color": ["get", "color"], "line-width": 2, "line-dasharray": [2, 1.5], "line-opacity": ["get", "opacity"] } },
           { id: "pending", type: "line", source: "pending", paint: { "line-color": "#b3261e", "line-width": 2, "line-dasharray": [1, 1] } },
           { id: "brush", type: "fill", source: "brush", paint: { "fill-color": "#ff0", "fill-opacity": 0.45 } },
@@ -155,9 +163,17 @@ export default function MapView(p: Props) {
     map.on("mouseup", onUp);
     map.on("click", onClick);
     map.on("mouseout", () => props.current.onCursor(null));
+    map.on("move", (e) => {
+      if ((e as any).originalEvent && props.current.onCamera) {
+        const c = map.getCenter();
+        props.current.onCamera({ center: [c.lng, c.lat], zoom: map.getZoom() });
+      }
+    });
     let lastSize = 0;
     map.on("zoomend", () => { const s = iconSize(); if (s !== lastSize) { lastSize = s; refreshHtml(); } });
-    return () => { map.remove(); mapRef.current = null; ready.current = false; };
+    const ro = new ResizeObserver(() => map.resize());
+    ro.observe(div.current);
+    return () => { ro.disconnect(); map.remove(); mapRef.current = null; ready.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -177,6 +193,7 @@ export default function MapView(p: Props) {
     const map = mapRef.current;
     if (!map || !ready.current) return;
     const { base, state } = props.current;
+    const seen = seenCells();
     const feats: GeoJSON.Feature[] = base.cells.map((c, i) => {
       const t = terrainOf(i, c);
       const props: Record<string, unknown> = { cell: c, tcolor: TERRAIN_COLORS[t] ?? "#ccc" };
@@ -184,6 +201,7 @@ export default function MapView(p: Props) {
       if (oc && t !== "sea" && t !== "lake") props.ocolor = oc;
       const ctl = state.control[c];
       if (ctl) props.control = ctl;
+      if (seen && !seen.has(c)) props.fog = 1;
       return { type: "Feature", geometry: hexGeom.current[i], properties: props };
     });
     (map.getSource("hexes") as GeoJSONSource).setData({ type: "FeatureCollection", features: feats });
@@ -219,16 +237,64 @@ export default function MapView(p: Props) {
     for (let i = 0; i < 4; i++) { vis(`places-${i}`, L.labels); vis(`place-dots-${i}`, L.labels); }
   }
 
+  /** Faction of the viewer: the faction itself, or the faction of a viewed entity; null in the truth view. */
+  function viewFaction(): string | null {
+    const { viewer, state } = props.current;
+    if (!viewer) return null;
+    if (state.factions[viewer]) return viewer;
+    return state.entities[viewer]?.faction ?? null;
+  }
+
+  function viewEntity(): Entity | null {
+    const { viewer, state } = props.current;
+    return viewer && state.entities[viewer] ? state.entities[viewer] : null;
+  }
+
+  /** Contacts to draw: the viewer's knowledge, or in the truth view the beliefs of the chosen side. */
+  function shownKnowledge(): Record<string, KnowledgeItem> {
+    const { viewer, beliefsOf, state } = props.current;
+    const kn = state.knowledge ?? {};
+    if (!viewer) return beliefsOf ? kn[beliefsOf] ?? {} : {};
+    if (state.factions[viewer]) return kn[viewer] ?? {};
+    const e = state.entities[viewer];
+    if (!e) return {};
+    // headquarters and persons share the faction picture; other significant units only know what they saw
+    if (kn[viewer]) return kn[viewer];
+    return ["command", "corps", "army", "army_group"].includes(e.echelon) || e.kind === "person" ? kn[e.faction] ?? {} : {};
+  }
+
+  function seenCells(): Set<string> | null {
+    const { state, base } = props.current;
+    const f = viewFaction();
+    if (!f) return null;
+    const ent = viewEntity();
+    const observers = ent && !["command", "corps", "army", "army_group"].includes(ent.echelon) && ent.kind !== "person"
+      ? [ent] : Object.values(state.entities).filter((e) => e.faction === f && e.activity !== "destroyed" && e.kind !== "person");
+    const seen = new Set<string>();
+    for (const o of observers) {
+      for (const c of gridDisk(latLngToCell(o.position.lat, o.position.lon, base.h3_res), 3)) seen.add(c);
+    }
+    return seen;
+  }
+
   function visibleEntity(e: Entity): boolean {
-    const { viewer } = props.current;
-    // M1: a faction view shows own entities only; knowledge-based views arrive in M4.
-    return !viewer || e.faction === viewer;
+    const f = viewFaction();
+    if (!f) return true;
+    const ent = viewEntity();
+    if (ent && !["command", "corps", "army", "army_group"].includes(ent.echelon) && ent.kind !== "person") return e.id === ent.id;
+    return e.faction === f;
   }
 
   function visibleMarker(m: Marker): boolean {
-    const { viewer, markerOpacity } = props.current;
+    const { markerOpacity, state } = props.current;
     if (markerOpacity(m) <= 0 || props.current.hiddenMarkerTypes.has(m.type)) return false;
-    return !viewer || m.faction === viewer || m.visible_to_public;
+    const f = viewFaction();
+    if (!f) return true;
+    const ent = viewEntity();
+    if (ent && !["command", "corps", "army", "army_group"].includes(ent.echelon) && ent.kind !== "person") {
+      return m.faction === f && Math.abs(m.position.lat - ent.position.lat) < 0.3 && Math.abs(m.position.lon - ent.position.lon) < 0.45;
+    }
+    return m.faction === f || m.visible_to_public || (state.known_markers?.[f] ?? []).includes(m.id);
   }
 
   function showTooltip(lngLat: [number, number], html: string) {
@@ -311,6 +377,35 @@ export default function MapView(p: Props) {
         htmlMarkers.current.push(mk);
       }
     }
+
+    // contacts: what the viewer (or the overlaid side) believes, with an uncertainty circle
+    const uncert: GeoJSON.Feature[] = [];
+    if (layers.units) {
+      const god = !viewer;
+      const today = state.date;
+      for (const k of Object.values(shownKnowledge())) {
+        if (k.confidence < 0.05) continue;
+        const el = document.createElement("div");
+        el.className = "ent-icon contact";
+        const label = k.last_seen === today ? k.id : `${k.id} · ${k.last_seen.slice(5)}`;
+        const w = Math.round(iconSize() * 1.6);
+        el.innerHTML = contactSvg(k, state.factions, w, { label, godView: god });
+        if (selection?.type === "contact" && selection.id === k.id) el.classList.add("selected");
+        const h = Number((el.firstElementChild as SVGSVGElement).getAttribute("height"));
+        const truth = god && k.about ? state.entities[k.about] : null;
+        el.addEventListener("mouseenter", () => showTooltip([k.position.lon, k.position.lat],
+          `<b>${esc(k.name)}</b> <span class="muted">(${esc(k.id)})</span><br>${esc(state.factions[k.faction ?? ""]?.name ?? "unknown side")}`
+          + ` · ${esc(k.unit_type ?? "type unknown")}<br>confidence ${Math.round(k.confidence * 100)}% · ±${k.error_km} km · ${esc(k.method)}`
+          + `<br>last seen ${esc(k.last_seen)}${k.est_personnel ? ` · ~${k.est_personnel} personnel` : ""}`
+          + (god ? (k.is_false ? `<br><b style="color:#b3261e">false contact</b>` : truth ? `<br>truth: ${esc(truth.name)}` : "") : "")));
+        el.addEventListener("mouseleave", hideTooltip);
+        el.addEventListener("click", (ev) => { ev.stopPropagation(); props.current.onSelect({ type: "contact", id: k.id, owner: props.current.viewer ?? props.current.beliefsOf ?? undefined }); });
+        htmlMarkers.current.push(new maplibregl.Marker({ element: el, anchor: "top-left", offset: [-w / 2, -h / 2] })
+          .setLngLat([k.position.lon, k.position.lat]).addTo(map));
+        uncert.push(circle(k.position.lat, k.position.lon, k.error_km, (k.faction && state.factions[k.faction]?.color) || "#888"));
+      }
+    }
+    (map.getSource("uncert") as GeoJSONSource).setData({ type: "FeatureCollection", features: uncert });
 
     // trajectories of visible markers
     const feats: GeoJSON.Feature[] = [];
@@ -447,9 +542,9 @@ export default function MapView(p: Props) {
   }
 
   // ------------------------------------------------------------ react to prop changes
-  useEffect(() => { refreshHexes(); }, [p.state.owner, p.state.terrain, p.state.control, p.state.factions]);
+  useEffect(() => { refreshHexes(); }, [p.state.owner, p.state.terrain, p.state.control, p.state.factions, p.viewer, p.state.entities]);
   useEffect(() => { applyLayerVisibility(); }, [p.layers]);
-  useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity, p.iconStyle, p.hiddenMarkerTypes]);
+  useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity, p.iconStyle, p.hiddenMarkerTypes, p.beliefsOf]);
   useEffect(() => {
     if (!PAINT_MODES.has(p.tool.mode) && mapRef.current && ready.current) showBrush([]);
     if (p.tool.mode !== "add_marker" && pendingStart.current && mapRef.current) {
@@ -459,10 +554,22 @@ export default function MapView(p: Props) {
     if (mapRef.current) mapRef.current.getCanvas().style.cursor = p.tool.mode === "select" ? "" : "crosshair";
   }, [p.tool]);
   useEffect(() => {
+    if (p.camera && mapRef.current) mapRef.current.jumpTo({ center: p.camera.center, zoom: p.camera.zoom });
+  }, [p.camera?.seq]);
+  useEffect(() => {
     if (p.flyTo && mapRef.current) mapRef.current.flyTo({ center: [p.flyTo.lon, p.flyTo.lat], zoom: p.flyTo.zoom ?? 8 });
   }, [p.flyTo?.seq]);
 
   return <div ref={div} className="map" />;
+}
+
+function circle(lat: number, lon: number, km: number, color: string): GeoJSON.Feature {
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= 32; i++) {
+    const a = (i / 32) * 2 * Math.PI;
+    pts.push([lon + (km / (111.32 * Math.cos((lat * Math.PI) / 180))) * Math.sin(a), lat + (km / 110.57) * Math.cos(a)]);
+  }
+  return { type: "Feature", properties: { color }, geometry: { type: "Polygon", coordinates: [pts] } };
 }
 
 function round(x: number): number {

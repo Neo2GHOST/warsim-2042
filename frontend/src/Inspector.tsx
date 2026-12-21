@@ -17,6 +17,7 @@ export default function Inspector({ state, base, selection, onOps, onFly, onClos
       {selection.type === "marker" && <MarkerForm key={selection.id} state={state} id={selection.id} onOps={onOps} onFly={onFly} />}
       {selection.type === "objective" && <ObjectiveForm key={selection.id} state={state} id={selection.id} onOps={onOps} />}
       {selection.type === "cell" && <CellInfo state={state} base={base} cell={selection.id} onOps={onOps} />}
+      {selection.type === "contact" && <ContactInfo state={state} id={selection.id} owner={selection.owner} onFly={onFly} />}
     </section>
   );
 }
@@ -115,6 +116,29 @@ function ObjectiveForm({ state, id, onOps }: { state: WorldState; id: string; on
       <div className="kv">{o.kind}{o.resource ? ` · ${o.resource}` : ""} · importance {o.importance}</div>
       <label>Status <select value={o.status} onChange={(x) => onOps([{ op: "set_objective", id, fields: { status: x.target.value } }], `objective ${id} ${x.target.value}`)}>
         <option>intact</option><option>damaged</option><option>destroyed</option></select></label>
+    </div>
+  );
+}
+
+function ContactInfo({ state, id, owner, onFly }: { state: WorldState; id: string; owner?: string; onFly: Props["onFly"] }) {
+  const kn = state.knowledge ?? {};
+  const holder = owner && kn[owner]?.[id] ? owner : Object.keys(kn).find((o) => kn[o][id]);
+  const k = holder ? kn[holder][id] : undefined;
+  if (!k) return <p className="muted">Contact {id} is no longer on record.</p>;
+  const truth = k.about ? state.entities[k.about] : undefined;
+  return (
+    <div className="form">
+      <div className="kv"><b>{k.name}</b> <span className="muted">({k.id})</span></div>
+      <div className="kv">believed by: {state.factions[holder!]?.name ?? state.entities[holder!]?.name ?? holder}</div>
+      <div className="kv">side: {state.factions[k.faction ?? ""]?.name ?? "unknown"} · type: {k.unit_type ?? "unknown"} · {k.echelon}</div>
+      <div className="kv">position: {k.position.lat.toFixed(3)}, {k.position.lon.toFixed(3)} ± {k.error_km} km</div>
+      <div className="kv">estimate: {k.est_personnel ?? "?"} personnel, {k.est_vehicles ?? "?"} vehicles{k.activity ? `, ${k.activity}` : ""}</div>
+      <div className="kv">confidence {Math.round(k.confidence * 100)}% · {k.method} · first seen {k.first_seen} · last seen {k.last_seen}</div>
+      <div className="kv muted small">sources: {k.sources.map((s) => state.entities[s]?.name ?? s).join(", ") || "—"}</div>
+      <div className="kv god">God's view: {k.is_false ? <b className="bad">false contact (nothing is there)</b>
+        : truth ? <>{truth.name}, really at {truth.position.lat.toFixed(3)}, {truth.position.lon.toFixed(3)}, {truth.strength.personnel} personnel</> : "unit no longer exists"}</div>
+      <div className="row"><button onClick={() => onFly(k.position.lat, k.position.lon)}>Fly to</button>
+        {truth && <button onClick={() => onFly(truth.position.lat, truth.position.lon)}>Fly to truth</button>}</div>
     </div>
   );
 }
