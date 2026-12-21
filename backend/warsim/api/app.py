@@ -16,6 +16,7 @@ from ..core.world import LocationError, get_world
 from ..scenario import build_initial_state, list_scenarios, load_yaml
 from ..ai.config import has_secret, load_config, save_config, set_secret
 from ..ai.llm import test_provider
+from ..briefing import default_briefing, generate_briefing
 from ..engine.runner import STEP_SIZES, Runner
 from ..storage.campaign import Campaign, CampaignError, DiscardRequired
 
@@ -121,6 +122,8 @@ def create_campaign(req: NewCampaign):
     c = Campaign.create(req.name, state, {"catastrophe": cat, "start_map": start["id"],
                                           "start_map_name": start["name"],
                                           "off_map_regions": start.get("off_map_regions", [])})
+    with c.lock, c.tx():
+        c.put_artifacts(0, {"briefing": default_briefing(get_world(), state, cat, start)}, author="scenario")
     with _lock:
         _campaigns[req.name] = c
     return {"name": req.name, "steps": c.steps()}
@@ -247,6 +250,37 @@ def _check_orders(data) -> None:
                     get_world().resolve(o["target"])
                 except (LocationError, KeyError, TypeError, ValueError) as e:
                     raise HTTPException(400, f"{f} {o.get('id', '')}: bad target: {e}")
+
+
+class BriefingReq(BaseModel):
+    confirm_discard: bool = False
+
+
+@app.post("/api/campaigns/{name}/briefing/generate")
+def briefing_generate(name: str, req: BriefingReq):
+    """Rewrite the briefing with the Briefer agent (role god.briefer). Agents read the briefing, so a change
+    with later steps discards them (confirmation needed)."""
+    _not_running(name)
+    c = campaign(name)
+    with c.lock:
+        later = c.later_steps(0)
+        if later and not req.confirm_discard:
+            raise DiscardRequired(later)
+        meta = c.meta()
+        base = c.artifacts(0).get("briefing") or default_briefing(
+            get_world(), c.state(0), meta.get("catastrophe") or {}, {"name": meta.get("start_map_name", "")})
+    cfg = load_config()
+    data, err = generate_briefing(cfg, base, log=lambda r: _log_call(c, 0, r))
+    if not data:
+        raise HTTPException(502, f"Briefer agent failed: {err}")
+    with c.lock:
+        c.edit_artifact(0, "briefing", data, req.confirm_discard, "briefing by the Briefer agent", author="ai")
+        return {"briefing": data, "steps": c.steps(), "trash": c.trash_info()}
+
+
+def _log_call(c: Campaign, step: int, r) -> None:
+    with c.lock:
+        c.add_call(step, r.log_record())
 
 
 class RerunReq(BaseModel):

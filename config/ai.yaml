@@ -22,6 +22,7 @@ routing:
   god.adjudicator: {provider: strata1, reasoning_effort: low, max_tokens: 8000}
   god.intel:       {provider: strata1, reasoning_effort: low, max_tokens: 3000}
   god.chronicler:  {provider: strata1, reasoning_effort: low, max_tokens: 4000}
+  god.briefer:     {provider: strata1, reasoning_effort: low, max_tokens: 8000}
   default:         {provider: strata1}
 
 # Fall back to the rule-based stand-in when an agent fails (no answer, invalid output, refusal).

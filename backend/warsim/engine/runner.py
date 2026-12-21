@@ -96,7 +96,9 @@ class Runner:
 
                     def phase(p, step_no=step_no):
                         s.phase = f"step {step_no}: {p}"
-                    agents = AIAgents(cfg, meta, log, phase)
+                    with self.c.lock:
+                        briefing = self.c.artifacts(0).get("briefing")
+                    agents = AIAgents(cfg, meta, log, phase, briefing=briefing)
                 res = run_step(world, state, step_no, days, seed, scenario_id, agents=agents, prev_chronicle=prev,
                                fixed_orders=fixed_orders if i == 0 else None)
                 if agents is not None:

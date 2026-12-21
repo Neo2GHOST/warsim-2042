@@ -160,7 +160,7 @@ class Campaign:
 
     # ------------------------------------------------ artifacts (design 3.4)
     PHASE_OF = {"orders": "P1", "weather": "P2", "events": "P2", "dice": "P2", "outcomes": "P5", "ops": "P5",
-                "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "agents": "P9", "observations": "P6", "intel": "P7"}
+                "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "agents": "P9", "observations": "P6", "intel": "P7", "briefing": "P0"}
 
     def put_artifacts(self, step_no: int, artifacts: dict, author: str = "rules") -> None:
         for kind, data in artifacts.items():
@@ -168,9 +168,10 @@ class Campaign:
             self.db.execute("INSERT OR REPLACE INTO artifacts VALUES (?, ?, ?, ?, 0, ?, ?)",
                             (step_no, self.PHASE_OF.get(kind, "P9"), kind, h, author, time.time()))
 
-    EDITABLE = {"orders", "outcomes", "chronicle", "public_news", "key_moments", "intel"}
+    EDITABLE = {"orders", "outcomes", "chronicle", "public_news", "key_moments", "intel", "briefing"}
 
-    def edit_artifact(self, step_no: int, kind: str, data, confirm_discard: bool = False, note: str = "") -> int:
+    def edit_artifact(self, step_no: int, kind: str, data, confirm_discard: bool = False, note: str = "",
+                      author: str = "user") -> int:
         """User edit of a step artifact (design 3.2): stored locked, logged in the edit history; the future after
         this step is discarded (it was generated from the old text)."""
         if kind not in self.EDITABLE:
@@ -187,8 +188,8 @@ class Campaign:
             self.db.execute("DELETE FROM edits WHERE step_no = ? AND undone = 1", (step_no,))
             old = self.db.execute("SELECT blob FROM artifacts WHERE step_no = ? AND kind = ?", (step_no, kind)).fetchone()
             h = self.put_blob(data)
-            self.db.execute("INSERT OR REPLACE INTO artifacts VALUES (?, ?, ?, ?, 1, 'user', ?)",
-                            (step_no, self.PHASE_OF.get(kind, "P9"), kind, h, time.time()))
+            self.db.execute("INSERT OR REPLACE INTO artifacts VALUES (?, ?, ?, ?, 1, ?, ?)",
+                            (step_no, self.PHASE_OF.get(kind, "P9"), kind, h, author, time.time()))
             cur = self.db.execute(
                 "INSERT INTO edits (step_no, author, note, ops, before_hash, after_hash, undone, created) VALUES (?, 'user', ?, ?, ?, ?, 0, ?)",
                 (step_no, note or f"edit {kind}", json.dumps([{"op": "edit_artifact", "kind": kind,

@@ -90,9 +90,11 @@ def _table(rows: list[list], header: list[str]) -> str:
 class AIAgents:
     """Hooks used by engine.step.run_step. `log` receives every LLMResult (stored in the campaign)."""
 
-    def __init__(self, cfg: dict, meta: dict, log: Callable[[LLMResult], None], phase: Callable[[str], None] | None = None):
+    def __init__(self, cfg: dict, meta: dict, log: Callable[[LLMResult], None], phase: Callable[[str], None] | None = None,
+                 briefing: dict | None = None):
         self.cfg = cfg
         self.meta = meta
+        self.briefing = briefing or {}
         self.log = log
         self.phase = phase or (lambda s: None)
         self.cost = 0.0
@@ -111,6 +113,10 @@ class AIAgents:
         for f in state.factions.values():
             lines.append(f"- {f.id} {f.name} ({f.kind}): {f.description}")
         lines.append("WARS: " + "; ".join(f"{a} vs {b}" for a, b in state.wars))
+        if self.briefing.get("world"):
+            lines.append("THE WORLD IN 2042 (briefing): " + self.briefing["world"])
+        if self.briefing.get("why_war"):
+            lines.append("WHY THIS WAR: " + self.briefing["why_war"])
         return "\n".join(lines)
 
     # ---------------------------------------------------------------- P1 faction orders
@@ -176,7 +182,9 @@ class AIAgents:
         static = P.FICTION
         campaign = self._campaign_block(state)
         fname = state.factions[f].name
-        lead = call_json(self.cfg, "faction.leader", [static, campaign, P.LEADER.format(faction_name=fname)],
+        card = next((c["text"] for c in self.briefing.get("factions", []) if c["id"] == f), "")
+        role = P.LEADER.format(faction_name=fname) + (f"\nYOUR STATE (briefing): {card}" if card else "")
+        lead = call_json(self.cfg, "faction.leader", [static, campaign, role],
                          situation + f"\n\nTASK: Give your directives for the next {days:g} day(s).", LEADER_SCHEMA,
                          faction=f, log=self._log)
         directives = lead.data if lead.ok else {"assessment": "", "directives": ["Hold the line and keep forces supplied."],
