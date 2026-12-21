@@ -11,6 +11,9 @@ dependencies = [
   "h3>=4.1",
   "numpy>=2",
   "shapely>=2",
+  "anthropic>=2.24",
+  "httpx>=0.27",
+  "jsonschema>=4",
 ]
 
 [project.optional-dependencies]

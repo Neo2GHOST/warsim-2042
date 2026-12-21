@@ -118,6 +118,7 @@ class WorldState(Strict):
     terrain: dict[str, str] = {}            # h3 cell -> terrain override
     factions: dict[str, Faction] = {}
     wars: list[list[str]] = []              # pairs of faction ids at war
+    notebooks: dict[str, str] = {}          # faction id -> long-term plan kept by its agent
     entities: dict[str, Entity] = {}
     markers: dict[str, Marker] = {}
     objectives: dict[str, Objective] = {}

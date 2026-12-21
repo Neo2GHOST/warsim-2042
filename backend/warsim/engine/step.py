@@ -31,7 +31,9 @@ class StepResult:
     warnings: list[str]
 
 
-def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, seed: int, scenario_id: str = "F") -> StepResult:
+def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, seed: int, scenario_id: str = "F",
+             agents=None, prev_chronicle: str = "") -> StepResult:
+    """agents: None for the rule-based stand-ins, or an ai.agents.AIAgents instance (M3)."""
     rng = random.Random(seed)
     table = load_table(scenario_id)
     start = parse_date(state.date)
@@ -42,7 +44,10 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
 
     # P1: faction orders (rule-based stand-in for the faction agents)
     playable = sorted(f.id for f in st.factions.values() if f.playable)
-    orders = {f: faction_orders(world, state, f, rng, days) for f in playable}
+    if agents is not None:
+        orders = agents.faction_orders(world, state, days, prev_chronicle, rng)
+    else:
+        orders = {f: faction_orders(world, state, f, rng, days) for f in playable}
     all_orders = [o for f in playable for o in orders[f]["orders"]]
 
     # P2: dice for random events, then effects that act before orders
@@ -56,6 +61,8 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     engaged = {a["attacker"] for a in attacks} | {a["target"] for a in attacks}
     A.execute_skirmishes(c, engaged)
     applied_events = A.apply_events(c, events, "after")
+    if agents is not None:
+        agents.adjudicate(c)   # bounded AI adjustments and narratives (God, design 4.2)
     A.weather_marker(c)
     A.upkeep(c)
     _objective_changes(c, state)
@@ -78,11 +85,24 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
         res_state = res.state
         warnings.extend(res.warnings)
     res_state.date = fmt_date(end)
+    for f, od in orders.items():
+        if od.get("notebook_update"):
+            res_state.notebooks[f] = od["notebook_update"]
 
     chronicle = write_chronicle(world, state, res_state, c, applied_events, orders)
+    public_news: list[str] = []
+    if agents is not None:
+        ai = agents.chronicle(c, applied_events, orders)
+        if ai:
+            chronicle = ai["chronicle"]
+            public_news = ai["public_news"][:3]
+            for k in ai["key_moments"][:2]:
+                if k not in c.key_moments:
+                    c.key_moments.append(k)
+        warnings.extend(agents.notes)
     artifacts = {
         "orders": orders, "weather": weather, "events": applied_events, "outcomes": c.outcomes, "dice": c.dice,
-        "chronicle": chronicle, "key_moments": c.key_moments, "warnings": warnings,
+        "chronicle": chronicle, "public_news": public_news, "key_moments": c.key_moments, "warnings": warnings,
         "ops": [o.model_dump(mode="json") for o in ops],
     }
     return StepResult(state=res_state, artifacts=artifacts, key_moments=c.key_moments, warnings=warnings)

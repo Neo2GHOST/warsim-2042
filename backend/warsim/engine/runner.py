@@ -25,6 +25,8 @@ class RunStatus:
     stop_reason: str = ""
     error: str = ""
     started: float = 0.0
+    use_ai: bool = False
+    cost_usd: float = 0.0
     log: list[str] = field(default_factory=list)
 
 
@@ -40,7 +42,7 @@ class Runner:
         d["log"] = d["log"][-30:]
         return d
 
-    def start(self, advance_days: float, step_size: str, pause_on: list[str], reroll: bool = False) -> None:
+    def start(self, advance_days: float, step_size: str, pause_on: list[str], reroll: bool = False, use_ai: bool = False) -> None:
         if self.status.running:
             raise RuntimeError("a run is already in progress")
         days = STEP_SIZES.get(step_size)
@@ -51,17 +53,24 @@ class Runner:
         n = max(1, round(advance_days / days))
         self._stop.clear()
         self.status = RunStatus(running=True, total_steps=n, started=time.time(), phase="starting")
-        self._thread = threading.Thread(target=self._run, args=(n, days, set(pause_on) & PAUSE_CHOICES, reroll), daemon=True)
+        self.status.use_ai = use_ai
+        self._thread = threading.Thread(target=self._run, args=(n, days, set(pause_on) & PAUSE_CHOICES, reroll, use_ai), daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
 
-    def _run(self, n: int, days: float, pause_on: set[str], reroll: bool) -> None:
+    def _run(self, n: int, days: float, pause_on: set[str], reroll: bool, use_ai: bool) -> None:
         s = self.status
         try:
             world = get_world()
-            scenario_id = (self.c.meta().get("catastrophe") or {}).get("id", "F")
+            meta = self.c.meta()
+            scenario_id = (meta.get("catastrophe") or {}).get("id", "F")
+            cfg = None
+            if use_ai:
+                from ..ai.config import load_config
+                cfg = load_config()
+            budget = (cfg or {}).get("budget", {})
             for i in range(n):
                 if self._stop.is_set():
                     s.stop_reason = "stopped by user"
@@ -70,8 +79,26 @@ class Runner:
                     last = self.c.last_step()
                     state = self.c.state(last)
                     seed = self.c.step_seed(last + 1, reroll)
-                s.phase = f"step {last + 1}: orders, movement, combat"
-                res = run_step(world, state, last + 1, days, seed, scenario_id)
+                    prev = self.c.artifacts(last).get("chronicle", "") if last > 0 else ""
+                step_no = last + 1
+                s.phase = f"step {step_no}: orders, movement, combat"
+                agents = None
+                if use_ai:
+                    from ..ai.agents import AIAgents
+
+                    def log(r, step_no=step_no):
+                        with self.c.lock:
+                            self.c.add_call(step_no, r.log_record())
+                        s.log.append(f"  {r.role} {r.provider}:{r.model} {'ok' if r.ok else 'FAILED'} "
+                                     f"{r.latency_s}s ${r.cost_usd:.3f}" + ("" if r.ok else f" ({r.error[:120]})"))
+
+                    def phase(p, step_no=step_no):
+                        s.phase = f"step {step_no}: {p}"
+                    agents = AIAgents(cfg, meta, log, phase)
+                res = run_step(world, state, step_no, days, seed, scenario_id, agents=agents, prev_chronicle=prev)
+                if agents is not None:
+                    s.cost_usd = round(s.cost_usd + agents.cost, 4)
+                    res.artifacts["agents"] = {"cost_usd": round(agents.cost, 4), "authors": agents.authors, "notes": agents.notes}
                 with self.c.lock:
                     n_new = self.c.append_step(res.state, state.date, days, seed, res.artifacts)
                 s.done_steps = i + 1
@@ -79,6 +106,11 @@ class Runner:
                 s.log.append(f"step {n_new} {res.state.date}: {len(res.artifacts['outcomes'])} outcomes, "
                              f"{len(res.key_moments)} key moments, {len(res.warnings)} warnings")
                 reason = self._pause_reason(res, pause_on)
+                if agents is not None:
+                    if agents.cost > budget.get("max_usd_per_step", 1e9):
+                        reason = f"budget: step cost ${agents.cost:.2f} exceeds the per-step limit"
+                    elif s.cost_usd > budget.get("max_usd_per_run", 1e9):
+                        reason = f"budget: run cost ${s.cost_usd:.2f} exceeds the per-run limit"
                 if reason:
                     s.stop_reason = reason
                     break

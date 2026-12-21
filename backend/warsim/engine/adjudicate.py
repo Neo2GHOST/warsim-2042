@@ -170,7 +170,10 @@ def execute_fires(c: Ctx, orders: list[dict]) -> None:
             c.marker(mtype, f"{'Rocket strike' if mtype == 'missile_strike' else 'Artillery fire'} on {tgt.name}",
                      tgt.position.lat, tgt.position.lon, path=path, faction=u.faction, significance=0.4 if hit else 0.2,
                      casualties={k: v for k, v in (("kia", kia), ("wia", wia)) if v}, description=text)
-            c.outcomes.append({"order": o["id"], "type": "strike", "result": "hit" if hit else "miss",
+            c.outcomes.append({"order": o["id"], "type": "strike", "result": "hit" if hit else "miss", "p": round(p, 2),
+                               "roll": c.dice[-1]["roll"], "unit_losses": {tgt.id: kia + wia} if hit else {},
+                               "pos": [tgt.position.lat, tgt.position.lon], "place": c.world.describe(tgt.position.lat, tgt.position.lon),
+                               "marker": f"s{c.step_no}-m{c.mk_n}",
                                "units": [u.id, tgt.id], "text": text})
 
 
@@ -212,11 +215,13 @@ def _battle(c: Ctx, atts: list[Entity], d: Entity) -> None:
     def_cp = (combat_power(d, c.st) + support) * mult
     R = att_cp / max(def_cp, 0.05)
     p = R * R / (R * R + 1.3)
-    win = c.roll(f"battle {'+'.join(a.id for a in atts)} vs {d.id}", p) < p
+    roll = c.roll(f"battle {'+'.join(a.id for a in atts)} vs {d.id}", p)
+    win = roll < p
     dayk = min(c.days, 4) ** 0.6
     att_pct = c.rng.uniform(1.5, 4.0) * dayk * (0.8 if win else 1.3) / max(R, 0.5) ** 0.3
     def_pct = c.rng.uniform(1.5, 4.0) * dayk * (1.4 if win else 0.7) * min(R, 2.0) ** 0.3
-    att_lost = sum(_losses(a, min(att_pct, 25), min(att_pct * 1.2, 30)) for a in atts)
+    unit_losses = {a.id: _losses(a, min(att_pct, 25), min(att_pct * 1.2, 30)) for a in atts}
+    att_lost = sum(unit_losses.values())
     def_lost = _losses(d, min(def_pct, 25), min(def_pct * 1.2, 30))
     old = (d.position.lat, d.position.lon)
     lead = atts[0]
@@ -243,12 +248,13 @@ def _battle(c: Ctx, atts: list[Entity], d: Entity) -> None:
             a.strength.morale = max(0.05, a.strength.morale - 0.05)
         d.strength.morale = min(1.0, d.strength.morale + 0.02)
         text = f"{names} attacked {d.name} near {place} and was repulsed."
+    unit_losses[d.id] = def_lost
     text += f" Casualties: attacker about {att_lost}, defender about {def_lost}."
     total = att_lost + def_lost
     kia = int(total * 0.25)
     mid = ((lead.position.lat + old[0]) / 2, (lead.position.lon + old[1]) / 2)
     key = total >= 400 or (win and _objective_near(c, old))
-    c.marker("battle", f"Battle near {place.split(' of ')[-1]}", mid[0], mid[1], faction=lead.faction,
+    bm = c.marker("battle", f"Battle near {place.split(' of ')[-1]}", mid[0], mid[1], faction=lead.faction,
              significance=min(1.0, 0.35 + total / 1500), casualties={"kia": kia, "wia": total - kia},
              key_moment=key, visible_to_public=total > 150, description=text)
     _civilian_harm(c, old[0], old[1])
@@ -256,6 +262,8 @@ def _battle(c: Ctx, atts: list[Entity], d: Entity) -> None:
         e.strength.fatigue = min(1.0, e.strength.fatigue + 0.15 * min(c.days, 3))
         _check_destroyed(c, e)
     c.outcomes.append({"type": "battle", "result": "attacker_won" if win else "defender_held", "R": round(R, 2), "p": round(p, 2),
+                       "roll": roll, "unit_losses": unit_losses, "pos": [round(mid[0], 4), round(mid[1], 4)],
+                       "place": place, "marker": bm.id,
                        "units": [a.id for a in atts] + [d.id], "losses": {"attacker": att_lost, "defender": def_lost}, "text": text})
     if key:
         c.key_moments.append(text)

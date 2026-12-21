@@ -34,3 +34,6 @@ Thumbs.db
 build/
 
 *.tsbuildinfo
+
+# Local secrets entered in the GUI
+config/secrets.local.yaml

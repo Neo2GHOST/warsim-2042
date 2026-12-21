@@ -1,0 +1,36 @@
+# AI providers and routing of agent roles (design 5). No keys here: only names of environment variables.
+# A key can also be entered in the GUI (Settings), which stores it in config/secrets.local.yaml (not in git).
+providers:
+  anthropic:
+    type: anthropic                 # official SDK; credentials from ANTHROPIC_API_KEY or `ant auth login`
+  strata1:
+    type: openai_compatible
+    engine: strata                  # strata | llamacpp | vllm | ollama | lmstudio | generic
+    base_url: http://127.0.0.1:47831/v1
+    api_key_env: STRATA_KEY
+    model: auto                     # first id from /v1/models
+    json_mode: json_schema          # json_schema | json_object | none
+    reasoning_effort: low
+    max_concurrency: 3
+    timeout_s: 600
+
+# Lookup order for a role: exact (faction.DNU.staff) -> generic (faction.staff) -> default.
+routing:
+  faction.leader:  {provider: strata1, reasoning_effort: medium, max_tokens: 6000}
+  faction.staff:   {provider: strata1, reasoning_effort: low, max_tokens: 8000}
+  god.adjudicator: {provider: anthropic, model: claude-opus-5-5, effort: medium, max_tokens: 16000}
+  god.chronicler:  {provider: strata1, reasoning_effort: low, max_tokens: 4000}
+  default:         {provider: strata1}
+
+# Fall back to the rule-based stand-in when an agent fails (no answer, invalid output, refusal).
+fallback_to_rules: true
+
+budget:
+  max_usd_per_step: 5.0
+  max_usd_per_run: 50.0
+
+# USD per million tokens (input, output, cache read); cache writes cost 1.25x input (2x with 1h TTL).
+prices:
+  claude-opus-5-5: [4.0, 20.0, 0.20]
+  claude-sonnet-5-5: [2.0, 10.0, 0.10]
+  claude-haiku-5-5: [0.10, 0.50, 0.01]

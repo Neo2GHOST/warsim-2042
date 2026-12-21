@@ -1,0 +1,249 @@
+"""Calls to language models with JSON output: Anthropic (official SDK) and OpenAI-compatible servers
+(Strata, llama.cpp, vLLM, Ollama, LM Studio). Every call is logged with tokens, cost and latency."""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from dataclasses import asdict, dataclass, field
+from typing import Callable
+
+import httpx
+import jsonschema
+
+from .config import api_key_for, route
+
+CYRILLIC = re.compile(r"[\u0400-\u04FF]")
+_semaphores: dict[str, threading.Semaphore] = {}
+_models: dict[str, str] = {}
+_lock = threading.Lock()
+
+
+@dataclass
+class LLMResult:
+    ok: bool
+    role: str
+    provider: str
+    model: str
+    data: dict | None = None
+    text: str = ""
+    error: str = ""
+    stop_reason: str = ""
+    usage: dict = field(default_factory=dict)
+    cost_usd: float = 0.0
+    latency_s: float = 0.0
+    attempts: int = 1
+    system: str = ""
+    prompt: str = ""
+
+    def log_record(self) -> dict:
+        return asdict(self)
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+def _sem(name: str, n: int) -> threading.Semaphore:
+    with _lock:
+        if name not in _semaphores:
+            _semaphores[name] = threading.Semaphore(max(1, n))
+        return _semaphores[name]
+
+
+def _cost(cfg: dict, model: str, usage: dict, ttl_1h: bool) -> float:
+    price = (cfg.get("prices") or {}).get(model)
+    if not price:
+        return 0.0
+    pin, pout, pread = price
+    write_mult = 2.0 if ttl_1h else 1.25
+    return round((usage.get("input", 0) * pin + usage.get("output", 0) * pout + usage.get("cache_read", 0) * pread
+                  + usage.get("cache_write", 0) * pin * write_mult) / 1e6, 6)
+
+
+_DEFAULTS = {"string": "", "boolean": False, "array": [], "number": 0, "integer": 0}
+
+
+def _fill_defaults(data, schema: dict):
+    """Fill missing required fields that have a neutral default (empty text, false, empty list, 0).
+    Local models sometimes drop a trailing field; the content that matters is still validated."""
+    if isinstance(data, dict) and schema.get("type") == "object":
+        props = schema.get("properties", {})
+        for k in schema.get("required", []):
+            if k not in data and props.get(k, {}).get("type") in _DEFAULTS:
+                data[k] = type(_DEFAULTS[props[k]["type"]])()
+        for k, v in data.items():
+            if k in props:
+                _fill_defaults(v, props[k])
+    elif isinstance(data, list) and schema.get("type") == "array":
+        for v in data:
+            _fill_defaults(v, schema.get("items", {}))
+    return data
+
+
+def _parse_json(text: str) -> dict:
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.strip("`")
+        t = t[t.find("{"):]
+    a, b = t.find("{"), t.rfind("}")
+    if a < 0 or b < 0:
+        raise ValueError("no JSON object in the answer")
+    return json.loads(t[a:b + 1])
+
+
+# ------------------------------------------------------------------ providers
+
+def _call_anthropic(pname: str, p: dict, r: dict, system_blocks: list[str], user: str, schema: dict,
+                    max_tokens: int) -> tuple[str, dict, str, str]:
+    import anthropic
+    client = anthropic.Anthropic(max_retries=2, timeout=600)
+    model = r.get("model") or p.get("model") or "claude-opus-5-5"
+    system = [{"type": "text", "text": s, "cache_control": {"type": "ephemeral", "ttl": "1h"}} for s in system_blocks if s]
+    kwargs = dict(model=model, max_tokens=max_tokens, system=system, messages=[{"role": "user", "content": user}],
+                  output_config={"effort": r.get("effort", "medium"), "format": {"type": "json_schema", "schema": schema}})
+    try:
+        resp = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs)
+    except anthropic.AuthenticationError as e:
+        raise LLMError("Anthropic: no valid credentials (sign in with `ant auth login` or set ANTHROPIC_API_KEY)") from e
+    except anthropic.APIStatusError as e:
+        raise LLMError(f"Anthropic API {e.status_code}: {e.message}") from e
+    except anthropic.APIConnectionError as e:
+        raise LLMError(f"Anthropic: connection failed: {e}") from e
+    except TypeError as e:  # no credentials at all: the SDK cannot build auth headers
+        if "authentication" in str(e).lower():
+            raise LLMError("Anthropic: no credentials on this machine (sign in with `ant auth login` "
+                           "or set ANTHROPIC_API_KEY); the rule-based God is used instead") from e
+        raise LLMError(f"Anthropic: {e}") from e
+    text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+    u = resp.usage
+    usage = {"input": u.input_tokens or 0, "output": u.output_tokens or 0,
+             "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
+             "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0}
+    return text, usage, resp.stop_reason or "", resp.model or model
+
+
+def _model_id(pname: str, p: dict, key: str | None) -> str:
+    if p.get("model") and p["model"] != "auto":
+        return p["model"]
+    if pname in _models:
+        return _models[pname]
+    h = {"Authorization": f"Bearer {key}"} if key else {}
+    res = httpx.get(p["base_url"].rstrip("/") + "/models", headers=h, timeout=20)
+    res.raise_for_status()
+    ids = [m["id"] for m in res.json().get("data", [])]
+    if not ids:
+        raise LLMError(f"{pname}: the server has no model loaded")
+    _models[pname] = ids[0]
+    return ids[0]
+
+
+def _call_openai_compatible(pname: str, p: dict, r: dict, system_blocks: list[str], user: str, schema: dict,
+                            max_tokens: int) -> tuple[str, dict, str, str]:
+    key = api_key_for(pname, p)
+    try:
+        model = r.get("model") or _model_id(pname, p, key)
+    except httpx.HTTPError as e:
+        raise LLMError(f"{pname}: cannot reach {p.get('base_url')}: {e}") from e
+    body: dict = {"model": model, "max_tokens": max_tokens,
+                  "messages": [{"role": "system", "content": "\n\n".join(s for s in system_blocks if s)},
+                               {"role": "user", "content": user}]}
+    mode = p.get("json_mode", "json_schema")
+    if mode == "json_schema":
+        body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema, "strict": True}}
+    elif mode == "json_object":
+        body["response_format"] = {"type": "json_object"}
+    eff = r.get("reasoning_effort", p.get("reasoning_effort"))
+    if eff:
+        body["reasoning_effort"] = eff
+    if "temperature" in r:
+        body["temperature"] = r["temperature"]
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    try:
+        res = httpx.post(p["base_url"].rstrip("/") + "/chat/completions", json=body, headers=headers,
+                         timeout=p.get("timeout_s", 600))
+    except httpx.HTTPError as e:
+        raise LLMError(f"{pname}: request failed: {e}") from e
+    if res.status_code == 502 and "structured_output_failed" in res.text:
+        raise ValueError("server-side JSON validation failed (structured_output_failed)")
+    if res.status_code >= 400:
+        raise LLMError(f"{pname}: HTTP {res.status_code}: {res.text[:300]}")
+    j = res.json()
+    ch = j["choices"][0]
+    text = ch["message"].get("content") or ""
+    u = j.get("usage") or {}
+    usage = {"input": u.get("prompt_tokens", 0), "output": u.get("completion_tokens", 0), "cache_read": 0, "cache_write": 0}
+    return text, usage, ch.get("finish_reason", ""), model
+
+
+# ------------------------------------------------------------------ public entry point
+
+def call_json(cfg: dict, role: str, system_blocks: list[str], user: str, schema: dict, *, faction: str | None = None,
+              validate: Callable[[dict], list[str]] | None = None, log: Callable[[LLMResult], None] | None = None,
+              max_tokens: int | None = None) -> LLMResult:
+    """One JSON answer from the model routed for `role`. Schema errors, custom validation errors and
+    non-English text trigger one repair attempt with the error list. Never raises; check result.ok."""
+    pname, p, r = route(cfg, role, faction)
+    mt = max_tokens or r.get("max_tokens", 8000)
+    res = LLMResult(ok=False, role=role if not faction else f"{role}:{faction}", provider=pname,
+                    model=r.get("model") or p.get("model", ""), system="\n\n".join(system_blocks), prompt=user)
+    call = _call_anthropic if p["type"] == "anthropic" else _call_openai_compatible
+    prompt = user
+    t0 = time.time()
+    total = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
+    with _sem(pname, p.get("max_concurrency", 4)):
+        for attempt in range(1, 3):
+            res.attempts = attempt
+            try:
+                text, usage, stop, model = call(pname, p, r, system_blocks, prompt, schema, mt)
+            except ValueError as e:  # server-side structured output failure: retry once
+                res.error = str(e)
+                continue
+            except LLMError as e:
+                res.error = str(e)
+                break
+            except Exception as e:  # noqa: BLE001 - surface anything unexpected in the log
+                res.error = f"{type(e).__name__}: {e}"
+                break
+            for k in total:
+                total[k] += usage.get(k, 0)
+            res.text, res.stop_reason, res.model = text, stop, model
+            if stop == "refusal":
+                res.error = "the model declined the request (refusal)"
+                break
+            try:
+                data = _fill_defaults(_parse_json(text), schema)
+                jsonschema.validate(data, schema)
+                problems = validate(data) if validate else []
+                if CYRILLIC.search(json.dumps(data, ensure_ascii=False)):
+                    problems.append("some text is not in English (Cyrillic found); write everything in English, "
+                                    "place names in Latin transliteration")
+            except (ValueError, jsonschema.ValidationError) as e:
+                problems = [f"invalid JSON for the schema: {str(e)[:400]}"]
+                data = None
+            if not problems:
+                res.ok, res.data, res.error = True, data, ""
+                break
+            res.error = "; ".join(problems)[:1000]
+            res.data = data
+            prompt = (user + "\n\nYOUR PREVIOUS ANSWER HAD THESE PROBLEMS, FIX THEM AND ANSWER AGAIN WITH THE FULL JSON:\n- "
+                      + "\n- ".join(problems[:15]))
+    res.latency_s = round(time.time() - t0, 2)
+    res.usage = total
+    res.cost_usd = _cost(cfg, res.model, total, ttl_1h=True) if p["type"] == "anthropic" else 0.0
+    if log:
+        log(res)
+    return res
+
+
+def test_provider(cfg: dict, pname: str) -> dict:
+    """Small JSON round trip for the Settings page."""
+    test_cfg = {**cfg, "routing": {"test": {"provider": pname, "max_tokens": 600, "effort": "low", "reasoning_effort": "low"}}}
+    if cfg["providers"][pname]["type"] == "anthropic":
+        test_cfg["routing"]["test"]["model"] = "claude-opus-5-5"
+    schema = {"type": "object", "additionalProperties": False, "required": ["status", "capital"],
+              "properties": {"status": {"type": "string"}, "capital": {"type": "string"}}}
+    r = call_json(test_cfg, "test", ["Answer with JSON only. This is a connectivity test for a fictional wargame."],
+                  'Return {"status": "ok", "capital": "<the capital of the real country Ukraine>"}.', schema)
+    return {"ok": r.ok, "model": r.model, "latency_s": r.latency_s, "error": r.error, "answer": r.data, "usage": r.usage}

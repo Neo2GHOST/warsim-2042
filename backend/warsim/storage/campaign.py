@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS artifacts (
   PRIMARY KEY (step_no, phase, kind)
 );
 CREATE TABLE IF NOT EXISTS trash (step_no INTEGER PRIMARY KEY, row TEXT NOT NULL, discarded REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS llm_calls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, step_no INTEGER NOT NULL, role TEXT NOT NULL, provider TEXT NOT NULL,
+  model TEXT, ok INTEGER NOT NULL, error TEXT, usage TEXT, cost_usd REAL, latency_s REAL, attempts INTEGER,
+  blob TEXT NOT NULL, created REAL NOT NULL
+);
 """
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
@@ -155,7 +160,7 @@ class Campaign:
 
     # ------------------------------------------------ artifacts (design 3.4)
     PHASE_OF = {"orders": "P1", "weather": "P2", "events": "P2", "dice": "P2", "outcomes": "P5", "ops": "P5",
-                "warnings": "P5", "chronicle": "P8", "key_moments": "P8"}
+                "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "agents": "P9"}
 
     def put_artifacts(self, step_no: int, artifacts: dict, author: str = "rules") -> None:
         for kind, data in artifacts.items():
@@ -166,6 +171,33 @@ class Campaign:
     def artifacts(self, step_no: int) -> dict:
         rows = self.db.execute("SELECT kind, blob, locked, author FROM artifacts WHERE step_no = ?", (step_no,)).fetchall()
         return {r["kind"]: self.get_blob(r["blob"]) for r in rows}
+
+    # ------------------------------------------------ AI call log (design 6.8 Agents/Log)
+    def add_call(self, step_no: int, rec: dict) -> int:
+        """rec: LLMResult.log_record(); prompt and answer go to a blob."""
+        h = self.put_blob({k: rec.get(k) for k in ("system", "prompt", "text", "data", "error", "stop_reason")})
+        cur = self.db.execute(
+            "INSERT INTO llm_calls (step_no, role, provider, model, ok, error, usage, cost_usd, latency_s, attempts, blob, created)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (step_no, rec["role"], rec["provider"], rec.get("model"), int(rec["ok"]), rec.get("error", "")[:2000],
+             json.dumps(rec.get("usage", {})), rec.get("cost_usd", 0.0), rec.get("latency_s", 0.0), rec.get("attempts", 1),
+             h, time.time()))
+        self.db.commit()
+        return cur.lastrowid
+
+    def calls(self, step_no: int) -> list[dict]:
+        rows = self.db.execute("SELECT id, role, provider, model, ok, error, usage, cost_usd, latency_s, attempts FROM llm_calls"
+                               " WHERE step_no = ? ORDER BY id", (step_no,))
+        return [{**dict(r), "usage": json.loads(r["usage"] or "{}")} for r in rows]
+
+    def call_detail(self, call_id: int) -> dict:
+        r = self.db.execute("SELECT * FROM llm_calls WHERE id = ?", (call_id,)).fetchone()
+        if not r:
+            raise CampaignError("call not found")
+        return {**{k: r[k] for k in r.keys() if k != "blob"}, **self.get_blob(r["blob"])}
+
+    def cost_total(self) -> float:
+        return float(self.db.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM llm_calls").fetchone()[0])
 
     def truncate_after(self, step_no: int) -> int:
         """Discard all steps after step_no into the trash (regenerate the future from here)."""
@@ -265,6 +297,7 @@ class Campaign:
                    "artifacts": [dict(a) for a in self.db.execute("SELECT * FROM artifacts WHERE step_no = ?", (n,))]}
             self.db.execute("INSERT INTO trash VALUES (?, ?, ?)", (n, json.dumps(row), time.time()))
         self.db.execute("DELETE FROM edits WHERE step_no > ?", (step_no,))
+        self.db.execute("DELETE FROM llm_calls WHERE step_no > ?", (step_no,))
         self.db.execute("DELETE FROM artifacts WHERE step_no > ?", (step_no,))
         self.db.execute("DELETE FROM steps WHERE step_no > ?", (step_no,))
         # remember how the cut step looked, so a restore brings back a consistent timeline

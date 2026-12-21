@@ -14,6 +14,8 @@ from ..core.ops import apply_ops
 from ..core.schemas import MARKER_TTL, OpBatch
 from ..core.world import LocationError, get_world
 from ..scenario import build_initial_state, list_scenarios, load_yaml
+from ..ai.config import has_secret, load_config, save_config, set_secret
+from ..ai.llm import test_provider
 from ..engine.runner import Runner
 from ..storage.campaign import Campaign, CampaignError, DiscardRequired
 
@@ -231,13 +233,14 @@ class RunReq(BaseModel):
     step_size: str = "1d"
     pause_on: list[str] = ["key_moment"]
     reroll: bool = False
+    use_ai: bool = False
 
 
 @app.post("/api/campaigns/{name}/run")
 def run_start(name: str, req: RunReq):
     r = runner(name)
     try:
-        r.start(req.advance_days, req.step_size, req.pause_on, req.reroll)
+        r.start(req.advance_days, req.step_size, req.pause_on, req.reroll, req.use_ai)
     except (RuntimeError, ValueError) as e:
         raise HTTPException(409 if isinstance(e, RuntimeError) else 400, str(e))
     return r.snapshot()
@@ -253,6 +256,67 @@ def run_stop(name: str):
     r = runner(name)
     r.stop()
     return r.snapshot()
+
+# ---------------------------------------------------------------- AI settings and call log (design 5, 6.8)
+
+@app.get("/api/ai/config")
+def ai_config():
+    cfg = load_config()
+    return {"config": cfg, "has_key": {n: has_secret(n, p) for n, p in cfg["providers"].items()}}
+
+
+class AIConfigReq(BaseModel):
+    config: dict
+
+
+@app.put("/api/ai/config")
+def ai_config_save(req: AIConfigReq):
+    try:
+        save_config(req.config)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return ai_config()
+
+
+class SecretReq(BaseModel):
+    provider: str
+    key: str | None = None
+
+
+@app.post("/api/ai/secret")
+def ai_secret(req: SecretReq):
+    cfg = load_config()
+    if req.provider not in cfg["providers"]:
+        raise HTTPException(404, "unknown provider")
+    set_secret(req.provider, req.key)
+    return {"ok": True}
+
+
+class TestReq(BaseModel):
+    provider: str
+
+
+@app.post("/api/ai/test")
+def ai_test(req: TestReq):
+    cfg = load_config()
+    if req.provider not in cfg["providers"]:
+        raise HTTPException(404, "unknown provider")
+    return test_provider(cfg, req.provider)
+
+
+@app.get("/api/campaigns/{name}/steps/{step}/calls")
+def step_calls(name: str, step: int):
+    c = campaign(name)
+    with c.lock:
+        return c.calls(step)
+
+
+@app.get("/api/campaigns/{name}/calls/{call_id}")
+def call_detail(name: str, call_id: int):
+    c = campaign(name)
+    with c.lock:
+        return c.call_detail(call_id)
+
 
 # ---------------------------------------------------------------- frontend (built)
 

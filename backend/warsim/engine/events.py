@@ -64,7 +64,8 @@ def draw_events(table: dict, world: WorldBase, state: WorldState, days: float, r
             u = rng.choice(cand)
             lat, lon = u.position.lat + rng.uniform(-0.08, 0.08), u.position.lon + rng.uniform(-0.12, 0.12)
             rec.update(unit=u.id, faction=u.faction, lat=lat, lon=lon)
-            rec["text"] = ev["text"].format(unit=u.name, place=world.describe(lat, lon), faction=state.factions[u.faction].name)
+            rec["text"] = ev["text"].format(unit=f"{u.name} ({state.factions[u.faction].name})", place=world.describe(lat, lon),
+                                           faction=state.factions[u.faction].name)
         elif where == "objective_dam":
             dams = [o for o in state.objectives.values() if o.kind == "dam" and o.status == "intact"]
             if not dams:
