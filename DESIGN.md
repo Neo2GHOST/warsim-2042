@@ -1,21 +1,26 @@
 # WARSIM 2042: návrh hry (simulace války řízená AI)
 
-Verze návrhu: 0.2 (2026-12-21). Dokument je pro autora hry česky. **Hra sama, všechny prompty a všechny výstupy agentů jsou v angličtině.**
+Verze návrhu: 0.3 (2026-12-21). Dokument je pro autora hry česky. **Hra sama, všechny prompty a všechny výstupy agentů jsou v angličtině.**
+
+> **Fikce.** WARSIM 2042 je fiktivní válečná hra (wargame), jejíž obsah generuje AI. Státy, osoby, armády a události jsou smyšlené; skutečná je jen krajina. Hra nic nepředpovídá, nehodnotí skutečné konflikty a neobsahuje návody ke skutečným zbraním ani operacím. Tento text je v GUI (lišta „AI-generated fiction“), v briefingu, v každém exportu a v úvodu každého promptu (viz 4.6).
+
+Změny oproti 0.2: větvení časové osy zrušeno (zůstává úprava a přegenerování budoucnosti), volba velikosti časového kroku, mapové značky pro rakety, letadla, drony, lodě, požáry a ztráty, scénáře zúžené na A, B a F (F jako první), detail od brigády výš, žádný lidský hráč, ověření Strata a lokálních modelů (4.3), body orientace místo souřadnic pro lokální AI, sekce o fikci a stylu.
 
 ---
 
 ## 0. Shrnutí a základní principy
 
-Tahová simulace války. Strany (státy, frakce, partyzáni) hrají AI agenti na lokálních GPU. „Bůh“ je skupina Claude subagentů volaných přes Anthropic SDK: rozhoduje, co se skutečně stalo, a vede historii. Uživatel všechno sleduje ve velkém GUI s vektorovou mapou. Může přehrávat historii, přepínat pohled „kdo co ví“, ručně upravit cokoli v libovolném dni a od té chvíle nechat vygenerovat novou větev časové osy.
+Tahová simulace války. Strany (státy, frakce, partyzáni) hrají AI agenti na lokálních GPU. „Bůh“ je skupina Claude subagentů volaných přes Anthropic SDK: rozhoduje, co se skutečně stalo, a vede historii. Uživatel hru nehraje za žádnou stranu. Pozoruje ji ve velkém GUI s vektorovou mapou, přehrává historii, přepíná pohled „kdo co ví“ a může v libovolném dni cokoli upravit a nechat od té chvíle vygenerovat novou budoucnost.
 
-Principy, na kterých návrh stojí:
+Principy:
 
-1. **Pravdu drží kód, ne AI.** Stav světa je strukturovaná databáze. AI navrhuje změny jako strukturované „operace“ a kód je před zápisem zkontroluje.
-2. **Náhodu dělá kód.** Hody kostkou, počasí a výběr náhodných událostí generuje seedovaný generátor. Bůh výsledky hodů jen převádí do příběhu.
-3. **Utajení hlídá kód.** Agent strany dostane pouze svůj balík znalostí. Zpravodajský subagent boha smí do znalostí strany zapsat jen to, co odkazuje na pozorování, která kód spočítal jako fyzicky možná.
-4. **Agent je bezestavový.** Každé volání dostane kompletní kontext pro daný krok. Jeho paměť je jen to, co je uložené v databázi: deník strany, kronika a znalosti.
-5. **Všechno je verzované.** Každý herní den je uzel ve stromu časové osy. Úprava starého dne nic nepřepisuje, jen založí novou větev.
-6. **Výměnné AI.** Každá role (agent i subagent) má v konfiguraci vlastní poskytovatele a model: Anthropic, OpenAI, lokální server kompatibilní s OpenAI na libovolné IP, nebo člověk.
+1. **Pravdu drží kód, ne AI.** Stav světa je strukturovaná databáze. AI navrhuje změny jako strukturované „operace“, kód je před zápisem zkontroluje.
+2. **Náhodu dělá kód.** Hody kostkou, počasí a výběr náhodných událostí generuje seedovaný generátor. Bůh je jen převádí do příběhu.
+3. **Utajení hlídá kód.** Agent strany dostane pouze svůj balík znalostí. Do znalostí strany se smí zapsat jen to, co odkazuje na pozorování, které kód spočítal jako fyzicky možné.
+4. **Geometrii počítá kód.** Agenti stran pracují s pojmenovanými body orientace (města, lesy, řeky, mosty, kóty) a kód je převádí na souřadnice, trasy a vzdálenosti (2.1). Lokální modely tak nemusí počítat se souřadnicemi.
+5. **Agent je bezestavový.** Každé volání dostane kompletní kontext pro daný krok. Paměť je jen to, co je v databázi (deník strany, kronika, znalosti).
+6. **Jedna časová osa, upravitelná.** Úprava dne N zahodí dny po N (s možností vrátit) a vygeneruje se nová budoucnost (3).
+7. **Výměnné AI.** Každá role má v konfiguraci vlastního poskytovatele a model: Anthropic, OpenAI, nebo lokální server kompatibilní s OpenAI (Strata, llama.cpp, vLLM, Ollama, LM Studio) na libovolné IP.
 
 ---
 
@@ -24,71 +29,66 @@ Principy, na kterých návrh stojí:
 ### 1.1 Rámec
 
 - Reálná geografie: Ukrajina, západní Rusko, Bělorusko, Černé a Azovské moře, okraje Polska, Rumunska, Moldavska, Kavkazu a Kaspiku.
-- Dnešní válka skončila zhruba v letech 2026–2028 příměřím. Pak přišla katastrofa (podle scénáře, ~2032–2037), státy se rozpadly a v letech 2036–2041 vznikly nové útvary s novými hranicemi.
+- Dnešní válka skončila zhruba v letech 2026–2028 příměřím. Pak přišla katastrofa (podle scénáře), státy se rozpadly a v letech 2036–2041 vznikly nové útvary s novými hranicemi.
 - Hra začíná v létě 2042 (výchozí datum 2042-06-14, které jde změnit). Nová válka se vede o suroviny: černozem a potraviny, uhlí, uran, železnou rudu, lithium, vodu z Dněpru a funkční elektrárny a transformátory.
-- **Žádné skutečné státy, osoby, armády ani symboly.** Všechny státy a postavy jsou smyšlené. Skutečná zůstává jen krajina, řeky a města.
+- **Žádné skutečné státy, osoby, armády ani symboly.** Vše je smyšlené kromě krajiny, řek a měst.
 
-### 1.2 Varianty katastrofy
+### 1.2 Scénáře katastrofy
 
-Při zakládání kampaně si hráč jednu vybere. Všechny vycházejí ze skutečných studií nebo historických událostí, jen jsou dotažené dál, než studie předpovídají (fikce, nikoli předpověď).
+Ve verzi 1 jsou tři. **F se implementuje jako první**, A a B hned po něm (sdílejí většinu dat, liší se tabulkami událostí, počasím, populací a nedostatkovým zbožím).
 
 | # | Název | Co se stalo | Populace regionu v r. 2042 (vs. 2025) | Co je vzácné / o co se válčí | Herní charakter |
 |---|---|---|---|---|---|
-| A | **The Grey Decade** | 2032: pandemie nového respiračního viru zoonotického původu (WHO pro takový patogen používá označení „Disease X“), smrtnost zhruba 10–20 %. Následuje kolaps zásobování, hladomory a druhé vlny. | ~35–45 % | Léky, vakcíny, lékaři, palivo, osivo | Karantény, zakázané zóny, nemoc jako nepřítel obou stran |
-| B | **The Year Without Summer** | 2034: erupce o síle VEI 7 (srovnatelná s Tambora 1815) a dva až tři roky ochlazení se současným selháním více obilnic světa. | ~45–55 % | Potraviny, černozem, sklady obilí, osivo | Válka o pole a sila, počasí a sklizeň jako hlavní faktor |
-| C | **Cold Soot** | 2033: omezená jaderná válka daleko od regionu (jiný kontinent). Saze ve stratosféře, „jaderný podzim“, hladomor ve 4. roce. Region nebyl zasažen přímo. | ~40–50 % | Potraviny, palivo, obchodní cesty | Uprchlíci z celé Evropy, přeplněná pole, obchod přes Černé moře |
-| D | **Dark Grid** | 2036: geomagnetická bouře Carringtonovy třídy v době zeslabeného magnetického pole. Zničené vysokonapěťové transformátory, roky bez sítě, výpadek elektroniky a satelitů. | ~50–60 % | Elektřina, transformátory, vodní a jaderné elektrárny, uhlí, náhradní díly | Návrat ke koním, železnici a krátkovlnnému rádiu, téměř žádný průzkum ze vzduchu |
-| E | **Cold Atlantic** | 2030s: zhroucení proudění AMOC, tuhé zimy v severozápadní Evropě a masová migrace na jihovýchod. Pomalejší katastrofa s menšími ztrátami na životech. | ~70–80 % (migrace) | Černozem jako evropská obilnice, voda, pracovní síla | Válka o půdu a uprchlíky, silné vnější mocnosti |
-| F | **The Cascade** (doporučená výchozí) | Kombinace: pandemie 2032 rozvrátí údržbu infrastruktury a sluneční bouře 2037 dorazí na neopravenou síť. | ~30–40 % | Všechno výše, hlavně energie a potraviny | Nejvíc dramatu, a přesto každý krok reálně podložený |
+| **F** | **The Cascade** (první) | 2032: pandemie rozvrátí zdravotnictví, zásobování a údržbu infrastruktury. 2037: geomagnetická bouře Carringtonovy třídy zasáhne neopravenou síť; vysokonapěťové transformátory zničené, roky bez celoplošné elektřiny, výpadky satelitů a elektroniky. | ~30–40 % | Energie (uhlí, vodní a jaderné elektrárny, transformátory), potraviny, léky, palivo, náhradní díly | Nejvíc dramatu; železnice, koně, krátkovlnné rádio, málo průzkumu ze vzduchu, zato drony z lokální výroby |
+| A | **The Grey Decade** | 2032: pandemie nového respiračního viru zoonotického původu (WHO pro takový patogen používá označení „Disease X“), smrtnost zhruba 10–20 %, následuje kolaps zásobování, hladomory a druhé vlny. | ~35–45 % | Léky, vakcíny, lékaři, palivo, osivo | Karantény, zakázané zóny, nemoc jako třetí strana |
+| B | **The Year Without Summer** | 2034: erupce síly VEI 7 (srovnatelná s Tambora 1815) a dva až tři roky ochlazení se současným selháním více obilnic světa. | ~45–55 % | Potraviny, černozem, sila, osivo | Válka o pole a sklady, počasí a sklizeň jako hlavní faktor |
+
+Na později (zatím se neimplementují): C „Cold Soot“ (vzdálená omezená jaderná válka a jaderný podzim), D „Dark Grid“ (samotná sluneční bouře), E „Cold Atlantic“ (zhroucení AMOC).
 
 Poznámky k realističnosti:
-- *Přepólování magnetického pole* trvá podle současných poznatků staletí až tisíciletí. Proto je ve scénáři D jen „zeslabené pole a velká bouře“, ne náhlé přepólování.
-- U pandemie se jako „20× smrtelnější než COVID-19“ citují hypotetické scénáře, nejde o prognózu WHO. Smrtnost 10–20 % je fikční nadsázka.
-- Odhady následků jaderné zimy, sopečné zimy i zhroucení AMOC mají velký rozptyl a závisí na předpokladech. Pro hru je to výhoda: bůh dostane rozsah a konkrétní hodnotu si v něm zvolí.
+- Přepólování magnetického pole trvá staletí až tisíciletí, proto ve scénáři F vystupuje jen „zeslabené pole a velká bouře“.
+- „20× smrtelnější než COVID-19“ je hypotetický scénář, ne prognóza WHO. Smrtnost 10–20 % je fikční nadsázka.
+- Odhady následků sopečné zimy i sluneční bouře mají velký rozptyl. Pro hru je to výhoda: bůh dostane rozsah a konkrétní hodnotu si v něm zvolí.
 
 Zdroje k inspiraci:
-- Jaderná válka a hladomor: [Rutgers / Xia et al., Nature Food 2022](https://www.rutgers.edu/news/nuclear-war-would-cause-global-famine-and-kill-billions-rutgers-led-study-finds), [UChicago / Jägermeyr et al., PNAS 2020](https://computerscience.uchicago.edu/news/nuclear-food-shortage), [Eos](https://eos.org/research-spotlights/regional-nuclear-war-could-cause-a-global-famine)
 - Sopečná zima: [preprint EGUsphere 2026 (Mazama, VEI 7)](https://egusphere.copernicus.org/preprints/2026/egusphere-2026-3266/egusphere-2026-3266.pdf), [Büntgen 2026, Annual Review](https://www.climatology.uni-mainz.de/files/2026/06/Buentgen_2026_AnnRev.pdf), [Volcanic winter (Wikipedia)](https://EN.wikipedia.com/wiki/Volcanic_winter)
 - Sluneční bouře: [Cambridge „Helios“ scénář](https://www.jbs.cam.ac.uk/wp-content/uploads/2020/08/aig-helios-solar-storm-16-june.pdf), [Space weather & critical infrastructure (arXiv)](https://arxiv.org/pdf/2306.16380), [Power Magazine](https://www.powermag.com/severe-solar-storm-could-shut-down-u-s-grid-for-months-study-says)
-- AMOC: [Carbon Brief](https://www.carbonbrief.org/ocean-current-collapse-could-trigger-profound-cooling-in-northern-europe-even-with-global-warming/), [Universiteit Utrecht](https://www.uu.nl/en/publication/what-will-happen-to-europe-if-the-gulf-stream-weakens-significantly), [Live Science (potraviny)](https://www.livescience.com/planet-earth/climate-change/there-are-no-easy-answers-here-new-study-forecasts-a-dire-dip-in-food-production-if-key-atlantic-currents-collapse)
 - Pandemie: [Disease X a prevence (PMC)](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10944944/), [Al Jazeera](https://www.aljazeera.com/news/2024/1/18/what-is-disease-x-and-how-will-pandemic-preparations-help-the-world)
+- Na později: [Rutgers / Xia et al., Nature Food 2022](https://www.rutgers.edu/news/nuclear-war-would-cause-global-famine-and-kill-billions-rutgers-led-study-finds), [UChicago / Jägermeyr et al., PNAS 2020](https://computerscience.uchicago.edu/news/nuclear-food-shortage), [Carbon Brief (AMOC)](https://www.carbonbrief.org/ocean-current-collapse-could-trigger-profound-cooling-in-northern-europe-even-with-global-warming/)
 
-### 1.3 Výchozí mapa „Dnieper Line“ (varianta 1)
+### 1.3 Výchozí mapa „Dnieper Line“
 
-Hranice jsou jen podobné dnešním, nejsou s nimi totožné. Souřadnice jsou WGS84 (lat, lon) a slouží jako výchozí návrh: v editoru se z nich vykreslí polygony a přesně se dotáhnou podél řek a pobřeží.
+Hranice jsou jen podobné dnešním. Souřadnice jsou WGS84 (lat, lon) a slouží jako výchozí návrh: v editoru se z nich vykreslí hexy a přesně se dotáhnou podél řek a pobřeží.
 
 | ID | Stát (anglicky ve hře) | Hlavní město | Území (zhruba) | Role |
 |---|---|---|---|---|
-| `DNU` | **Dnieper Union** | Kyiv (50.45, 30.52) | Obě strany Dněpru od Polesí po Záporoží. Na západě hranice zhruba podél řeky Sluch (~27.3°E), na jihu po pobřeží mezi Mykolajivem a Melitopolem, včetně Kryvého Rihu, Dnipra a Kharkivu. | **Hlavní strana 1**: zemědělství, železná ruda, uran (Zhovti Vody), kapacita vodních elektráren na Dněpru |
-| `EDR` | **Eastern Directorate** (Don–Volga Directorate) | Voronezh (51.67, 39.20) | Od Kurska a Bělgorodu přes Voronež po Rostov a Volgograd. Na západě sporný Donbas. | **Hlavní strana 2**: uhlí Donbasu, plyn, nedostatek potravin a vody |
-| `CRL` | **Carpathian League** | Lviv (49.84, 24.03) | Západ od Sluchu po Karpaty. Volyň, Halič, Zakarpatí. | Neutrální, spíš s Dnieper Union |
+| `DNU` | **Dnieper Union** | Kyiv (50.45, 30.52) | Obě strany Dněpru od Polesí po Záporoží. Na západě hranice zhruba podél řeky Sluch (~27.3°E), na jihu pobřeží mezi Mykolajivem a Melitopolem, včetně Kryvého Rihu, Dnipra a Kharkivu. | **Hlavní strana 1**: zemědělství, železná ruda, uran, vodní elektrárny na Dněpru |
+| `EDR` | **Eastern Directorate** | Voronezh (51.67, 39.20) | Od Kurska a Bělgorodu přes Voronež po Rostov a Volgograd. Na západě sporný Donbas. | **Hlavní strana 2**: uhlí Donbasu, plyn, nedostatek potravin a vody |
+| `CRL` | **Carpathian League** | Lviv (49.84, 24.03) | Západ od Sluchu po Karpaty | Neutrální, spíš s DNU |
 | `BSP` | **Black Sea Free Ports** | Odesa (46.48, 30.73) | Pobřežní městský stát od dolního Dněstru po Mykolajivský liman (lon 29.6–31.9) | Obchod, flotila, prodává oběma stranám |
-| `TAU` | **Taurida Protectorate** | Simferopol (44.95, 34.10) | Krym pod mezinárodní karanténní správou | Sporné území, vnější mocnosti |
-| `MOS` | **Muscovy Remnant** | Moscow (55.75, 37.62) | Sever mimo hlavní mapu (Tula–Moskva) | Vnější hráč, oslabený, oportunista |
-| `POZ` | **Polesian Exclusion Zone** | – | Jih Běloruska a Polesí (51.0–53.5°N, 24–31°E), vylidněno | Bez státu: mrchožrouti, pašeráci, partyzáni (frakce `PLS`) |
-| `VIS` | **Vistula–Baltic Compact** | Warsaw (52.23, 21.01) | Západní okraj mapy | Vnější mocnost, sankce a dobrovolníci |
-| `ANA` | **Anatolian Maritime Authority** | Ankara, mimo mapu | Kontroluje Bospor | Vnější mocnost, ovládá přístup k moři |
+| `TAU` | **Taurida Protectorate** | Simferopol (44.95, 34.10) | Krym pod mezinárodní karanténní správou | Sporné území |
+| `MOS` | **Muscovy Remnant** | Moscow (55.75, 37.62) | Sever za okrajem mapy | Vnější hráč, oportunista |
+| `POZ` | **Polesian Exclusion Zone** | – | Jih Běloruska a Polesí (51.0–53.5°N, 24–31°E), vylidněno | Bez státu; partyzáni a pašeráci (frakce `PLS`) |
+| `VIS` | **Vistula–Baltic Compact** | Warsaw (52.23, 21.01) | Západní okraj | Vnější mocnost |
+| `ANA` | **Anatolian Maritime Authority** | mimo mapu | Kontroluje Bospor | Vnější mocnost, přístup k moři |
 
-**Výchozí sporná linie DNU–EDR** (body od severu k jihu; pás širší než 5 km je při startu „šedá zóna“):
+**Výchozí sporná linie DNU–EDR** (od severu k jihu; pás širší než 5 km je při startu „šedá zóna“):
 `(52.30, 34.10) → (51.35, 34.40) Sumy-sever → (50.55, 35.60) → (50.15, 36.90) východně od Kharkivu → (49.40, 37.60) Siverskyi Donets → (48.90, 38.40) → (48.10, 38.10) Donetsk (šedá zóna) → (47.45, 37.90) → (47.05, 37.40) Mariupol (EDR) → Azovské moře`
 
-Klíčové sporné body a suroviny (body na mapě, ve hře jako `resource` a `objective`):
-Kryvyi Rih (železo), Zhovti Vody (uran), Donbas (uhlí; Shevchenkivske lithium u Pokrovska), Polokhivske (lithium, Kirovohradská oblast), Zaporizhzhia NPP, kaskáda přehrad na Dněpru, Kakhovská nádrž (vyschlá), přístavy Berdiansk a Mariupol, sila v Poltavské oblasti, železniční uzly (Fastiv, Koziatyn, Kupiansk), Kerčský průliv.
+Klíčové cíle a suroviny: Kryvyi Rih (železo), Zhovti Vody (uran), Donbas (uhlí; lithium Shevchenkivske), Polokhivske (lithium), Zaporizhzhia NPP, kaskáda přehrad na Dněpru, vyschlá Kakhovská nádrž, přístavy Berdiansk a Mariupol, sila v Poltavské oblasti, železniční uzly (Fastiv, Koziatyn, Kupiansk), Kerčský průliv.
 
-**Další varianty startu** (každá je samostatný soubor ve `scenarios/`):
-- Varianta 2 „Three Crowns“: DNU, EDR a třetí silný stát `DKH` (Don–Kuban Host) mezi Rostovem a Krasnodarem, válka tří stran.
-- Varianta 3 „Frozen River“: hranice DNU/EDR přímo po Dněpru (východní břeh EDR), zimní start (2042-12-01), zamrzlá řeka jako cesta.
-- Varianta 4 „Sandbox“: jen terén bez hranic. Hranice si nakreslí uživatel nebo je vygeneruje bůh podle zvoleného scénáře.
+Další startovní mapy (později): „Three Crowns“ (třetí stát Don–Kuban Host), „Frozen River“ (hranice po Dněpru, zimní start), „Sandbox“ (jen terén).
 
 ### 1.4 Úvod pro hráče (briefing)
 
-Před dnem 1 se zobrazí obrazovka **Briefing**. Text vygeneruje subagent `Chronicler` ze scénáře a dá se upravit:
+Před dnem 1 se zobrazí obrazovka **Briefing**. Text vygeneruje subagent `Briefer` ze scénáře a dá se upravit:
+- úvodní poznámka „This is an AI-generated work of fiction…“,
 - jedna strana „The World in 2042“ (co se stalo od roku 2026, populace, technologie, klima),
 - karta každého státu: vláda, vůdce (smyšlený), armáda, cíle, slabiny, co ví o protivníkovi,
 - „Why war, why now“: zdroje, poslední incident,
-- přehledová mapa s legendou, sporné body a výchozí pozice.
+- přehledová mapa s legendou, cíli a výchozími pozicemi.
 
-Briefing je zároveň uzel `day 0` v časové ose, takže jeho úprava může založit novou větev.
+Briefing je den 0 časové osy; jeho úprava přegeneruje celou hru (3.2).
 
 ---
 
@@ -96,119 +96,168 @@ Briefing je zároveň uzel `day 0` v časové ose, takže jeho úprava může za
 
 Všechny struktury mají pevná schémata (Pydantic na serveru, z nich se generuje JSON Schema pro AI a TypeScript typy pro GUI).
 
-### 2.1 Mapa a geometrie
+### 2.1 Mapa, geometrie a body orientace
 
-- **Souřadnice:** WGS84 lat/lon, uložené v desetinných stupních. GUI ukazuje souřadnice kurzoru (DD, DMS, volitelně MGRS), měřítko a vzdálenost.
-- **Projekce zobrazení:** Web Mercator přímo v MapLibre. Pro výpočty vzdáleností se používá geodetická vzdálenost (haversine nebo geographiclib).
-- **Rozsah mapy:** výchozí lon 20–50°E, lat 42–58°N. Rozsah jde v kampani rozšířit (viz 7.6).
-- **Mřížka terénu a vlastnictví:** hexagonální mřížka H3, rozlišení 5 (průměrná plocha ~250 km², hrana ~9 km), v daném rozsahu ~15–20 tisíc buněk. Pro detail (města, fronta) volitelně rozlišení 6 lokálně.
-  - Každá buňka nese `terrain` (water, coast, plains, farmland, forest, marsh, hills, mountains, urban), `elevation_m`, `owner` (ID státu nebo `null`), `control` (`firm`, `contested`, `grey`), `population`, `infrastructure_damage`, `contamination` (radiace/epidemie) a `flags` (zaminováno, zatopeno…).
-  - **Hranice státu není samostatný polygon.** Vzniká jako obrys buněk se stejným `owner`. Posunout hranici znamená změnit `owner` sady buněk. Kód tak pozná, kdo co vlastní, a hranice jsou vždy uzavřené a bez překryvů.
-- **Lineární prvky (vektor):** řeky, pobřeží, silnice, železnice, plynovody, elektrické vedení. Každý má `status` (intact, damaged, destroyed), důležité mosty a přehrady jsou samostatné objekty.
-- **Body:** města, sila, doly, elektrárny, letiště, přístavy, sklady.
+- **Souřadnice:** WGS84 lat/lon v desetinných stupních. GUI ukazuje souřadnice kurzoru (DD, DMS, volitelně MGRS), měřítko a vzdálenost. Výpočty vzdáleností jsou geodetické.
+- **Rozsah mapy:** výchozí lon 20–50°E, lat 42–58°N, v kampani rozšiřitelný (6.6).
+- **Hexová mřížka H3, rozlišení 5** (průměrná plocha ~250 km², hrana ~9 km), ~15–20 tisíc buněk. Buňka nese `terrain` (water, coast, plains, farmland, forest, marsh, hills, mountains, urban), `elevation_m`, `owner`, `control` (firm, contested, grey), `population`, `infrastructure_damage`, `contamination` a `flags`. **Hranice státu** je obrys buněk se stejným `owner`; posunout hranici = přepsat `owner` buněk.
+- **Lineární prvky:** řeky, pobřeží, silnice, železnice, vedení; důležité mosty a přehrady jako samostatné objekty se `status`.
+- **Body orientace (gazetteer):** `world/gazetteer.json` obsahuje pojmenované body: města a vesnice, lesy, bažiny, jezera a rybníky, kóty, mosty, brody, křižovatky, nádraží, letiště, doly, elektrárny, sila. Každý má `id`, anglický název (jednotný přepis: Kyiv, Kharkiv, Dnipro…), typ, souřadnice a `importance`. Body pro hru se vyberou automaticky z geodat a doplní ručně; v okolí fronty hustěji (zhruba po 5–10 km).
+- **Jak agenti stran určují místo:** jen pomocí bodů orientace a jednoduchých relací, nikdy surovými souřadnicemi:
+  ```jsonc
+  {"anchor": "Chuhuiv"}                                    // přímo bod
+  {"anchor": "Chuhuiv", "dir": "NE", "km": 5}              // relativně k bodu
+  {"between": ["Chuhuiv", "Balakliia"]}                    // mezi dvěma body
+  {"along": "Siverskyi Donets", "from": "Chuhuiv", "to": "Izium"}   // podél řeky / silnice
+  ```
+  Kód z toho spočítá souřadnice a trasu (hledání cesty po silnicích a terénu). Agent dostane ke každé situaci seznam relevantních bodů a tabulku vzdáleností a časů přesunu („Kharkiv → Chuhuiv: 37 km by road, ~1 day for a mechanized brigade“), aby nic nepočítal sám.
+- Bůh (Claude) může pracovat s body i se souřadnicemi; mapové operace ukládají vždy souřadnice.
 
-### 2.2 Entity (cokoli, co se pohybuje nebo jedná)
+### 2.2 Entity
+
+Úroveň detailu: **od brigády výš** (brigáda, divize, sbor, armáda, flotila, letecké uskupení). Menší jednotka nebo skupina (průzkumný oddíl, speciální skupina, konvoj, jedna loď, letka, roj dronů) existuje jako samostatná entita **jen pokud má významný úkol**, a po jeho splnění se vrátí do mateřské jednotky (`merge_into`). Osoby jen ty významné (vůdci, velitelé, vyjednavači, špioni, novináři).
 
 ```jsonc
 {
-  "id": "DNU-72MB",               // stabilní ID
+  "id": "DNU-72MB",
   "faction": "DNU",
-  "kind": "unit",                 // unit | person | convoy | ship | aircraft | group | civilian_group | animal_herd | phenomenon
+  "kind": "unit",                 // unit | detachment | person | convoy | ship | air_group | drone_group | civilian_group
   "name": "72nd Mechanized Brigade",
-  "symbol": "SFGPUCIZ---E---",    // APP-6/MIL-STD-2525 SIDC pro ikonu (milsymbol)
+  "symbol": "SFGPUCIZ---F---",    // APP-6/MIL-STD-2525 SIDC (milsymbol)
   "echelon": "brigade",
-  "parent": "DNU-OC-EAST",        // hierarchie velení
+  "parent": "DNU-OC-EAST",
   "position": {"lat": 49.93, "lon": 36.41},
-  "heading": 95,
-  "path": [[49.93,36.41],[49.90,36.70]],  // plánovaná / aktuální trasa
+  "near_anchor": "Kharkiv",       // dopočítá kód, pro texty a agenty
+  "path": [[49.93,36.41],[49.90,36.70]],
   "destination": {"lat": 49.88, "lon": 36.95},
   "activity": "advancing",       // holding | moving | attacking | defending | retreating | resupplying | hiding | destroyed …
   "strength": {"personnel": 2900, "vehicles": 140, "morale": 0.62, "fatigue": 0.3, "supply_days": 4},
   "sensors": {"visual_km": 6, "drone_km": 25, "radio_intercept_km": 40},
-  "comms":   {"radio_range_km": 60, "link_to_hq": "radio"},   // radio | courier | wire | none
-  "significant": true,            // GUI drží jeho vlastní obraz světa (viz 2.5)
-  "off_map_region": null          // vyplní se, když je mimo rozsah mapy (viz 7.6)
+  "comms":   {"radio_range_km": 60, "link_to_hq": "radio"},
+  "significant": true,            // GUI drží její vlastní obraz světa (2.5)
+  "task": null,                   // u dočasné entity: významný úkol, kvůli kterému existuje
+  "merge_into": null,
+  "off_map_region": null
 }
 ```
 
-Osoby (`person`) mají navíc `role` (president, general, spy, journalist, smuggler…), `loyalty`, `health` a `location_entity` (třeba štáb, ve kterém se nachází).
+### 2.3 Události a mapové značky
 
-### 2.3 Události a značky
+Vše, co se na mapě stane a není to entita, je **značka** (`marker`). Má typ, polohu nebo dráhu, čas, popis a **význam**, který s časem klesá. Když klesne pod práh, značka zmizí (zůstává v historii a při přehrávání se zobrazí ve svém dni).
 
-`event`: `{id, day, time_of_day, type (battle, strike, accident, weather, epidemic, defection, disaster, political, civilian, animal…), position | area, participants[], summary, severity, visible_to_public, ttl_days}`. Na mapě se zobrazí jako ikona. Klíčové události (`key_moment: true`) se ukážou i na časové ose.
+| Typ značky | Geometrie | Zobrazení | Výchozí doba zobrazení |
+|---|---|---|---|
+| `missile_strike` | oblouk ze startu do cíle (+ zachycení, pokud bylo) | animovaná dráha, ikona dopadu | 2 dny |
+| `artillery_fire` | svazek čar z palebného postavení do oblasti | šrafovaná oblast cíle | 1 den |
+| `air_sortie` | trasa letadla nebo skupiny (tam a zpět) | čárkovaná dráha + ikona letadla | 1 den |
+| `drone_activity` | trasa nebo oblast (roj) | tečkovaná dráha / oblast | 1 den |
+| `naval_track` | trasa lodi | čára + ikona lodi | 3 dny |
+| `fire` | bod nebo oblast | animovaný plamen, slábne | dokud hoří + 2 dny |
+| `destroyed_target` | bod | přeškrtnutý symbol objektu | 7 dní (u klíčových cílů trvale ikona stavu) |
+| `military_casualties` | bod nebo oblast | střízlivá ikona s číslem (KIA / WIA / MIA) | 3 dny |
+| `civilian_casualties` | bod nebo oblast | střízlivá ikona s číslem | 5 dní |
+| `battle` | oblast | zkřížené meče, velikost podle intenzity | 3 dny |
+| `explosion` / `accident` | bod | ikona | 2 dny |
+| `epidemic` / `contamination` | oblast | šrafování | dokud trvá |
+| `refugees` | trasa | proud šipek | 3 dny |
+| `weather` | oblast | ikona (bouře, mráz, povodeň) | dokud trvá |
+| `political` / `other` | bod (město) | ikona | 3 dny |
+
+- `significance` 0–1 nastaví bůh; zobrazení končí podle `ttl_days × significance` (min. 1 den). Klíčové momenty (`key_moment: true`) mají vlastní značku na časové ose.
+- **Najetí myší** ukáže tooltip: název, čas, kdo, co, výsledek, čísla ztrát a odkaz na hlášení. Kliknutím se otevře detail v pravém panelu.
+- Ztráty se zobrazují jen jako čísla a neutrální ikony, bez obrazových detailů (6.3, 4.6).
+- Značky patří do pohledů stejně jako entity: strana vidí jen značky, o kterých ví (vlastní akce, pozorování, veřejné zprávy).
 
 ### 2.4 Rozkazy a záměry (výstup strany)
 
+Výstup pokrývá celý zvolený časový krok (3.3). Místa jsou body orientace (2.1).
+
 ```jsonc
 {
-  "faction": "DNU", "day": 42,
+  "faction": "DNU", "period": {"from": "2042-07-25", "days": 1},
   "orders": [{
     "id": "DNU-d42-o07",
-    "issuer": "DNU-OC-EAST",          // kdo rozkaz vydal
+    "issuer": "DNU-OC-EAST",
     "recipients": ["DNU-72MB"],
-    "type": "attack",                 // move | attack | defend | recon | strike | resupply | evacuate | negotiate | sabotage | build | propaganda …
-    "objective": "Seize the bridge at Chuhuiv",
-    "target": {"lat": 49.84, "lon": 36.69},
-    "route": [[49.93,36.41],[49.86,36.60]],
+    "type": "attack",                 // move | attack | defend | hold | recon | strike | resupply | evacuate | negotiate | sabotage | build | propaganda
+    "objective": "Seize the bridge at Staryi Saltiv",
+    "target": {"anchor": "Siverskyi Donets bridge at Staryi Saltiv"},
+    "route": [{"anchor": "Kharkiv"}, {"anchor": "Chuhuiv", "dir": "N", "km": 8}],
     "timing": "dawn",
-    "means": "two battalions, artillery prep 30 min, drones for spotting",
+    "means": "two battalions, artillery preparation, drones for spotting",
     "conditions": "abort if losses exceed 15%",
-    "transmission": "radio_encrypted"  // ovlivňuje šanci na odposlech
+    "transmission": "radio_encrypted"
   }],
   "communications": [ { "from":"DNU-PRES", "to":"BSP-GOV", "channel":"diplomatic", "text":"..." } ],
   "public_statements": [ { "by":"DNU-INFO", "medium":"radio_broadcast", "text":"..." } ],
   "intel_requests": ["Locate EDR artillery near Kupiansk"],
-  "notebook_update": "Strategic plan: ..."    // soukromá dlouhodobá paměť strany
+  "notebook_update": "Strategic plan: ..."
 }
 ```
 
 ### 2.5 Pozorování a znalosti
 
-- `observation` (počítá kód): `{id, day, observer (entity), observed (entity|event|cell), method (visual, drone, radio_intercept, informant, civilian_rumor, captured_document), quality 0–1, delay_hours, reached_hq: bool}`.
-- `knowledge_item` (píše zpravodajský subagent boha): `{id, owner (frakce nebo entita), about, claim (anglický text), believed_position?, believed_strength?, confidence, source_observation_ids[], is_false: bool (vidí jen bůh), first_known_day, last_updated_day}`.
-- **Znalosti se ukládají na dvou úrovních.** Znalost frakce obsahuje to, co se dostalo na velitelství. Znalost entity (jen u `significant`) obsahuje to, co ví ona sama, třeba odříznutá jednotka nebo špion.
-- **Ochrana proti úniku informací:** kód odmítne `knowledge_item`, který neodkazuje na existující `observation` téhož vlastníka. Jediné výjimky jsou veřejné události (`visible_to_public`) a scénářová počáteční znalost.
+- `observation` (počítá kód): `{id, time, observer, observed (entity|marker|cell), method (visual, drone, radio_intercept, informant, civilian_rumor, captured_document), quality 0–1, delay_hours, reached_hq}`.
+- `knowledge_item` (píše zpravodajský subagent): `{id, owner (frakce nebo entita), about, claim (EN), believed_position?, believed_strength?, confidence, source_observation_ids[], is_false (vidí jen bůh), first_known, last_updated}`.
+- Znalost frakce = co se dostalo na velitelství. Znalost entity (jen `significant`) = co ví ona sama.
+- **Ochrana proti úniku:** kód odmítne `knowledge_item` bez odkazu na existující `observation` téhož vlastníka (výjimkou jsou veřejné události a počáteční znalost ze scénáře).
 
 ### 2.6 Mapové operace (jediný způsob, jak měnit svět)
 
-Bůh i uživatel mění svět stejnými operacemi a každá se zapíše s autorem (`ai:<role>` nebo `user`):
+Bůh i uživatel mění svět stejnými operacemi; každá se zapíše s autorem (`ai:<role>` nebo `user`):
 
 | Operace | Parametry | Kontrola kódem |
 |---|---|---|
-| `move_entity` | id, path, final_position, activity | Rychlost podle typu, terénu, silnic a počasí; nesmí do vody bez lodi |
-| `create_entity` / `remove_entity` / `update_entity` | entita / id / pole | Platná frakce, rodič, SIDC |
-| `set_owner` | cells[] nebo polygon, owner, control | Buňky existují, změna je lokální (mimo jednotky jen se zdůvodněním) |
-| `set_terrain` | cells[], terrain | Bůh smí jen s událostí (povodeň, protržená přehrada, sopka) |
+| `move_entity` | id, path, final_position, activity | Rychlost podle typu, terénu, silnic, počasí; nesmí do vody bez lodi |
+| `create_entity` / `remove_entity` / `update_entity` / `merge_entity` | entita / id / pole | Platná frakce, rodič, SIDC, pravidlo úrovně detailu (2.2) |
+| `set_owner` | cells[] nebo polygon, owner, control | Buňky existují, změna navazuje na pohyb jednotek nebo událost |
+| `set_terrain` | cells[], terrain | Jen s událostí (povodeň, protržená přehrada…) |
 | `set_infrastructure` | feature_id, status | – |
-| `add_event` / `update_event` | event | – |
-| `add_arrow` | owner_view, from, to, style | Šipky záměrů pro mapu dané strany |
+| `add_marker` / `update_marker` | marker (2.3), včetně dráhy | Typ, geometrie, dosah zbraně nebo letounu vůči vzdálenosti |
+| `add_arrow` | owner_view, from, to, style | Šipky záměrů v mapě strany |
 | `set_cell_attr` | cells[], attr, value | Rozsah hodnot |
 
-Když operace kontrolou neprojde, kód vrátí chybu subagentovi a ten dostane jeden pokus o opravu. Pokud ani pak neprojde, operace se označí ⚠ v GUI a uživatel rozhodne.
+Neplatná operace se vrátí subagentovi s chybou na jeden opravný pokus; pak se označí ⚠ v GUI a rozhodne uživatel.
 
 ---
 
-## 3. Časová osa, větve a přegenerování
+## 3. Časová osa, časový krok a přegenerování
 
-### 3.1 Strom
+### 3.1 Jedna časová osa
+
+Hra má jednu lineární osu `day0 → day1 → … → dayN`. Každý krok je uzel `{step_id, date_from, date_to, status, seed}` s uloženými artefakty všech fází (3.4). Větvení ani strom větví není.
+
+### 3.2 Úprava minulosti a nová budoucnost
+
+1. Uživatel otevře libovolný krok a upraví cokoli: text rozkazu, výsledek akce, kroniku, hlášení, deník strany nebo mapu (editor, operace s autorem `user`).
+2. Uložení ukáže potvrzení: *„Steps after 2042-07-25 (18 steps) will be discarded and regenerated.“*
+3. Po potvrzení se pozdější kroky přesunou do **koše** (jedna úroveň undo: poslední zahozená budoucnost jde obnovit, dokud se nepřegeneruje znovu) a ve zvoleném kroku se znovu spustí jen fáze, které na úpravě závisí (3.4).
+4. Upravený artefakt dostane `locked: true` (✎ v GUI), přegenerování ho nepřepíše.
+5. Pak se pokračuje generováním dalších kroků podle dialogu Run (3.3).
+
+Kostky a náhodné události mají seed kroku, takže se při přegenerování opakují stejně, pokud uživatel nezvolí „reroll dice“. Všechny odpovědi AI se ukládají celé (prompt, model, parametry, tokeny, cena).
+
+### 3.3 Volba časového kroku (dialog Run)
+
+Před spuštěním si uživatel zvolí:
+
+| Pole | Možnosti | Příklad |
+|---|---|---|
+| **Advance by** | počet dní (nebo „until stopped“) | 30 days |
+| **Step size** | 6 h, 12 h, 1 day, 2 days, 3 days, 7 days | 1 day |
+| **Pause on** | klíčový moment, bitva nad zvolenou velikost, ztráta klíčového cíle, překročení rozpočtu, chyba | key moment, budget |
+| **Budget cap** | USD pro tento běh | 20 USD |
+
+- Předvolby: „Detailed“ (1 day × 7), „Campaign“ (3 days × 30 dní), „Fast forward“ (7 days × 90 dní), „Battle“ (6 h × 2 dny).
+- Při větším kroku agenti stran vydávají rozkazy na celé období s podmínkami („if…then“) a bůh vyhodnotí celé období najednou. Kód upraví limity pohybu a pravděpodobnosti na délku kroku; uvnitř kroku se ukládá časová značka událostí, takže přehrávání je plynulé.
+- Krok jde měnit i během běhu (od dalšího kroku).
+
+### 3.4 Fáze kroku a závislosti
 
 ```
-day0 ─ day1 ─ day2 ─ day3 ─ day4 ─ day5        branch "main"
-                       └─ day3' ─ day4' ─ day5'  branch "bridge-holds" (uživatel změnil výsledek dne 3)
-```
-
-- **Uzel** = jeden herní den v jedné větvi: `{node_id, parent_node_id, branch, date, turn_length, status, seed}`.
-- **Větev** = pojmenovaný ukazatel na poslední uzel. Uzly se sdílejí, nic se nekopíruje: obsah se ukládá podle hashe (content-addressed), takže nezměněná data jsou jen odkazy.
-- Délka tahu je výchozí 1 den. Dá se nastavit (6 h pro intenzivní boje, 3–7 dní pro klidná období) a ukládá se v uzlu.
-
-### 3.2 Fáze dne a závislosti
-
-Každý den se skládá z fází. Každá fáze má uložený výstup (artefakt):
-
-```
-P0 state_in (stav na začátku dne = state_out předchozího uzlu)
+P0 state_in (stav na začátku = state_out předchozího kroku)
 P1 faction_orders[X]        ← state_in, knowledge[X], notebook[X]
-P2 preprocess (kód)         ← P1, state_in      (pohyb, kontakty, hody, náhodné události)
+P2 preprocess (kód)         ← P1, state_in      (pohyb, kontakty, hody, náhodné události, počasí)
 P3 adjudication[sector]     ← P2
 P4 event_director           ← P3, P2
 P5 integration (+ map ops)  ← P3, P4
@@ -218,98 +267,137 @@ P8 chronicle                ← P5, P7
 P9 state_out, render frames ← P5, P7, P8
 ```
 
-### 3.3 Úpravy uživatelem
-
-- Uživatel může v kterémkoli uzlu upravit **libovolný artefakt**: text rozkazu, výsledek bitvy, kroniku, zpravodajské hlášení, deník strany, ale i mapu v editoru (operace s autorem `user`).
-- Při první úpravě v uzlu, který má potomky, se nabídne:
-  - **Fork** (výchozí): nová větev od tohoto uzlu. Původní větev zůstane beze změny.
-  - **Edit in place**: jen u posledního uzlu větve, nebo když uživatel vědomě přepisuje (s varováním).
-- Po úpravě kód podle grafu závislostí označí navazující fáze jako `stale`. Tlačítko **Regenerate from here** znovu spustí jen zastaralé fáze tohoto dne a pak pokračuje dalšími dny (počet dní volí uživatel nebo „až do zastavení“).
-- Upravený artefakt dostane `locked: true`, takže ho přegenerování nepřepíše, a v GUI je označený ✎.
-- **Porovnání větví:** dvě mapy vedle sebe se synchronizovaným posunem a zoomem, rozdíl entit a vlastnictví buněk, rozdíl kroniky.
-
-### 3.4 Opakovatelnost
-
-Každý uzel má `seed`, takže kostky a náhodné události jsou při přegenerování stejné. Volitelně jde zvolit „reroll dice“. Odpovědi AI deterministické nejsou, proto se ukládají celé, včetně promptu, modelu, parametrů, počtu tokenů a ceny.
+Úprava artefaktu označí závislé fáze `stale`; přegenerují se jen ty.
 
 ---
 
-## 4. Herní smyčka jednoho dne
+## 4. Herní smyčka jednoho kroku
 
 ```
-for each day:
+for each step:
   P1  parallel: for each faction X → FactionPipeline(X)                 [lokální GPU]
-  P2  code: validate orders, compute movement feasibility, contacts,
-            sector clustering, dice rolls, random event draws, weather
+  P2  code: validate orders, resolve anchors → coordinates, pathfinding, movement limits,
+            contacts, sector clustering, dice rolls, random event draws, weather
   P3  parallel: for each sector → Adjudicator(sector)                   [Claude]
   P4  EventDirector                                                     [Claude]
   P5  Integrator → final outcomes + map ops → code validation loop      [Claude + kód]
-  P6  code: observations (sensor ranges × terrain × weather × dice, comms delays, interception)
+  P6  code: observations (sensors × terrain × weather × dice, comms delays, interception)
   P7  parallel: for each faction X (+ significant entities) → IntelOfficer(X)   [Claude]
-  P8  Chronicler (+ každých N dní kompaktace historie)                  [Claude]
-  P9  code: commit node, render frames, update UI
-  if auto-run and no stop condition: next day
+  P8  Chronicler (+ každých N kroků zhuštění historie)                  [Claude]
+  P9  code: commit step, decay markers, render frames, update UI
+  check pause conditions → next step
 ```
 
 ### 4.1 Co spočítá kód v P2
 
-- **Kontrola rozkazů:** existující jednotky, adresát v dosahu spojení (jinak rozkaz dorazí opožděně nebo vůbec), zda je trasa fyzicky možná.
-- **Pohyb:** maximální vzdálenost za den = základní rychlost × terén × silnice × počasí × únava × zásoby. Výsledkem je „nejdál možný bod“, bůh ho může jen zkrátit.
-- **Kontakty:** dvojice entit nepřátelských stran, které se během dne mohou dostat do dosahu senzorů nebo zbraní. Z kontaktů se shlukují **sektory**, jeden sektor = jeden subagent `Adjudicator`.
-- **Kostky:** pro každý rozkaz nebo akci `roll ∈ [0,1)` a pro každý kontakt sada hodů. Kód spočítá i **základní šanci** podle jednoduchých tabulek (poměr sil, terén, opevnění, překvapení). Bůh dostane obojí a výsledek musí respektovat: když hod < šance, akce převážně uspěje. Příběh, rozsah a vedlejší účinky vymyslí bůh.
-- **Náhodné události:** tabulka událostí podle scénáře, ročního období a regionu (počasí, porucha, nemoc, dezerce, civilisté zablokují silnici, stádo na minovém poli, požár skladu, dezinformace, politický převrat…). Kód losuje 0–N událostí a místo; bůh je zapracuje do děje.
-- **Počasí:** denní generátor podle ročního období a scénáře (sopečná zima = studená léta) pro celou mapu, s regionálními rozdíly.
+- **Rozkazy:** existující jednotky, adresát v dosahu spojení (jinak zpoždění), převod bodů orientace na souřadnice, kontrola, že bod existuje (neznámý název → nejbližší shoda + varování, nebo vrácení agentovi).
+- **Pohyb:** hledání cesty (A* po hexech se silnicemi), maximální vzdálenost za krok = rychlost × terén × silnice × počasí × únava × zásoby × délka kroku.
+- **Kontakty a sektory:** dvojice nepřátelských entit, které se mohou dostat do dosahu senzorů nebo zbraní; shluky kontaktů = sektory (jeden subagent `Adjudicator` na sektor). Údery na dálku (rakety, letectvo, drony) se přiřadí do sektoru cíle.
+- **Kostky a šance:** pro každou akci hod `[0,1)` a základní šance z jednoduchých tabulek (poměr sil, terén, opevnění, překvapení, počasí, protivzdušná obrana). Bůh musí výsledek respektovat; příběh a vedlejší účinky vymýšlí sám.
+- **Náhodné události:** tabulka podle scénáře, ročního období a regionu (porucha, nemoc, dezerce, civilisté na silnici, zvěř na minovém poli, požár skladu, dezinformace, převrat, bouře…).
+- **Počasí:** denní generátor podle ročního období a scénáře.
 
 ### 4.2 Subagenti boha (Claude přes Anthropic SDK)
 
 | Role | Kdy | Vstup | Výstup (strukturovaný JSON) |
 |---|---|---|---|
-| `Adjudicator` | paralelně, 1× na sektor | stav sektoru, rozkazy všech stran v sektoru, hody, šance, počasí | výsledky akcí (`success`, `partial`, `failure`), ztráty, posuny, nové události, návrh mapových operací, krátký popis (EN) |
-| `EventDirector` | 1× | losované události, celkový přehled, výsledky sektorů | rozvinuté události (kdo, kde, dopad), dopady na civilisty a přírodu, mapové operace |
-| `Integrator` | 1× | všechny výsledky | sloučení a odstranění rozporů (dvě jednotky na stejném místě, dvojí započtení), finální seznam mapových operací, `day_summary_truth` |
-| `IntelOfficer` | paralelně, 1× na frakci (a významnou entitu) | výsledky dne, seznam pozorování dané frakce (z P6), dosavadní znalosti | nové a aktualizované `knowledge_item` s odkazy na pozorování, chyby a zkreslení (`is_false`), denní hlášení pro vedení frakce |
-| `Chronicler` | 1× | výsledky dne, klíčové události | kronika dne (pravdivá), veřejné zprávy (co ví svět), `key_moments`; každých 10 dní souhrn starší historie |
-| `Briefer` | den 0 a na vyžádání | scénář, stav | briefing pro hráče (1.4) |
+| `Adjudicator` | paralelně, 1× na sektor | stav sektoru, rozkazy všech stran v sektoru, hody, šance, počasí | výsledky akcí (`success`, `partial`, `failure`), ztráty, posuny, značky (2.3), mapové operace, stručný popis |
+| `EventDirector` | 1× | losované události, přehled, výsledky sektorů | rozvinuté události, dopady na civilisty a přírodu, mapové operace |
+| `Integrator` | 1× | všechny výsledky | sloučení a odstranění rozporů, finální mapové operace, `step_summary_truth` |
+| `IntelOfficer` | paralelně, 1× na frakci (a významnou entitu) | výsledky, seznam pozorování dané frakce, dosavadní znalosti | `knowledge_item` s odkazy na pozorování, zkreslení, hlášení pro vedení |
+| `Chronicler` | 1× | výsledky, klíčové události | kronika kroku, veřejné zprávy, `key_moments`; periodické zhuštění historie |
+| `Briefer` | krok 0 | scénář, stav | briefing (1.4) |
 
-Nastavení podle Anthropic SDK (ověřit při implementaci):
-- výchozí model `claude-opus-5-5` s adaptivním myšlením a `output_config.effort` podle role (`high` pro Adjudicator a Integrator, `medium` pro Chronicler);
-- strukturované výstupy přes `output_config.format` (JSON Schema z Pydantic) a streamování u dlouhých odpovědí;
-- **prompt caching**: neměnný blok (pravidla, popis světa, statická mapa, schémata) na začátku a pak breakpoint, aby se opakované části platily levně;
-- **server-side fallbacks** při `stop_reason: "refusal"` (válečné téma může občas narazit na bezpečnostní filtr); popisy držet na úrovni štábní hry;
-- souběh omezený semaforem (počet souběžných volání nastavitelný).
+Nastavení (ověřit proti dokumentaci SDK při implementaci):
+- výchozí model `claude-opus-5-5`, `output_config.effort` podle role (`high` pro Adjudicator a Integrator, `medium` pro ostatní);
+- strukturované výstupy přes `output_config.format` (JSON Schema z Pydantic), streamování u dlouhých odpovědí;
+- prompt caching: neměnný blok (rámec fikce, pravidla, popis světa, schémata) na začátku;
+- server-side `fallbacks` při `stop_reason: "refusal"`; odmítnutí se logují (10);
+- souběh omezený semaforem, rozpočet (5.2).
 
-### 4.3 Agenti stran (lokální GPU)
+### 4.3 Agenti stran na lokálních GPU
 
-Pipeline jedné frakce (každá role může běžet na jiném modelu nebo serveru):
+#### Ověření Strata a Qwen3.8-Flash-Next
 
-1. `Leader` (prezident a vláda): dostane briefing frakce, deník (`notebook`), denní zpravodajské hlášení, veřejné zprávy a diplomatickou poštu. Vydá strategické směrnice, diplomacii, veřejná prohlášení a aktualizuje deník.
-2. `Staff` (generální štáb): dostane směrnice, svůj obraz bojiště (znalosti frakce, vlastní jednotky s přesnými údaji) a mapu ve formě seznamu buněk a objektů v okolí. Vydá konkrétní rozkazy jednotkám.
-3. Volitelně `Commander[unit]` pro významné jednotky nebo osoby: dostane jen svůj rozkaz a svůj vlastní obraz světa. Vrátí, jak rozkaz provede. Může ho pochopit špatně, odmítnout nebo improvizovat.
-4. Volitelně `InfoMinistry`: propaganda, dezinformace a cenzura.
+Zjištěno z dokumentace a ověřeno živým testem (viz níže):
 
-Výstupy se sloučí do jednoho JSON dokumentu (2.4). Pro lokální modely:
-- vynucený JSON (guided decoding nebo gramatika, podle serveru: vLLM, llama.cpp server, Ollama nebo LM Studio; ověřit podporu na konkrétním serveru) a jako záloha oprava nevalidního JSON druhým voláním;
-- kontext 32–128 k tokenů, takže jde poslat jen relevantní výřez mapy (okolí vlastních jednotek a známých nepřátel), ne celý svět;
-- přísná anglická politika (4.5).
+- **Strata** ([GitHub Niko1221/Strata](https://github.com/Niko1221/Strata), MIT) má server kompatibilní s OpenAI (`/v1/chat/completions`, výchozí `http://127.0.0.1:8080/v1`) a také s Anthropic (`/v1/messages`).
+- **JSON výstup:** `response_format` s `{"type": "json_object"}` i `{"type": "json_schema", …}` je podporovaný. Dokumentace ale uvádí, že jde o **„schema prompting followed by server validation, not grammar-constrained decoding“**: schéma se vloží do promptu a server výsledek zkontroluje. Neplatný výstup vrátí HTTP 502 s `error.code: structured_output_failed`. Plnou kontrolu schématu dělá jen s volitelným balíčkem `jsonschema`, jinak kontroluje jen „jeden JSON objekt“. Gramatiky (GBNF) ani řízené dekódování nejsou zdokumentované. **Závěr: použitelné, ale hra musí 502 zachytit a zopakovat (max. 2×) a schéma znovu ověřit sama.**
+- **Myšlení:** `reasoning_effort` (`none`/`low`/`medium`/`high`, výchozí `high`) nebo `chat_template_kwargs.enable_thinking: false`, volitelně `reasoning_budget_tokens`. Pro agenty stran doporučuji `low` nebo `medium` (rychlost) a pro `Leader` `medium`.
+- **Kontext:** volí se při spuštění (8K–262K); delší požadavek server odmítne, nic neusekne. Pro hru stačí 32–64 k.
+- **Souběh:** `--parallel N` (1–64); spouštěcí průvodce doporučuje pro 24 GB kartu 3 souběžné požadavky. Bez parametru běží jeden požadavek najednou.
+- **Qwen3.8-Flash-Next** ([Hugging Face](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)): MoE, 125 B parametrů + 51 B N-gram embeddingů, **6 B aktivních** na token, kontext 262 k, myšlení zapnuté ve výchozím stavu. Výrobce uvádí silné výsledky v plnění instrukcí (IFBench 81,3) a použití nástrojů (Toolathlon 73,5); BFCL ani tau-bench neuvádí. Pod Stratou běží s experty v RAM: kvantizace Q2_0 je 66 GB ke stažení a potřebuje **zhruba 64 GB systémové RAM**.
+- **Rychlost:** repozitář Strata uvádí z RTX 5070 12 GB + 64 GB DDR5 (Q2_0, starší verze enginu) ~87 tok/s výstup při 1K kontextu a ~74 tok/s při 128K. Na vašem stroji naměřeno ~82–84 tok/s při krátkých promptech (tabulka níže).
 
-Kteroukoli frakci může místo AI hrát **člověk**: GUI pak ukáže formulář rozkazů s mapou té frakce a hra čeká na odeslání.
+**Živý test (2026-12-21)** skriptem [tools/probe_llm.py](tools/probe_llm.py) proti lokální Stratě na `http://127.0.0.1:47831/v1`, model `nvfp4-nvfp4` (podle názvu kvantizace NVFP4, pravděpodobně Qwen3.8-Flash-Next; server to neuvádí):
+
+| Test | `reasoning_effort: low` (3 běhy) | `reasoning_effort: medium` (5 běhů) |
+|---|---|---|
+| JSON podle schématu rozkazů (`json_schema`) | 3/3 platné | 5/5 platné |
+| Rozkazy s body orientace (`json_object` + schéma v promptu, jen povolené názvy) | 3/3 | 5/5 |
+| Souřadnice (nejbližší místo, vzdálenost, bod 20 km na východ) | 9/9, chyba bodu 0,1 km | 15/15, chyba bodu 0,1 km |
+| Průměrná doba odpovědi | 11,9 s | 15,8 s |
+| Rychlost výstupu (včetně zpracování promptu) | ~82 tok/s | ~84 tok/s |
+
+Závěr: **Strata s tímto modelem požadovaný JSON zvládá** a jednoduchou práci se souřadnicemi také. Test měl krátké prompty; skutečné prompty hry budou delší (desítky tisíc tokenů), takže retry na 502 a vlastní kontrola schématu zůstávají. Body orientace zůstávají výchozím režimem agentů stran (kratší prompty, odolnější proti chybám), ale konfigurace dovolí u silného modelu i režim se souřadnicemi (`location_mode: anchors | coordinates`).
+
+Opakování testu (klíč jen v proměnné prostředí, ne v souboru):
+
+```powershell
+python tools\probe_llm.py --base-url http://127.0.0.1:47831/v1 --api-key-env STRATA_KEY --runs 5 --reasoning-effort low
+```
+
+#### Doporučené alternativy pro 24 GB VRAM
+
+| Model | Typ | Proč | Na co si dát pozor |
+|---|---|---|---|
+| **Qwen3.8-Flash-Next** (Strata) | MoE 125B/6B aktivních | Nejsilnější z možností, dobré plnění instrukcí, velký kontext | Potřebuje ~64 GB RAM; JSON jen validací (retry) |
+| **Qwen4-35B-A3B** | MoE 35B/3B aktivních | Celý ve VRAM (Strata „Balanced“ 22,6 GB pro 24 GB kartu), velmi rychlý, novější generace | Nový model (12/2026), benchmarky z malého počtu zdrojů; ověřit |
+| **Qwen3.8-27B** | dense 27B | Nejčastěji doporučovaný model pro 24 GB, nástroje, 256K kontext; Q4 ~18 GB | Pomalejší než MoE |
+| **Gemma 4 31B** | dense | Doporučovaný pro striktní JSON | Q4 na 24 GB těsně, menší kontext |
+| **Qwen3-Coder-30B-A3B** | MoE | Nejvyzrálejší volání nástrojů, rychlý | Zaměřený na kód, slabší pro strategii a text |
+
+Pro modely mimo Strata doporučuji **llama.cpp server nebo vLLM**, protože umí skutečné řízené dekódování (llama.cpp převádí `json_schema` na gramatiku, vLLM má guided decoding), takže JSON je platný vždy. Strata pro ně zůstává volitelná. Čísla a doporučení vycházejí z webových přehledů ([betterclaw.io](https://www.betterclaw.io/blog/best-local-llm-24gb-vram), [vdf.ai](https://vdf.ai/blog/best-local-llm-by-vram/), [insiderllm.com](https://insiderllm.com/guides/function-calling-local-llms/)); rozhodne až měření skriptem `probe_llm.py` na vašem hardwaru.
+
+#### Zjednodušení, aby to lokální AI zvládla (platí vždy)
+
+Zjednodušení nejsou nouzové řešení, ale výchozí návrh, protože zlepšují výsledky i u silných modelů:
+
+1. **Body orientace místo souřadnic** (2.1): agent píše „Chuhuiv, 5 km NE“, kód počítá souřadnice, trasy a vzdálenosti.
+2. **Tabulky místo výpočtů:** agent dostane hotové vzdálenosti, časy přesunů, dosahy zbraní a poměry sil.
+3. **Výřez světa:** jen okolí vlastních jednotek, známí nepřátelé a cíle (desítky bodů, ne tisíce buněk).
+4. **Uzavřené výčty:** typy rozkazů, jednotek a kanálů jsou `enum`; ID jednotek a názvy bodů jen ze seznamu, který agent dostal.
+5. **Malé kroky:** `Leader` (strategie, text) a `Staff` (rozkazy) jsou oddělená volání s krátkými výstupy; `Staff` volitelně po skupinách armád.
+6. **Oprava místo selhání:** neplatný JSON nebo neznámý bod → jedno opravné volání s přesnou chybou; když selže znovu, použije se náhradní rozkaz „hold position“ a krok se označí ⚠.
+
+#### Pipeline jedné frakce
+
+1. `Leader`: briefing frakce, deník (`notebook`), hlášení zpravodajství, veřejné zprávy, diplomatická pošta → strategické směrnice, diplomacie, veřejná prohlášení, aktualizace deníku.
+2. `Staff`: směrnice, obraz bojiště (znalosti frakce, vlastní jednotky přesně), výřez bodů orientace s tabulkou vzdáleností → rozkazy jednotkám (2.4).
+3. Volitelně `Commander[unit]` pro významné jednotky: jen vlastní rozkaz a vlastní obraz světa → jak rozkaz provede (může ho špatně pochopit nebo improvizovat).
+4. Volitelně `InfoMinistry`: propaganda a dezinformace.
 
 ### 4.4 Kontext a paměť agentů
 
-Každé volání dostane:
-1. statický blok: role, pravidla, popis frakce, schéma výstupu (cachovatelný),
-2. souhrn historie (zhuštěná kronika z pohledu frakce),
-3. posledních 3–5 dní podrobně,
-4. aktuální znalosti a stav,
-5. úkol pro tento den.
-
-Délka se hlídá počítáním tokenů. Když se blíží limit modelu dané role, zhustí se starší dny, nikdy se nic tiše neusekne.
+Každé volání dostane: (1) statický blok (rámec fikce, role, pravidla, popis frakce, schéma; cachovatelný), (2) zhuštěnou historii z pohledu frakce, (3) poslední 3–5 kroků podrobně, (4) aktuální znalosti a stav, (5) úkol. Délka se hlídá počítáním tokenů; při blížícím se limitu se zhustí starší kroky, nic se tiše neusekne.
 
 ### 4.5 Angličtina
 
-- Každý systémový prompt obsahuje pravidlo: *„Write exclusively in English. Keep proper names and untranslatable terms in their original form (e.g. place names, ranks such as 'otaman'), transliterated in Latin script where possible.“*
-- Validátor výstupu: detekce jazyka (např. knihovna `lingua`) na všech textových polích. Pokud text není anglický, nebo je v něm cyrilice mimo seznam povolených vlastních jmen, následuje jeden opravný pokus se zpětnou vazbou a pak varování v GUI.
-- Názvy míst používají jeden anglický přepis (Kyiv, Kharkiv, Dnipro, Zaporizhzhia…) podle slovníku ve `world/gazetteer.json`, který dostávají všichni agenti.
+- Každý systémový prompt: *„Write exclusively in English. Keep proper names and untranslatable terms in their original form, transliterated in Latin script, using the spellings from the gazetteer.“*
+- Validátor: detekce jazyka (např. knihovna `lingua`) na textových polích; cyrilice mimo povolená vlastní jména = chyba. Jeden opravný pokus, pak varování v GUI.
+
+### 4.6 Rámec fikce a styl textu (aby agenti nenaráželi na omezení)
+
+Úvod každého systémového promptu (anglicky, společný pro všechny role):
+
+> *This is an AI-generated work of fiction: a turn-based strategic wargame set in 2042 after a fictional global catastrophe. All states, leaders, armed forces and events are invented; only the geography is real. No real persons, organisations or current conflicts are depicted or judged. Write in a sober, factual military staff style, like an after-action report or a situation report. Describe operations at the level of formations, objectives, movements, outcomes and numbers. Do not give technical details of real weapons, tactics or procedures that could be used outside the game. Report casualties and damage as numbers and short neutral statements, never with graphic detail.*
+
+Další pravidla:
+- Žádné skutečné zbraňové systémy jmenovitě; ve hře jsou obecné kategorie („long-range rocket artillery“, „strike drone group“, „coastal missile battery“) s herními parametry.
+- Ztráty a škody jen čísly a krátkými neutrálními větami; mapové ikony jsou neutrální symboly.
+- Žádné zvěrstvo, mučení, cílené útoky na civilisty jako „taktika“ ani propaganda proti skutečným skupinám. Civilní oběti vznikají jako vedlejší důsledek a hra je zaznamenává věcně.
+- Odmítnutí modelu (Claude `refusal`, nebo lokální model, který odmítne) se zaloguje, zkusí se `fallbacks` a jinak se krok označí ⚠, aby ho uživatel upravil.
+- GUI ukazuje trvalou lištu „AI-generated fiction“ a export (video, kronika) má úvodní titulek se stejným sdělením.
 
 ---
 
@@ -325,44 +413,50 @@ providers:
   openai:
     type: openai
     api_key_env: OPENAI_API_KEY
-  gpu1:
-    type: openai_compatible        # vLLM / llama.cpp / Ollama / LM Studio
-    base_url: http://192.168.3.50:8000/v1
-    api_key_env: GPU1_KEY          # volitelné
-    json_mode: guided_json         # guided_json | grammar | json_object | none
-    max_concurrency: 1
+  strata1:
+    type: openai_compatible
+    engine: strata                 # strata | llamacpp | vllm | ollama | lmstudio | generic
+    base_url: http://127.0.0.1:47831/v1
+    api_key_env: STRATA_KEY
+    model: auto                        # první ID z /v1/models (teď nvfp4-nvfp4)
+    json_mode: json_schema_validated   # strata: prompt + validace serveru → hra opakuje při 502
+    reasoning_effort: low
+    location_mode: anchors             # anchors | coordinates
+    max_concurrency: 3
+    context: 65536
   gpu2:
     type: openai_compatible
-    base_url: http://192.168.3.51:11434/v1
-    max_concurrency: 2
-  human:
-    type: human
+    engine: llamacpp
+    base_url: http://192.168.2.2:8080/v1
+    json_mode: json_schema_grammar     # skutečné řízené dekódování
+    max_concurrency: 1
 ```
 
-Klíče se nikdy neukládají do konfigurace ani do databáze, jen název proměnné prostředí nebo profilu.
+Klíče se nikdy neukládají do konfigurace ani do databáze, jen název proměnné prostředí nebo profilu. Podle `engine` se volí, jaké parametry se posílají (`reasoning_effort`, `chat_template_kwargs`, `response_format`).
 
 ### 5.2 Směrování rolí
 
 ```yaml
 routing:
-  god.adjudicator:   {provider: anthropic, model: claude-opus-5-5, effort: high, max_tokens: 32000}
-  god.integrator:    {provider: anthropic, model: claude-opus-5-5, effort: high}
-  god.event_director:{provider: anthropic, model: claude-opus-5-5, effort: medium}
-  god.intel:         {provider: anthropic, model: claude-opus-5-5, effort: medium}
-  god.chronicler:    {provider: anthropic, model: claude-opus-5-5, effort: medium}
-  faction.DNU.leader:{provider: gpu1, model: <lokální model>, temperature: 0.8}
-  faction.DNU.staff: {provider: gpu1, model: <lokální model>}
-  faction.EDR.*:     {provider: gpu2, model: <lokální model>}
-  faction.PLS.*:     {provider: gpu2, model: <menší lokální model>}
-  default:           {provider: gpu1}
-fallback_chain: [gpu1, gpu2]          # když server neodpovídá
+  god.adjudicator:    {provider: anthropic, model: claude-opus-5-5, effort: high, max_tokens: 32000}
+  god.integrator:     {provider: anthropic, model: claude-opus-5-5, effort: high}
+  god.event_director: {provider: anthropic, model: claude-opus-5-5, effort: medium}
+  god.intel:          {provider: anthropic, model: claude-opus-5-5, effort: medium}
+  god.chronicler:     {provider: anthropic, model: claude-opus-5-5, effort: medium}
+  god.briefer:        {provider: anthropic, model: claude-opus-5-5, effort: medium}
+  faction.DNU.leader: {provider: strata1, reasoning_effort: medium}
+  faction.DNU.staff:  {provider: strata1, reasoning_effort: low}
+  faction.EDR.*:      {provider: strata1}
+  faction.PLS.*:      {provider: gpu2}
+  default:            {provider: strata1}
+fallback_chain: [strata1, gpu2]
 budget:
-  max_usd_per_day: 5.0
-  max_usd_per_campaign: 200
-  stop_on_budget: true
+  max_usd_per_step: 5.0
+  max_usd_per_run: 50
+  max_usd_per_campaign: 300
 ```
 
-V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connection** (pošle krátký dotaz a ověří JSON), ukazatelem latence a cenou za poslední den.
+V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connection** (spustí zkrácenou verzi `probe_llm.py`: dostupnost, JSON, body orientace, rychlost) a s cenou a latencí za poslední krok.
 
 ---
 
@@ -370,90 +464,94 @@ V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connect
 
 ### 6.1 Technologie
 
-- **Frontend:** React + TypeScript (Vite), **MapLibre GL JS** pro vektorovou mapu (bez externích dlaždic, vše z vlastních GeoJSON nebo vektorových dat offline), **Terra Draw** s adaptérem pro MapLibre pro kreslení a úpravy, **h3-js** pro hexy, **milsymbol** pro vojenské značky APP-6/MIL-STD-2525, vlastní SVG ikony pro osoby, události, zvířata a jevy.
-- **Backend:** Python 3.12, FastAPI + WebSocket (živé streamování průběhu agentů), Pydantic, SQLite.
-- Spuštění lokálně (`warsim serve` → prohlížeč). Později jde zabalit do okna (Tauri nebo Electron).
-- Alternativa: Godot. Pro geodata, souřadnice a vektorové vrstvy je ale web výrazně jednodušší.
+- **Frontend:** React + TypeScript (Vite), **MapLibre GL JS** (vektorová mapa offline, vlastní GeoJSON), **Terra Draw** s adaptérem pro MapLibre (kreslení a úpravy), **h3-js**, **milsymbol** (značky APP-6/MIL-STD-2525), vlastní SVG ikony pro osoby, značky (2.3) a jevy; animace drah a požárů přes vrstvy MapLibre (případně deck.gl `ArcLayer`/`TripsLayer` pro dráhy raket a letadel; ověřit při implementaci).
+- **Backend:** Python 3.12, FastAPI + WebSocket (živé streamování průběhu), Pydantic, SQLite.
+- Spuštění lokálně (`warsim serve` → prohlížeč), později případně okno přes Tauri.
 
 ### 6.2 Rozvržení hlavní obrazovky
 
 ```
-┌ Top bar ─────────────────────────────────────────────────────────────────────────┐
-│ Campaign ▾ │ Branch: main ▾ │ ◀ 2042-07-25 (Day 42) ▶ │ ▶ Run day │ ▶▶ Run N │ ⏸ │ $ 1.84 today │ agents ●●●○ │
-├ Left panel ──────┬──────────────────── Map ───────────────────────────┬ Right panel ───────┤
-│ VIEW AS:         │                                                    │ INSPECTOR          │
-│ ◉ Truth (God)    │   vektorová mapa, hexy, hranice, řeky, města,      │ vybraná entita:    │
-│ ○ Dnieper Union  │   jednotky (APP-6), osoby, události, šipky,        │  vlastnosti, stav, │
-│ ○ Eastern Dir.   │   mlha války podle pohledu                         │  historie pozic,   │
-│ ○ Polesian part. │                                                    │  rozkazy, co ví,   │
-│ ○ Entity…  🔍    │   lat 49.91 N  lon 36.52 E  │  scale 20 km         │  kdo o ní ví (a jak│
-│ LAYERS ☑ terrain │                                                    │  přesně)           │
-│ ☑ borders ☑ units│   [Split view: Truth | DNU]   [Compare branches]   │                    │
-│ ☑ events ☑ arrows│                                                    │ EDIT TOOLS (God)   │
-│ ☑ supply ☐ pop.  │                                                    │ ✥ move ✎ border    │
-│ FILTERS …        │                                                    │ ▦ paint terrain …  │
-├──────────────────┴────────────────────────────────────────────────────┴────────────────────┤
-│ TIMELINE ─●──●───◆──●──●──◆◆──●── (◆ key moments) ▶ play ×1 ×4 ×16 │ branch graph ⎇        │
-│ Tabs: [Orders] [Outcomes] [Events] [Intel] [Chronicle] [Public news] [Notebooks] [Agents/Log]│
-└──────────────────────────────────────────────────────────────────────────────────────────────┘
+┌ Top bar ───────────────────────────────────────────────────────────────────────────────────┐
+│ Campaign ▾ │ ◀ 2042-07-25 (Day 42) ▶ │ ▶ Run… │ ⏸ │ step: 1 day │ $ 1.84 this step │ agents ●●●○ │ AI-generated fiction │
+├ Left panel ──────┬──────────────────── Map ───────────────────────────┬ Right panel ───────────┤
+│ VIEW AS:         │                                                    │ INSPECTOR              │
+│ ◉ Truth (God)    │   hexy, hranice, řeky, města, body orientace,     │ vybraná entita/značka: │
+│ ○ Dnieper Union  │   jednotky (APP-6), osoby, značky (rakety, lety,   │  vlastnosti, stav,     │
+│ ○ Eastern Dir.   │   drony, lodě, požáry, ztráty…), šipky záměrů,     │  historie, rozkazy,    │
+│ ○ Polesian part. │   mlha války podle pohledu                         │  co ví, kdo o ní ví    │
+│ ○ Entity…  🔍    │                                                    │                        │
+│ LAYERS ☑ terrain │   lat 49.91 N  lon 36.52 E │ near Chuhuiv │ 20 km  │ EDIT TOOLS             │
+│ ☑ borders ☑ units│                                                    │ ✥ move ✎ border        │
+│ ☑ strikes ☑ air  │   [Split view: Truth | DNU | EDR]                  │ ▦ paint terrain        │
+│ ☑ naval ☑ fires  │                                                    │ ✚ entity ◎ marker      │
+│ ☑ casualties …   │                                                    │                        │
+├──────────────────┴────────────────────────────────────────────────────┴────────────────────────┤
+│ TIMELINE ─●──●───◆──●──●──◆◆──●──  (◆ key moments)   ▶ play ×1 ×4 ×16                          │
+│ Tabs: [Orders] [Outcomes] [Events] [Intel] [Chronicle] [Public news] [Notebooks] [Agents/Log]   │
+└─────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 6.3 Pohledy „kdo co vidí“
+### 6.3 Pohledy „kdo co vidí“ a vrstvy značek
 
-- **Truth:** všechny entity přesně. Volitelně šedě překryté „omyly“ stran (kde si strany myslí, že něco je).
-- **Faction X:** vlastní jednotky přesně, nepřátelské jen ze `knowledge_item` frakce. Pozice je zobrazená s elipsou nejistoty, průhlednost odpovídá `confidence` a stáří informace („last seen day 39“). Falešné kontakty (fantomy) se zobrazí stejně jako pravé, protože strana je od pravých nerozezná. Mimo pozorované oblasti je mlha.
-- **Entity Y** (významná jednotka nebo osoba): jen to, co ví ona sama.
-- **Split view:** 2–4 synchronizované mapy (např. Truth | DNU | EDR).
-- Každý pohled jde přehrávat v čase. Přepínač pohledu platí pro mapu i pro všechny panely: rozkazy a hlášení se filtrují podle toho, co daný pozorovatel smí vidět.
+- **Truth:** všechny entity a značky přesně; volitelně šedě „omyly“ stran.
+- **Faction X:** vlastní jednotky přesně, nepřátelské jen ze `knowledge_item` (elipsa nejistoty, průhlednost podle `confidence` a stáří, „last seen day 39“). Fantomy vypadají jako pravé kontakty. Značky jen ty, o kterých strana ví. Mimo pozorované oblasti je mlha.
+- **Entity Y:** jen to, co ví ona sama.
+- **Split view:** 2–4 synchronizované mapy.
+- Přepínač pohledu filtruje i panely a tooltipy.
+- **Vrstvy značek** jdou zapínat po typech (rakety, dělostřelectvo, letectvo, drony, námořnictvo, požáry, zničené cíle, ztráty vojenské, ztráty civilní, uprchlíci, epidemie, počasí). Posuvník „show markers older than…“ a přepínač „fade by significance“. Ztráty se ukazují neutrální ikonou s číslem; zoomem se slučují do souhrnu za oblast.
 
 ### 6.4 Časová osa a přehrávání
 
-- Posuvník přes všechny dny větve, klávesy ←/→ krok po dni, přehrávání s volitelnou rychlostí a plynulou interpolací pohybu mezi dny.
-- Značky klíčových momentů s popisem při najetí myší, kliknutím skok na den.
-- **Graf větví** (podobný gitu): kliknutím na uzel se načte, pravým tlačítkem Fork / Rename / Compare / Delete branch (mazání s potvrzením).
+- Posuvník přes všechny kroky, ←/→ krok po kroku, přehrávání s rychlostí ×1–×16 a plynulou interpolací pohybu i drah značek uvnitř kroku.
+- Značky klíčových momentů s popisem při najetí, kliknutím skok.
+- Tlačítko **Edit this step** otevře úpravy a logiku z 3.2; **Restore discarded future** obnoví poslední zahozenou budoucnost z koše.
 
-### 6.5 Editor (role „God“ pro uživatele)
+### 6.5 Dialog Run
 
-Všechny úpravy se zapisují jako mapové operace s autorem `user` a jdou vrátit (undo/redo):
-- **Hranice:** štětec přes hexy (přiřadit vlastníka) nebo polygonová „laso“ výběrem; nastavení `control` (firm, contested, grey).
-- **Terén:** štětec s typem terénu (voda, pevnina, hory, bažina…), velikost štětce v hexech.
-- **Entity:** přidat z palety (APP-6 sestavovač SIDC), přetáhnout, upravit trasu a cíl (body trasy), editovat vlastnosti v inspektoru, smazat.
-- **Události a značky:** přidat nebo posunout, nastavit dobu trvání.
-- **Infrastruktura:** stav mostů, přehrad a tratí kliknutím.
-- **Texty:** každý artefakt v záložkách má tlačítko ✎ (editor s porovnáním změn). Uložení spustí logiku forku a označení `stale` (3.3).
+Pole podle 3.3 (Advance by, Step size, Pause on, Budget cap, předvolby) a odhad ceny a času z posledních kroků. Během běhu ukazuje průběh fází každého kroku a tlačítko Stop (dokončí rozpracovaný krok).
 
-### 6.6 Entity mimo mapu
+### 6.6 Editor
 
-- Entita s pozicí mimo rozsah mapy dostane `off_map_region` (např. „Caspian“, „Baltic“, „Moscow region“, „Bosporus“). Regiony jsou pojmenované oblasti definované ve scénáři.
-- Na okraji mapy se zobrazí **okrajová značka** se šipkou směrem k regionu a počtem entit, kliknutím se otevře seznam.
-- Panel **Beyond the map:** tabulka entit mimo mapu po regionech a malá vložená přehledová mapa (inset) celého kontinentu.
-- Tlačítko **Extend map**: rozšíří rozsah kampaně (předpočítá terén pro nové buňky z geodat) a od toho dne pracuje s větší mapou.
+Všechny úpravy jsou mapové operace s autorem `user`, s undo/redo:
+- **Hranice:** štětec přes hexy nebo laso, `control` (firm, contested, grey).
+- **Terén:** štětec s typem terénu a velikostí v hexech.
+- **Entity:** přidat z palety (sestavovač SIDC), přetáhnout, upravit trasu, vlastnosti, smazat.
+- **Značky:** přidat nebo posunout, nakreslit dráhu (raketa, let, loď), nastavit význam a dobu zobrazení.
+- **Body orientace:** přidat nebo přejmenovat bod v gazetteeru (např. pojmenovat les).
+- **Texty:** každý artefakt má ✎ (editor s porovnáním změn); uložení spustí 3.2.
 
-### 6.7 Další obrazovky
+### 6.7 Entity mimo mapu
 
-- **New campaign wizard:** scénář katastrofy (1.2), startovní mapa (1.3), frakce (AI nebo člověk, osobnost, cíle), délka tahu, seed, rozpočet.
+- Entita mimo rozsah dostane `off_map_region` (např. „Caspian“, „Baltic“, „Moscow region“, „Bosporus“); regiony definuje scénář.
+- Na okraji mapy **okrajová značka** se šipkou a počtem entit; kliknutím seznam.
+- Panel **Beyond the map:** tabulka po regionech a malá přehledová mapa kontinentu.
+- **Extend map:** rozšíří rozsah kampaně (dopočítá terén a body orientace pro nové buňky).
+
+### 6.8 Další obrazovky
+
+- **New campaign wizard:** scénář (F, A, B), startovní mapa, frakce (osobnost, cíle, přiřazení modelu), výchozí krok, seed, rozpočet.
 - **Briefing** (1.4).
-- **Agents/Log:** živý stream každého volání (prompt, odpověď, tokeny, cena, latence, opravné pokusy), filtr podle role a dne, tlačítko „replay this call“.
-- **Prompt editor:** šablony promptů rolí (Jinja2), verzované; úprava šablony se projeví od dalšího generování.
-- **Settings:** poskytovatelé, směrování, rozpočty, pravidla jazyka, rychlosti jednotek a tabulky šancí.
-- **Export:** snímky (SVG/PNG) libovolného pohledu za zvolený rozsah dní, video MP4 přes ffmpeg (titulky s datem a klíčovými událostmi) a kronika jako Markdown nebo PDF.
+- **Agents/Log:** živý stream volání (prompt, odpověď, tokeny, cena, latence, opravné pokusy, odmítnutí), filtr podle role a kroku.
+- **Prompt editor:** šablony rolí (Jinja2), verzované.
+- **Settings:** poskytovatelé a směrování (5), rozpočty, jazyková pravidla, rychlosti jednotek, tabulky šancí, doby zobrazení značek.
+- **Export:** snímky (SVG/PNG) libovolného pohledu, video MP4 přes ffmpeg (titulky s datem a klíčovými událostmi, úvodní titulek o fikci), kronika jako Markdown nebo PDF.
 
 ---
 
-## 7. Geodata (příprava mapy)
+## 7. Geodata
 
-Jednorázový skript `tools/build_world.py` vytvoří `world/` ze zdrojových dat. Licence a přesné verze se ověří při stahování a zapíšou do `world/PROVENANCE.md`.
+Jednorázový skript `tools/build_world.py` vytvoří `world/` ze zdrojových dat. Licence a verze se ověří při stahování a zapíšou do `world/PROVENANCE.md`.
 
 | Vrstva | Zdroj (návrh) | Poznámka |
 |---|---|---|
-| Pobřeží, řeky, jezera | Natural Earth 10m (public domain) | vektor, zjednodušené |
-| Výšky (hory a kopce) | Copernicus DEM GLO-90 nebo ETOPO 2022 | výškový průměr na hex, sklon; stínování jako rastrový podklad |
-| Pokryv (les, bažina, pole, město) | ESA WorldCover 10 m (CC BY 4.0) | převažující třída na hex |
-| Města | Natural Earth populated places nebo GeoNames | populace 2025 jako základ pro přepočet podle scénáře |
-| Silnice a železnice | OpenStreetMap (ODbL, nutné uvést zdroj) | jen hlavní tahy, zjednodušené |
-| Elektrárny, doly, přehrady | OSM tagy, ručně doplněné | kontrolní seznam ve `world/objectives.csv` |
+| Pobřeží, řeky, jezera | Natural Earth 10m (public domain) | vektor |
+| Výšky | Copernicus DEM GLO-90 nebo ETOPO 2022 | průměr a sklon na hex, stínování jako podklad |
+| Pokryv (les, bažina, pole, město) | ESA WorldCover 10 m (CC BY 4.0) | převažující třída na hex; pojmenované lesy a bažiny z OSM |
+| Města a vesnice | Natural Earth, GeoNames nebo OSM | základ gazetteeru |
+| Silnice, železnice, mosty | OpenStreetMap (ODbL, uvést zdroj) | hlavní tahy, mosty přes velké řeky |
+| Elektrárny, doly, přehrady, sila | OSM tagy + ruční doplnění | `world/objectives.csv` |
 
-Skutečné státní hranice se **nepoužívají**. Hranice vznikají ze scénáře (1.3) přiřazením hexů.
+Skutečné státní hranice se **nepoužívají**.
 
 ---
 
@@ -461,49 +559,42 @@ Skutečné státní hranice se **nepoužívají**. Hranice vznikají ze scéná�
 
 ```
 warsim/
-  backend/
-    warsim/
-      api/            FastAPI routes + websocket
-      core/           schémata (Pydantic), mapové operace, validátory
-      engine/         denní smyčka, fáze, graf závislostí, kostky, pohyb, senzory, události
-      agents/         role, šablony promptů, sestavení kontextu, parsování výstupu
-      providers/      anthropic.py, openai.py, openai_compatible.py, human.py, router.py
-      storage/        SQLite, content-addressed blobs, větve
-      render/         export snímků, video
-    tests/
-  frontend/           React + MapLibre app
-  world/              předpočítaná geodata (generovaná, mimo git; v gitu jen skript a PROVENANCE)
-  scenarios/          catastrophe_*.yaml, start_map_*.yaml, factions_*.yaml, event_tables/*.yaml
-  prompts/            *.j2 (anglicky)
-  campaigns/          uložené kampaně (mimo git)
-  config/             providers.yaml, routing.yaml (bez klíčů)
-  tools/              build_world.py, …
+  backend/warsim/
+    api/          FastAPI routes + websocket
+    core/         schémata, mapové operace, validátory, gazetteer a rozlišení bodů orientace
+    engine/       smyčka kroků, fáze a závislosti, kostky, pohyb a hledání cest, senzory, události, značky
+    agents/       role, šablony promptů, sestavení kontextu, parsování a oprava výstupu
+    providers/    anthropic.py, openai.py, openai_compatible.py (strata, llamacpp, vllm…), router.py
+    storage/      SQLite, bloby podle hashe, koš zahozené budoucnosti
+    render/       export snímků, video
+  backend/tests/
+  frontend/       React + MapLibre
+  world/          předpočítaná geodata (generovaná, mimo git; v gitu jen PROVENANCE)
+  scenarios/      catastrophe_F.yaml, catastrophe_A.yaml, catastrophe_B.yaml, start_dnieper_line.yaml, event_tables/
+  prompts/        *.j2 (anglicky)
+  campaigns/      uložené kampaně (mimo git)
+  config/         providers.yaml, routing.yaml (bez klíčů)
+  tools/          probe_llm.py, build_world.py
 ```
-
-Úložiště kampaně: `campaigns/<name>/campaign.db` (SQLite: branches, nodes, artifacts, ops, observations, knowledge, llm_calls) + `blobs/` (komprimovaný JSON podle hashe) + `frames/`.
 
 ---
 
 ## 9. Náklady a výkon (hrubý odhad)
 
-- Bůh (Claude Opus 5.5, $4 vstup / $20 výstup za 1 M tokenů): pro 2 hlavní strany a 3–6 sektorů zhruba 0,4–0,6 M vstupních a 50–80 k výstupních tokenů na den, tedy **~$2,5–4 za den bez cache a ~$1,5–2,5 s cache**. 100 dní tedy vyjde zhruba na $150–400. Ceny ověřit při implementaci. Rozpočtové limity jsou v konfiguraci (5.2).
-- Frakce na lokálních GPU: zdarma, rychlost závisí na modelu. Paralelismus = počet GPU serverů.
-- Délka jednoho dne: zhruba 2–6 minut (paralelní frakce, paralelní sektory). Režim **Auto-run** pak běží sám, dokud ho uživatel nezastaví, nedojde rozpočet nebo nenastane podmínka konce (kapitulace, mír, zvolené datum).
+- Bůh (Claude Opus 5.5, $4 vstup / $20 výstup za 1 M tokenů): pro 2 hlavní strany a 3–6 sektorů zhruba 0,4–0,6 M vstupních a 50–80 k výstupních tokenů na krok, tedy **~$2,5–4 za krok bez cache a ~$1,5–2,5 s cache**. Větší krok (3–7 dní) stojí zhruba stejně jako jeden den, takže „Fast forward“ 90 dní po 7 dnech vyjde zhruba na $20–40. Ceny ověřit při implementaci.
+- Frakce na lokálních GPU: zdarma. Při naměřených ~80 tok/s a ~3–6 k výstupních tokenů na roli je to ~1–2 min na roli, paralelně podle `max_concurrency`; dlouhé prompty to zpomalí.
+- Celý krok: zhruba 3–8 minut.
 
 ---
 
-## 10. Rizika a otevřené otázky
+## 10. Rizika
 
-1. **Rozpory v pravdě:** paralelní adjudikátoři si mohou odporovat. Řeší to Integrator a validace mapových operací.
-2. **Únik informací:** zpravodajské subagenty kontroluje kód přes odkazy na pozorování; agentům stran se nikdy neposílají data jiné strany.
-3. **Kvalita lokálních modelů:** malé modely mohou vydávat nesmyslné rozkazy. Pomůže validace, opravné pokusy, výřez mapy a jednoduchý seznam možných akcí.
-4. **Odmítnutí bezpečnostními filtry:** abstraktní štábní styl, fallbacks, logování odmítnutí. Pokud je odmítnutí opakované, úlohu převezme jiný model nebo ji rozhodne uživatel.
-5. **Velikost kontextu po stovkách dní:** periodické zhušťování historie z pohledu každé strany.
-6. **Otevřené otázky pro autora:**
-   - Má být uživatel jen pozorovatel a „bůh nad bohem“, nebo má hrát i za jednu stranu? (Návrh obojí umožňuje.)
-   - Úroveň detailu: od brigád výš, nebo i jednotlivé čety a osoby? (Doporučení: brigády a prapory plus vybrané osoby.)
-   - Jak brutální popisy? (Doporučení: střízlivý štábní styl.)
-   - Kterou katastrofu a startovní mapu udělat jako první? (Doporučení: F „The Cascade“ + „Dnieper Line“.)
+1. **Rozpory v pravdě:** řeší Integrator a validace mapových operací.
+2. **Únik informací:** kontrola odkazů na pozorování; agentům stran se nikdy neposílají data jiné strany.
+3. **Kvalita lokálních modelů:** body orientace, tabulky, výčty, oprava výstupu a náhradní rozkaz (4.3). Měřit skriptem `probe_llm.py` po každé změně modelu.
+4. **Strata a JSON:** v testu 8/8 platných odpovědí, ale validace je jen na serveru → retry a vlastní kontrola schématu; při častých chybách s dlouhými prompty přepnout na llama.cpp nebo vLLM s gramatikou.
+5. **Odmítnutí bezpečnostními filtry:** rámec fikce a styl (4.6), `fallbacks`, logování, označení ⚠.
+6. **Velikost kontextu po stovkách kroků:** periodické zhušťování historie z pohledu každé strany.
 
 ---
 
@@ -511,11 +602,11 @@ warsim/
 
 | M | Obsah | Výsledek |
 |---|---|---|
-| M0 | `build_world.py`, hexy, terén, gazetteer; prohlížeč mapy (MapLibre) se souřadnicemi | statická mapa regionu |
-| M1 | Datový model, úložiště uzlů a větví, mapové operace a validace; startovní mapa „Dnieper Line“ v editoru (hranice, terén, entity) | kreslení a ukládání výchozího stavu |
-| M2 | Denní smyčka s „hloupými“ agenty (pravidlové náhrady bez AI); časová osa, přehrávání | běžící hra bez AI, testovatelná |
-| M3 | Poskytovatelé a směrování, agenti stran (lokální GPU), subagenti boha (Claude), validace angličtiny a JSON | první skutečné dny generované AI |
+| M0 | Ověření lokální AI (`probe_llm.py` na Strata a alternativách), `build_world.py`, hexy, terén, gazetteer; prohlížeč mapy se souřadnicemi | jisté rozhodnutí o modelu, statická mapa |
+| M1 | Datový model, úložiště kroků a koš, mapové operace a validace, editor; startovní mapa „Dnieper Line“ | nakreslený výchozí stav |
+| M2 | Smyčka kroků s pravidlovými náhradami bez AI, dialog Run, časová osa, přehrávání, značky a jejich vrstvy | běžící hra bez AI |
+| M3 | Poskytovatelé a směrování, agenti stran (Strata), subagenti boha (Claude), rámec fikce, validace angličtiny a JSON | první kroky generované AI pro scénář F |
 | M4 | Pozorování, znalosti, pohledy „kdo co vidí“, split view | mlha války |
-| M5 | Úpravy textů, forky, `stale` a přegenerování, porovnání větví | alternativní historie |
+| M5 | Úprava minulosti a přegenerování budoucnosti, koš | nová budoucnost |
 | M6 | Náhodné události, kronika, briefing, export snímků a videa | záznam kampaně |
-| M7 | Další scénáře a startovní mapy, člověk jako hráč, ladění | obsahové rozšíření |
+| M7 | Scénáře A a B, ladění | další scénáře |
