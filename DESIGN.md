@@ -1,10 +1,12 @@
 # WARSIM 2042: návrh hry (simulace války řízená AI)
 
-Verze návrhu: 0.3 (2026-12-21). Dokument je pro autora hry česky. **Hra sama, všechny prompty a všechny výstupy agentů jsou v angličtině.**
+Verze návrhu: 0.4 (2026-12-21). Dokument je pro autora hry česky. **Hra sama, všechny prompty a všechny výstupy agentů jsou v angličtině.**
 
 > **Fikce.** WARSIM 2042 je fiktivní válečná hra (wargame), jejíž obsah generuje AI. Státy, osoby, armády a události jsou smyšlené; skutečná je jen krajina. Hra nic nepředpovídá, nehodnotí skutečné konflikty a neobsahuje návody ke skutečným zbraním ani operacím. Tento text je v GUI (lišta „AI-generated fiction“), v briefingu, v každém exportu a v úvodu každého promptu (viz 4.6).
 
-Změny oproti 0.2: větvení časové osy zrušeno (zůstává úprava a přegenerování budoucnosti), volba velikosti časového kroku, mapové značky pro rakety, letadla, drony, lodě, požáry a ztráty, scénáře zúžené na A, B a F (F jako první), detail od brigády výš, žádný lidský hráč, ověření Strata a lokálních modelů (4.3), body orientace místo souřadnic pro lokální AI, sekce o fikci a stylu.
+Změny ve verzi 0.4: úspora tokenů u boha (9.1): vrstvený prompt s cache, klidné sektory bez AI, sloučený Resolver, IntelOfficer, Chronicler a Briefer na lokálním GPU, kompaktní zápis stavu, režim Economy (Batch API).
+
+Změny ve verzi 0.3 oproti 0.2: větvení časové osy zrušeno (zůstává úprava a přegenerování budoucnosti), volba velikosti časového kroku, mapové značky pro rakety, letadla, drony, lodě, požáry a ztráty, scénáře zúžené na A, B a F (F jako první), detail od brigády výš, žádný lidský hráč, ověření Strata a lokálních modelů (4.3), body orientace místo souřadnic pro lokální AI, sekce o fikci a stylu.
 
 ---
 
@@ -258,9 +260,9 @@ Před spuštěním si uživatel zvolí:
 P0 state_in (stav na začátku = state_out předchozího kroku)
 P1 faction_orders[X]        ← state_in, knowledge[X], notebook[X]
 P2 preprocess (kód)         ← P1, state_in      (pohyb, kontakty, hody, náhodné události, počasí)
-P3 adjudication[sector]     ← P2
-P4 event_director           ← P3, P2
-P5 integration (+ map ops)  ← P3, P4
+P3 adjudication[sector]     ← P2      (aktivní sektory AI, klidné a drobné střety kód)
+P4 –                                   (sloučeno do P5)
+P5 resolver (+ map ops)     ← P2, P3
 P6 observations (kód)       ← P5
 P7 intel[X]                 ← P5, P6, knowledge[X]
 P8 chronicle                ← P5, P7
@@ -278,12 +280,12 @@ for each step:
   P1  parallel: for each faction X → FactionPipeline(X)                 [lokální GPU]
   P2  code: validate orders, resolve anchors → coordinates, pathfinding, movement limits,
             contacts, sector clustering, dice rolls, random event draws, weather
-  P3  parallel: for each sector → Adjudicator(sector)                   [Claude]
-  P4  EventDirector                                                     [Claude]
-  P5  Integrator → final outcomes + map ops → code validation loop      [Claude + kód]
+  P3  quiet sectors + small skirmishes → rules engine                   [kód (+ Skirmish, lokální GPU)]
+      prewarm cache (L1–L3), then parallel: active sectors → Adjudicator [Claude]
+  P5  Resolver: events + merge + final map ops → code validation loop   [Claude + kód]
   P6  code: observations (sensors × terrain × weather × dice, comms delays, interception)
-  P7  parallel: for each faction X (+ significant entities) → IntelOfficer(X)   [Claude]
-  P8  Chronicler (+ každých N kroků zhuštění historie)                  [Claude]
+  P7  parallel: for each faction X (+ significant entities) → IntelOfficer(X)   [lokální GPU]
+  P8  Chronicler (+ každých N kroků zhuštění historie)                  [lokální GPU]
   P9  code: commit step, decay markers, render frames, update UI
   check pause conditions → next step
 ```
@@ -299,19 +301,21 @@ for each step:
 
 ### 4.2 Subagenti boha (Claude přes Anthropic SDK)
 
-| Role | Kdy | Vstup | Výstup (strukturovaný JSON) |
-|---|---|---|---|
-| `Adjudicator` | paralelně, 1× na sektor | stav sektoru, rozkazy všech stran v sektoru, hody, šance, počasí | výsledky akcí (`success`, `partial`, `failure`), ztráty, posuny, značky (2.3), mapové operace, stručný popis |
-| `EventDirector` | 1× | losované události, přehled, výsledky sektorů | rozvinuté události, dopady na civilisty a přírodu, mapové operace |
-| `Integrator` | 1× | všechny výsledky | sloučení a odstranění rozporů, finální mapové operace, `step_summary_truth` |
-| `IntelOfficer` | paralelně, 1× na frakci (a významnou entitu) | výsledky, seznam pozorování dané frakce, dosavadní znalosti | `knowledge_item` s odkazy na pozorování, zkreslení, hlášení pro vedení |
-| `Chronicler` | 1× | výsledky, klíčové události | kronika kroku, veřejné zprávy, `key_moments`; periodické zhuštění historie |
-| `Briefer` | krok 0 | scénář, stav | briefing (1.4) |
+| Role | Výchozí AI | Kdy | Vstup | Výstup (strukturovaný JSON) |
+|---|---|---|---|---|
+| `Adjudicator` | Claude | paralelně, 1× na **aktivní** sektor (klidné sektory řeší kód, 9.1) | společný stav kroku (L1–L3) + zadání sektoru, hody, šance, počasí | výsledky akcí (`success`, `partial`, `failure`), ztráty, posuny, značky (2.3), mapové operace, stručný popis |
+| `Resolver` | Claude | 1× (sloučený EventDirector + Integrator) | losované události, výsledky sektorů | rozvinuté události, dopady na civilisty a přírodu, odstranění rozporů, finální mapové operace, `step_summary_truth` |
+| `IntelOfficer` | lokální GPU | paralelně, 1× na frakci (a významnou entitu) | výsledky, seznam pozorování dané frakce, dosavadní znalosti | `knowledge_item` s odkazy na pozorování, zkreslení, hlášení pro vedení |
+| `Chronicler` | lokální GPU | 1× (podrobně jen při klíčovém momentu) | výsledky, klíčové události | kronika kroku, veřejné zprávy, `key_moments`; periodické zhuštění historie |
+| `Briefer` | lokální GPU | krok 0 | scénář, stav | briefing (1.4) |
+| `Skirmish` | lokální GPU | 1× za krok, pokud jsou drobné střety | výsledky drobných střetů z tabulek | jedna věta ke každému střetu |
+
+Role „bůh“ na lokálním GPU dostávají stejný rámec fikce a stejná pravidla; kterákoli jde v konfiguraci vrátit na Claude.
 
 Nastavení (ověřit proti dokumentaci SDK při implementaci):
-- výchozí model `claude-opus-5-5`, `output_config.effort` podle role (`high` pro Adjudicator a Integrator, `medium` pro ostatní);
+- výchozí model `claude-opus-5-5`, `output_config.effort` `medium` (`high` jen pro velké bitvy), viz 9.1;
 - strukturované výstupy přes `output_config.format` (JSON Schema z Pydantic), streamování u dlouhých odpovědí;
-- prompt caching: neměnný blok (rámec fikce, pravidla, popis světa, schémata) na začátku;
+- vrstvený prompt a prompt caching (L1–L4), zahřátí cache před paralelními voláními, viz 9.1;
 - server-side `fallbacks` při `stop_reason: "refusal"`; odmítnutí se logují (10);
 - souběh omezený semaforem, rozpočet (5.2).
 
@@ -438,18 +442,24 @@ Klíče se nikdy neukládají do konfigurace ani do databáze, jen název promě
 
 ```yaml
 routing:
-  god.adjudicator:    {provider: anthropic, model: claude-opus-5-5, effort: high, max_tokens: 32000}
-  god.integrator:     {provider: anthropic, model: claude-opus-5-5, effort: high}
-  god.event_director: {provider: anthropic, model: claude-opus-5-5, effort: medium}
-  god.intel:          {provider: anthropic, model: claude-opus-5-5, effort: medium}
-  god.chronicler:     {provider: anthropic, model: claude-opus-5-5, effort: medium}
-  god.briefer:        {provider: anthropic, model: claude-opus-5-5, effort: medium}
+  god.adjudicator:    {provider: anthropic, model: claude-opus-5-5, effort: medium, effort_big_battle: high, max_tokens: 32000}
+  god.resolver:       {provider: anthropic, model: claude-opus-5-5, effort: medium}
+  god.intel:          {provider: strata1, reasoning_effort: medium}
+  god.chronicler:     {provider: strata1, reasoning_effort: low}
+  god.briefer:        {provider: strata1, reasoning_effort: medium}
+  god.skirmish:       {provider: strata1, reasoning_effort: low}
+  repair.json_lang:   {provider: strata1, reasoning_effort: low}
   faction.DNU.leader: {provider: strata1, reasoning_effort: medium}
   faction.DNU.staff:  {provider: strata1, reasoning_effort: low}
   faction.EDR.*:      {provider: strata1}
   faction.PLS.*:      {provider: gpu2}
   default:            {provider: strata1}
 fallback_chain: [strata1, gpu2]
+cache:
+  static_ttl: 1h                    # L1–L2
+  step_ttl: 5m                      # L3
+  prewarm_before_parallel: true
+economy_mode: false                 # true = volání boha přes Batch API (9.1, bod 6)
 budget:
   max_usd_per_step: 5.0
   max_usd_per_run: 50
@@ -581,15 +591,79 @@ warsim/
 
 ## 9. Náklady a výkon (hrubý odhad)
 
-- Bůh (Claude Opus 5.5, $4 vstup / $20 výstup za 1 M tokenů): pro 2 hlavní strany a 3–6 sektorů zhruba 0,4–0,6 M vstupních a 50–80 k výstupních tokenů na krok, tedy **~$2,5–4 za krok bez cache a ~$1,5–2,5 s cache**. Větší krok (3–7 dní) stojí zhruba stejně jako jeden den, takže „Fast forward“ 90 dní po 7 dnech vyjde zhruba na $20–40. Ceny ověřit při implementaci.
+- Bůh (Claude Opus 5.5, $4 vstup / $20 výstup za 1 M tokenů): pro 2 hlavní strany a 3–6 sektorů bez úsporných opatření zhruba 0,4–0,6 M vstupních a 50–80 k výstupních tokenů na krok, tedy **~$2,5–4 za krok**. S opatřeními z 9.1 odhadem **~$0,5–1 za krok**, v režimu Economy (Batch API) zhruba polovina. Větší krok (3–7 dní) stojí zhruba stejně jako jeden den. Ceny ověřit při implementaci; skutečná čísla ukáže log tokenů.
 - Frakce na lokálních GPU: zdarma. Při naměřených ~80 tok/s a ~3–6 k výstupních tokenů na roli je to ~1–2 min na roli, paralelně podle `max_concurrency`; dlouhé prompty to zpomalí.
 - Celý krok: zhruba 3–8 minut.
+
+### 9.1 Úspora tokenů u boha (Claude)
+
+Opatření seřazená podle očekávané úspory. Všechna jsou výchozí, kromě Economy režimu a levnějších modelů, které zapíná uživatel.
+
+**1. Vrstvený prompt a prompt caching** (největší úspora; čtení z cache stojí u Opus 5.5 ~$0,20/M místo $4/M, zápis 1,25× vstupu, u hodinové platnosti 2×)
+
+| Vrstva | Obsah | Mění se | Cache |
+|---|---|---|---|
+| L1 | rámec fikce (4.6), pravidla, popis výstupního schématu role | nikdy (jen při změně šablon) | breakpoint, platnost 1 h |
+| L2 | scénář, gazetteer (výřez relevantní pro kampaň), profily frakcí, tabulky šancí | při úpravě kampaně | breakpoint, platnost 1 h |
+| L3 | kompaktní stav světa kroku, rozkazy všech stran, hody, události | každý krok | breakpoint, 5 min |
+| L4 | zadání role („resolve sector S3“, „intel for EDR“) | každé volání | bez cache |
+
+- **Všichni Adjudicatoři jednoho kroku sdílejí L1–L3** a liší se jen L4. Celý stav kroku z cache (např. 40 k tokenů ≈ $0,008) je levnější než unikátní výřez pro každý sektor (8 k tokenů ≈ $0,032).
+- **Zahřátí cache:** před paralelním voláním sektorů jeden požadavek s `max_tokens: 0` zapíše L1–L3; teprve pak se spustí paralelní volání. Jinak souběžné požadavky cache nenajdou.
+- **Udržení mezi kroky:** krok trvá 3–8 min, takže L1–L2 mají platnost 1 h (nebo udržovací požadavek, pokud se ukáže levnější).
+- **Ochrana cache:** deterministická serializace (seřazené klíče, pevné pořadí entit, zaokrouhlená čísla), žádná časová razítka ani ID požadavků v L1–L3, stejný model, `effort` a výstupní schéma pro role, které cache sdílejí. Změnu `effort` mezi kroky dělat jen tam, kde se cache stejně láme (nový krok, L3).
+- **Kontrola:** každé volání loguje `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens` a `output_tokens`; GUI (Agents/Log) ukazuje poměr čtení z cache. Na zahřátém kroku musí čtení z cache převažovat; když ne, panel ukáže varování „cache miss“ (případně pomocí cache diagnostics, pokud je na platformě k dispozici).
+
+**2. Méně volání**
+
+- **Klidné sektory bez AI:** sektor bez kontaktu (jen přesun, zásobování, držení pozic) vyhodnotí pravidlový engine sám; vznikne jen strojový záznam. Claude se volá jen pro sektory s bojem, výrazným hodem (velký úspěch nebo neúspěch), náhodnou událostí nebo osobou s významným úkolem.
+- **Drobné střety podle tabulky:** šarvátky pod zvolenou velikost vyhodnotí kód; krátký popis všech těchto střetů dopíše jedno společné volání (nebo lokální model).
+- **EventDirector a Integrator jsou jedno volání** (`god.resolver`): rozvine události a zároveň sloučí výsledky sektorů.
+- **Chronicler** píše podrobnou kroniku jen při klíčovém momentu; jinak krátký zápis (max. 5 vět), který stačí lokální model.
+- **Větší krok v klidném období:** dialog Run nabízí „Campaign“ a „Fast forward“ (3.3); sedmidenní krok stojí zhruba jako jednodenní.
+
+**3. Role na lokálních GPU**
+
+Na Claude zůstávají jen role, kde záleží na úsudku a nestrannosti: `Adjudicator` a `Resolver`. Na lokální Stratu se přesouvají `Chronicler`, `IntelOfficer`, `Briefer`, krátké popisy drobných střetů a opravy JSON a jazyka. IntelOfficer na lokálním modelu je bezpečný, protože únik informací hlídá kód přes odkazy na pozorování (2.5). V konfiguraci jde kteroukoli roli vrátit na Claude.
+
+**4. Menší vstup**
+
+- **Kompaktní zápis stavu:** tabulky místo upovídaného JSON (řádek = entita, krátká ID, zaokrouhlené hodnoty, výčtové kódy), např.
+  ```
+  id|f|kind|ech|near|pos|act|pers|veh|mor|sup
+  DNU-72MB|DNU|unit|bde|Kharkiv|49.93,36.41|adv|2900|140|.62|4
+  ```
+- **Jen změny:** entity, které se v kroku nemění a nejsou v kontaktu, se uvádějí jen ID a polohou.
+- **Historie:** zhuštěný souhrn z pohledu role a podrobně jen poslední 2–3 kroky.
+- **Bez opakování:** pravidla, která jsou ve schématu, se nepíšou znovu do textu; příklady výstupu jen jeden krátký.
+
+**5. Menší výstup**
+
+- Pevné limity délky v textových polích (např. `outcome_narrative`: max. 60 slov, `chronicle_short`: max. 5 vět) a výčtové hodnoty místo vět.
+- Mapové operace v kompaktním tvaru, bez opakování vstupních dat.
+- **`effort` podle role:** Opus 5.5 nejde přepnout bez myšlení, `effort` je hlavní páka (výchozí `medium`). `Adjudicator` `medium`, `high` jen pro velké bitvy (sektor nad zvolenou velikost); `Resolver` `medium`. Hodnoty se proměří na několika krocích (stejné vstupy, různý `effort`) a pak se zafixují.
+- **„Low, a při chybě znovu“:** kde to jde, nejdřív nízký `effort`; jen když validace mapových operací nebo schématu selže, opakuje se s vyšším.
+- `max_tokens` je jen pojistka (ne ladicí parametr); odpověď s `stop_reason: max_tokens` se bere jako chyba a opakuje.
+
+**6. Režim Economy (Batch API)**
+
+- Volitelný režim v dialogu Run pro „Fast forward“ a noční běhy, kdy nikdo nečeká: volání boha jdou přes Message Batches API se slevou 50 % na všech tokenech včetně čtení z cache.
+- Výsledky přicházejí asynchronně (obvykle minuty, limit až 24 h) a fáze kroku jdou po sobě, takže běh je pomalejší. Zásahy uživatele během běhu se uplatní až od dalšího kroku. Výchozí režim zůstává interaktivní.
+
+**7. Levnější modely (volba uživatele)**
+
+V tabulce směrování (5.2) jde jednodušší role přepnout na Claude Sonnet 5.5 ($2/$10) nebo Haiku 5.5 ($0,10/$0,50). Výchozí stav je Opus 5.5 pro Claude role a lokální GPU pro role z bodu 3. Přepnutí doporučuji jen po porovnání kvality na několika krocích.
+
+**8. Pojistky a přehled**
+
+- Rozpočet na krok, běh i kampaň (5.2) a zastavení běhu při překročení (3.3).
+- GUI zobrazuje cenu a tokeny po rolích a krocích, odhad ceny běhu před spuštěním a podíl cache.
 
 ---
 
 ## 10. Rizika
 
-1. **Rozpory v pravdě:** řeší Integrator a validace mapových operací.
+1. **Rozpory v pravdě:** řeší Resolver a validace mapových operací.
 2. **Únik informací:** kontrola odkazů na pozorování; agentům stran se nikdy neposílají data jiné strany.
 3. **Kvalita lokálních modelů:** body orientace, tabulky, výčty, oprava výstupu a náhradní rozkaz (4.3). Měřit skriptem `probe_llm.py` po každé změně modelu.
 4. **Strata a JSON:** v testu 8/8 platných odpovědí, ale validace je jen na serveru → retry a vlastní kontrola schématu; při častých chybách s dlouhými prompty přepnout na llama.cpp nebo vLLM s gramatikou.
