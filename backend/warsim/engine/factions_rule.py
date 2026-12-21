@@ -6,7 +6,7 @@ import random
 
 from ..core.schemas import Entity, WorldState
 from ..core.world import WorldBase, haversine_km
-from .rules import COMBAT_TYPES, FIRE_RANGE, combat_power, enemies_of, unit_type
+from .rules import COMBAT_TYPES, FIRE_RANGE, enemies_of, unit_type
 
 # how often a fit manoeuvre unit attacks when an enemy is close (per day)
 AGGRESSION = {"EDR": 0.35, "DNU": 0.22}
@@ -26,7 +26,7 @@ def _loc(world: WorldBase, lat: float, lon: float) -> dict:
     return {"anchor": name, "dir": dirs[int((brg + 22.5) // 45) % 8], "km": round(km, 1)}
 
 
-def _nearest(e: Entity, others: list[Entity]) -> tuple[Entity | None, float]:
+def _nearest(e: Entity, others: list) -> tuple[object | None, float]:
     best, bd = None, 1e9
     for o in others:
         d = haversine_km(e.position.lat, e.position.lon, o.position.lat, o.position.lon)
@@ -35,7 +35,7 @@ def _nearest(e: Entity, others: list[Entity]) -> tuple[Entity | None, float]:
     return best, bd
 
 
-def _front_point(world: WorldBase, state: WorldState, u: Entity, foe: Entity, keep_km: float) -> tuple[float, float] | None:
+def _front_point(world: WorldBase, state: WorldState, u: Entity, foe, keep_km: float) -> tuple[float, float] | None:
     """Point on the line towards the enemy, keep_km short of it, still inside own territory."""
     d = haversine_km(u.position.lat, u.position.lon, foe.position.lat, foe.position.lon)
     if d <= keep_km + 5:
@@ -54,7 +54,9 @@ def faction_orders(world: WorldBase, state: WorldState, faction: str, rng: rando
     enemies = enemies_of(state, faction)
     own = [e for e in state.entities.values() if e.faction == faction and e.kind != "person"
            and e.activity != "destroyed" and not e.off_map_region]
-    foes = [e for e in state.entities.values() if e.faction in enemies and e.kind != "person" and e.activity != "destroyed"]
+    # only what this side believes (design 2.5): contacts from its knowledge, not the truth
+    foes = [k for k in state.knowledge.get(faction, {}).values() if k.faction in enemies and k.kind != "person"
+            and k.confidence >= 0.15]
     orders = []
     n = 0
 
@@ -78,7 +80,7 @@ def faction_orders(world: WorldBase, state: WorldState, faction: str, rng: rando
         if t in FIRE_RANGE:
             in_range = [f for f in foes if haversine_km(u.position.lat, u.position.lon, f.position.lat, f.position.lon) <= FIRE_RANGE[t]]
             if in_range:
-                tgt = max(in_range, key=lambda f: combat_power(f, state))
+                tgt = max(in_range, key=lambda f: (f.confidence, f.est_personnel or 0))
                 add(u, "strike", f"Fire on {tgt.name}", _loc(world, tgt.position.lat, tgt.position.lon), target_unit=tgt.id)
             else:
                 f, _ = _nearest(u, foes)

@@ -18,7 +18,9 @@ providers:
 routing:
   faction.leader:  {provider: strata1, reasoning_effort: medium, max_tokens: 6000}
   faction.staff:   {provider: strata1, reasoning_effort: low, max_tokens: 8000}
-  god.adjudicator: {provider: anthropic, model: claude-opus-5-5, effort: medium, max_tokens: 16000}
+  # all roles on the local model for now; for Claude set e.g. {provider: anthropic, model: claude-opus-5-5, effort: medium}
+  god.adjudicator: {provider: strata1, reasoning_effort: low, max_tokens: 8000}
+  god.intel:       {provider: strata1, reasoning_effort: low, max_tokens: 3000}
   god.chronicler:  {provider: strata1, reasoning_effort: low, max_tokens: 4000}
   default:         {provider: strata1}
 

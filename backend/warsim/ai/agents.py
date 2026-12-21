@@ -71,6 +71,11 @@ ADJ_SCHEMA = {
     },
 }
 
+INTEL_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["report"],
+    "properties": {"report": _s("")},
+}
+
 CHRON_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["chronicle", "public_news", "key_moments"],
     "properties": {"chronicle": _s(""), "public_news": {"type": "array", "items": _s("")},
@@ -130,13 +135,14 @@ class AIAgents:
     def _situation(self, world: WorldBase, state: WorldState, f: str, prev_chronicle: str) -> tuple[str, dict, dict]:
         enemies = enemies_of(state, f)
         own = [e for e in state.entities.values() if e.faction == f and e.activity != "destroyed" and not e.off_map_region]
-        foes = [e for e in state.entities.values() if e.faction in enemies and e.activity != "destroyed" and e.kind != "person"]
-        known = [x for x in foes if any(haversine_km(x.position.lat, x.position.lon, o.position.lat, o.position.lon) <= SENSOR_KM
-                                        for o in own if o.kind != "person")]
+        # only this side's own knowledge (design 2.5): contacts with confidence and age, possibly false
+        known = [k for k in state.knowledge.get(f, {}).values() if k.faction in enemies and k.confidence >= 0.15]
+        known.sort(key=lambda k: -k.confidence)
         own_rows = [[e.id, e.name, unit_type(e, state), e.echelon, e.near_anchor, e.activity, e.strength.personnel,
                      e.strength.vehicles, round(e.strength.morale, 2), e.strength.supply_days] for e in own]
-        foe_rows = [[e.id, e.name, unit_type(e, state), world.describe(e.position.lat, e.position.lon),
-                     f"~{max(500, round(e.strength.personnel, -3))} personnel"] for e in known]
+        foe_rows = [[k.id, k.name, k.unit_type or "unknown", world.describe(k.position.lat, k.position.lon),
+                     f"±{k.error_km:.0f} km", f"~{k.est_personnel} personnel" if k.est_personnel else "?",
+                     f"{k.confidence:.0%}", k.last_seen, k.method] for k in known[:40]]
         # places: important places near own forces and the line of contact
         pts = [(e.position.lat, e.position.lon) for e in own + known]
         places = []
@@ -155,12 +161,14 @@ class AIAgents:
                      world.describe(o.position.lat, o.position.lon)] for o in state.objectives.values()]
         text = (f"DATE: {state.date}\nYOU ARE: {state.factions[f].name} ({f}). ENEMIES: {', '.join(sorted(enemies)) or 'none'}\n"
                 f"YOUR NOTEBOOK (your own plan from earlier turns): {state.notebooks.get(f, '(empty: first turn)')}\n"
-                f"LAST TURN (public chronicle): {prev_chronicle or '(start of the war)'}\n\n"
+                f"LAST TURN (public chronicle): {prev_chronicle or '(start of the war)'}\n"
+                f"YOUR INTELLIGENCE REPORT: {state.intel_reports.get(f, '(none)')}\n\n"
                 f"OWN UNITS:\n{_table(own_rows, ['id', 'name', 'type', 'echelon', 'location', 'activity', 'personnel', 'vehicles', 'morale', 'supply_days'])}\n\n"
-                f"KNOWN ENEMY UNITS (reports, may be incomplete):\n{_table(foe_rows, ['id', 'name', 'type', 'location', 'estimate']) if foe_rows else '(none reported)'}\n\n"
+                f"KNOWN ENEMY UNITS (your contacts; positions are estimates, old or low-confidence contacts may be wrong or false):\n"
+                f"{_table(foe_rows, ['contact', 'name', 'type', 'location', 'uncertainty', 'estimate', 'confidence', 'last seen', 'source']) if foe_rows else '(none reported)'}\n\n"
                 f"OBJECTIVES:\n{_table(obj_rows, ['name', 'kind', 'status', 'held by', 'location'])}\n\n"
                 f"PLACES (use these names):\n{_table(place_rows, ['name', 'held by'])}")
-        return text, {e.id: e for e in own}, {e.id: e for e in known}
+        return text, {e.id: e for e in own}, {k.id: k for k in known}
 
     def _one_faction(self, world: WorldBase, state: WorldState, f: str, days: float, prev_chronicle: str) -> dict | None:
         situation, own, known = self._situation(world, state, f, prev_chronicle)
@@ -205,7 +213,7 @@ class AIAgents:
             if o["type"] in ("attack", "strike") and o["target_unit"] not in known:
                 continue
             target = None
-            if o["target_unit"] in known:
+            if o["target_unit"] in known:   # a contact: aim at its believed position
                 t = known[o["target_unit"]]
                 target = {"lat": t.position.lat, "lon": t.position.lon}
             elif o["target_anchor"] and o["target_anchor"].lower() in valid_places:
@@ -339,6 +347,34 @@ class AIAgents:
         c.outcomes.append({"type": "sector", "result": "summary", "units": [], "pos": [lat0, lon0], "text": d["sector_summary"][:600]})
         if d["key_moment"] and d["key_moment_text"]:
             c.key_moments.append(d["key_moment_text"][:300])
+
+    # ---------------------------------------------------------------- P7 intelligence reports
+    def intel(self, world: WorldBase, st: WorldState, obs_log: dict) -> None:
+        """One report per side from its own knowledge only; replaces the rule-based summary when it works."""
+        self.phase("P7 intelligence officers")
+        sides = [f for f in obs_log if st.knowledge.get(f)]
+
+        def one(f: str):
+            kn = sorted((k for k in st.knowledge[f].values() if k.confidence >= 0.15), key=lambda k: -k.confidence)[:30]
+            rows = [[k.id, k.name, k.unit_type or "unknown", world.describe(k.position.lat, k.position.lon), f"±{k.error_km:.0f} km",
+                     k.est_personnel or "?", f"{k.confidence:.0%}", k.last_seen, k.method] for k in kn]
+            lost = sum(1 for o in obs_log[f] if not o.get("delivered"))
+            user = (f"DATE: {st.date}. SIDE: {st.factions[f].name}.\nCONTACTS ON RECORD (your side's knowledge only):\n"
+                    + _table(rows, ["contact", "name", "type", "location", "uncertainty", "personnel", "confidence", "last seen", "source"])
+                    + f"\nObservations that did not reach headquarters this turn: {lost}.\n"
+                    "TASK: write the intelligence summary for your leadership: where the enemy main forces probably are, "
+                    "what they may intend, which contacts are doubtful (old, single source, low confidence), and what to "
+                    "reconnoitre next. Max 150 words. Use contact ids.")
+            r = call_json(self.cfg, "god.intel", [P.FICTION, P.INTEL.format(faction_name=st.factions[f].name)], user,
+                          INTEL_SCHEMA, faction=f, log=self._log)
+            return f, r
+
+        if not sides:
+            return
+        with ThreadPoolExecutor(max_workers=len(sides)) as ex:
+            for f, r in ex.map(one, sides):
+                if r.ok and r.data.get("report"):
+                    st.intel_reports[f] = r.data["report"][:1500]
 
     # ---------------------------------------------------------------- P8 chronicle
     def chronicle(self, c, events: list[dict], orders: dict) -> dict | None:

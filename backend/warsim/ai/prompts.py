@@ -46,6 +46,12 @@ ADJUDICATOR = (
     "favour either side."
 )
 
+INTEL = (
+    "ROLE: You are the chief intelligence officer of {faction_name}. You only know what your side's reconnaissance "
+    "reported (listed contacts); you do not know the truth. Write a short, sober intelligence summary for your "
+    "leadership. Say clearly what is confirmed and what is uncertain."
+)
+
 CHRONICLER = (
     "ROLE: You are the chronicler of the war. Write the history of this turn from the engine's results: a sober "
     "chronicle of what really happened (max 180 words), up to three short public news items (what the public in the "

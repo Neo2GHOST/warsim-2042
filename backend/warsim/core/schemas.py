@@ -109,6 +109,28 @@ class Objective(Strict):
     description: str = ""
 
 
+class KnowledgeItem(Strict):
+    """What one observer (a faction or a significant entity) believes about one contact (design 2.5)."""
+    id: str                                  # contact id shown to the observer, e.g. C-3f2a
+    about: str | None = None                 # true entity id; None for a false contact (seen only by God)
+    is_false: bool = False
+    faction: str | None = None               # believed affiliation
+    kind: str = "unit"
+    unit_type: str | None = None
+    name: str = "unidentified unit"          # what the observer calls it
+    echelon: str = "none"
+    position: LatLon
+    error_km: float = 5.0                    # uncertainty radius
+    est_personnel: int | None = None
+    est_vehicles: int | None = None
+    activity: str | None = None
+    confidence: float = Field(0.5, ge=0, le=1)
+    first_seen: str
+    last_seen: str
+    method: str = "visual"                   # visual | drone | radio_intercept | combat | report
+    sources: list[str] = []                  # observer entity ids
+
+
 class WorldState(Strict):
     """Full truth of the world at the end of a step. Cells not listed have no owner / firm control /
     base terrain."""
@@ -119,6 +141,9 @@ class WorldState(Strict):
     factions: dict[str, Faction] = {}
     wars: list[list[str]] = []              # pairs of faction ids at war
     notebooks: dict[str, str] = {}          # faction id -> long-term plan kept by its agent
+    knowledge: dict[str, dict[str, KnowledgeItem]] = {}   # observer (faction or entity id) -> contacts
+    known_markers: dict[str, list[str]] = {}               # faction -> marker ids it knows about
+    intel_reports: dict[str, str] = {}                     # faction -> latest intelligence summary
     entities: dict[str, Entity] = {}
     markers: dict[str, Marker] = {}
     objectives: dict[str, Objective] = {}

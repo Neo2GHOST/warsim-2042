@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import h3
 
-from ..core.schemas import Entity, LatLon, Marker, WorldState
+from ..core.schemas import Entity, LatLon, Marker, WorldState  # noqa: F401
 from ..core.world import WorldBase, destination, haversine_km
 from .movement import advance
 from .rules import DEFENSE, FIRE_RANGE, SPEED, at_war, combat_power, unit_type
@@ -107,9 +107,9 @@ def execute_movement(c: Ctx, orders: list[dict]) -> list[dict]:
             except ValueError as ex:
                 c.warnings.append(f"order {o['id']}: {ex}")
                 continue
-            target_unit = c.st.entities.get(o.get("target_unit", ""))
-            if typ == "attack" and target_unit:
-                goal = (target_unit.position.lat, target_unit.position.lon)
+            target_unit, aim, contact = resolve_target(c, u, o.get("target_unit"))
+            if typ == "attack" and aim:
+                goal = aim   # where the attacker believes the enemy is
                 d = haversine_km(u.position.lat, u.position.lon, *goal)
                 if d > CONTACT_KM * 0.6:  # stop at contact distance in front of the target
                     brg = _bearing(goal[0], goal[1], u.position.lat, u.position.lon)
@@ -122,10 +122,27 @@ def execute_movement(c: Ctx, orders: list[dict]) -> list[dict]:
             u.destination = LatLon(lat=round(goal[0], 4), lon=round(goal[1], 4))
             if typ == "attack" and target_unit and _dist(u, target_unit) <= CONTACT_KM:
                 attacks.append({"order": o["id"], "attacker": u.id, "target": target_unit.id})
-            elif typ == "attack" and target_unit:
-                c.outcomes.append({"order": o["id"], "type": "attack", "result": "no_contact", "units": [u.id],
-                                   "text": f"{u.name} advanced but did not reach {target_unit.name}."})
+            elif typ == "attack" and aim:
+                reached = haversine_km(u.position.lat, u.position.lon, *aim) <= CONTACT_KM
+                label = contact.name if contact else (target_unit.name if target_unit else "the enemy")
+                text = (f"{u.name} reached the reported position of {label} but found no enemy there."
+                        if reached else f"{u.name} advanced but did not reach {label}.")
+                c.outcomes.append({"order": o["id"], "type": "attack", "result": "empty_position" if reached else "no_contact",
+                                   "units": [u.id], "text": text})
     return attacks
+
+
+def resolve_target(c: Ctx, u: Entity, target_id: str | None) -> tuple[Entity | None, tuple[float, float] | None, object]:
+    """Target of an order: a contact from the side's knowledge (normal case) or an entity id (God / legacy).
+    Returns (real entity or None for a false contact, aim point the side believes in, the contact)."""
+    if not target_id:
+        return None, None, None
+    k = c.st.knowledge.get(u.faction, {}).get(target_id)
+    if k:
+        real = c.st.entities.get(k.about) if k.about else None
+        return real, (k.position.lat, k.position.lon), k
+    e = c.st.entities.get(target_id)
+    return (e, (e.position.lat, e.position.lon), None) if e else (None, None, None)
 
 
 # ------------------------------------------------------------------ indirect fire
@@ -136,17 +153,31 @@ def execute_fires(c: Ctx, orders: list[dict]) -> None:
             continue
         for uid in o["recipients"]:
             u = c.st.entities.get(uid)
-            tgt = c.st.entities.get(o.get("target_unit", ""))
-            if not u or not tgt or u.activity == "destroyed" or uid in c.cancelled:
+            if not u or u.activity == "destroyed" or uid in c.cancelled:
+                continue
+            tgt, aim, contact = resolve_target(c, u, o.get("target_unit"))
+            if not aim:
                 continue
             t = unit_type(u, c.st)
             rng_km = FIRE_RANGE.get(t, 0)
-            d = _dist(u, tgt)
+            d = haversine_km(u.position.lat, u.position.lon, *aim)
+            label = contact.name if contact else (tgt.name if tgt else "the target")
             if d > rng_km:
-                c.outcomes.append({"order": o["id"], "type": "strike", "result": "out_of_range", "units": [u.id, tgt.id],
-                                   "text": f"{tgt.name} was out of range of {u.name} ({d:.0f} km)."})
+                c.outcomes.append({"order": o["id"], "type": "strike", "result": "out_of_range", "units": [u.id],
+                                   "text": f"{label} was out of range of {u.name} ({d:.0f} km)."})
                 continue
-            p = 0.55 * c.weather["fire"] * (1.1 if t == "rocket_artillery" else 1.0)
+            err = contact.error_km if contact else 0.0
+            if not tgt or haversine_km(tgt.position.lat, tgt.position.lon, *aim) > err + 3:
+                # fire at a reported position where nothing is (stale or false contact)
+                mtype = "missile_strike" if t == "rocket_artillery" else "artillery_fire"
+                text = f"{u.name} fired on the reported position of {label}; no target was there."
+                c.marker(mtype, f"Strike on an empty position", aim[0], aim[1], path=[(u.position.lat, u.position.lon), aim],
+                         faction=u.faction, significance=0.15, description=text)
+                _civilian_harm(c, aim[0], aim[1], scale=0.4)
+                c.outcomes.append({"order": o["id"], "type": "strike", "result": "empty_position", "units": [u.id],
+                                   "pos": list(aim), "place": c.world.describe(*aim), "text": text})
+                continue
+            p = 0.55 * c.weather["fire"] * (1.1 if t == "rocket_artillery" else 1.0) * (1.0 if err < 4 else 0.7)
             hit = c.roll(f"fire {u.id}->{tgt.id}", p) < p
             mtype = "missile_strike" if t == "rocket_artillery" else "artillery_fire"
             path = [(u.position.lat, u.position.lon), (tgt.position.lat, tgt.position.lon)]

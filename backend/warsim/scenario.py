@@ -112,4 +112,9 @@ def build_initial_state(world: WorldBase, start: dict, catastrophe: dict | None 
         o = dict(o)
         lat, lon = world.resolve(o.pop("at"))
         st.objectives[o["id"]] = Objective.model_validate({**o, "position": LatLon(lat=round(lat, 4), lon=round(lon, 4))})
+
+    # what each side knows at the start (pre-war reconnaissance)
+    import random
+    from .engine.observe import observe
+    observe(world, st, st.date, 1.0, "clear", random.Random(2042), initial=True)
     return st

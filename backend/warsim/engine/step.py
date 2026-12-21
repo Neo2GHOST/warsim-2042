@@ -13,6 +13,25 @@ from ..core.world import WorldBase
 from . import adjudicate as A
 from .events import draw_events, draw_weather, load_table
 from .factions_rule import faction_orders
+from .observe import engaged_pairs, observe
+
+
+def rule_intel_report(world: WorldBase, st: WorldState, faction: str, log: list[dict]) -> str:
+    """Plain intelligence summary from the side's own knowledge (stand-in for the IntelOfficer agent)."""
+    kn = [k for k in st.knowledge.get(faction, {}).values() if k.confidence >= 0.15]
+    fresh = [k for k in kn if k.last_seen == st.date]
+    if not kn:
+        return "No enemy forces located."
+    fresh.sort(key=lambda k: -k.confidence)
+    parts = [f"{len(kn)} enemy contacts on record, {len(fresh)} confirmed today."]
+    for k in fresh[:6]:
+        size = f", about {k.est_personnel} personnel" if k.est_personnel else ""
+        where = world.describe(k.position.lat, k.position.lon)
+        parts.append(f"{k.name} {'near' if ' of ' not in where else 'about'} {where} ({k.method}, confidence {k.confidence:.0%}{size}).")
+    undelivered = sum(1 for o in log if not o.get("delivered"))
+    if undelivered:
+        parts.append(f"{undelivered} observation(s) did not reach headquarters.")
+    return " ".join(parts)
 
 
 def parse_date(s: str) -> dt.datetime:
@@ -35,6 +54,9 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
              agents=None, prev_chronicle: str = "") -> StepResult:
     """agents: None for the rule-based stand-ins, or an ai.agents.AIAgents instance (M3)."""
     rng = random.Random(seed)
+    if not state.knowledge:   # campaigns created before M4: give both sides an initial picture
+        state = state.model_copy(deep=True)
+        observe(world, state, state.date, 1.0, "clear", random.Random(seed + 77), initial=True)
     table = load_table(scenario_id)
     start = parse_date(state.date)
     end = start + dt.timedelta(days=days)
@@ -89,6 +111,14 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
         if od.get("notebook_update"):
             res_state.notebooks[f] = od["notebook_update"]
 
+    # P6 observations and knowledge, P7 intelligence reports
+    obs_log = observe(world, res_state, res_state.date, days, weather["type"], random.Random(seed ^ 0x9E3779),
+                      engaged_pairs(c.outcomes))
+    for f in obs_log:
+        res_state.intel_reports[f] = rule_intel_report(world, res_state, f, obs_log[f])
+    if agents is not None:
+        agents.intel(world, res_state, obs_log)
+
     chronicle = write_chronicle(world, state, res_state, c, applied_events, orders)
     public_news: list[str] = []
     if agents is not None:
@@ -103,6 +133,7 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     artifacts = {
         "orders": orders, "weather": weather, "events": applied_events, "outcomes": c.outcomes, "dice": c.dice,
         "chronicle": chronicle, "public_news": public_news, "key_moments": c.key_moments, "warnings": warnings,
+        "observations": obs_log, "intel": dict(res_state.intel_reports),
         "ops": [o.model_dump(mode="json") for o in ops],
     }
     return StepResult(state=res_state, artifacts=artifacts, key_moments=c.key_moments, warnings=warnings)

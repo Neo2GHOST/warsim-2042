@@ -160,7 +160,7 @@ class Campaign:
 
     # ------------------------------------------------ artifacts (design 3.4)
     PHASE_OF = {"orders": "P1", "weather": "P2", "events": "P2", "dice": "P2", "outcomes": "P5", "ops": "P5",
-                "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "agents": "P9"}
+                "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "agents": "P9", "observations": "P6", "intel": "P7"}
 
     def put_artifacts(self, step_no: int, artifacts: dict, author: str = "rules") -> None:
         for kind, data in artifacts.items():
