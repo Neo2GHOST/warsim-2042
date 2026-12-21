@@ -72,5 +72,8 @@ export const api = {
   rerun: (name: string, step: number, use_ai = false, confirm_discard = false, reroll = false) =>
     req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/rerun`, {
       method: "POST", body: JSON.stringify({ use_ai, confirm_discard, reroll }) }),
+  briefingGenerate: (name: string, confirm_discard = false) =>
+    req<{ briefing: any }>(`/api/campaigns/${encodeURIComponent(name)}/briefing/generate`, {
+      method: "POST", body: JSON.stringify({ confirm_discard }) }),
   restoreTrash: (name: string) => req<{ restored: number }>(`/api/campaigns/${encodeURIComponent(name)}/trash/restore`, { method: "POST" }),
 };

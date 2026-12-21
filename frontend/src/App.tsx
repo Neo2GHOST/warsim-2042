@@ -4,6 +4,7 @@ import RunDialog, { type RunParams } from "./RunDialog";
 import AISettings from "./AISettings";
 import PromptsView from "./PromptsView";
 import OrdersEditor from "./OrdersEditor";
+import Briefing, { type BriefingData } from "./Briefing";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
 import Inspector from "./Inspector";
 import ToolsPanel from "./ToolsPanel";
@@ -65,6 +66,9 @@ export default function App() {
   const [editOrders, setEditOrders] = useState<string | null>(null);
   const [editText, setEditText] = useState<{ key: string; text: string } | null>(null);
   const [rerunAI, setRerunAI] = useState(false);
+  const [briefing, setBriefing] = useState<BriefingData | null>(null);
+  const [briefingBusy, setBriefingBusy] = useState(false);
+  const [present, setPresent] = useState(false);
   const [calls, setCalls] = useState<any[]>([]);
   const [callDetail, setCallDetail] = useState<any>(null);
   useEffect(() => {
@@ -74,6 +78,9 @@ export default function App() {
   const [flyTo, setFlyTo] = useState<{ lat: number; lon: number; zoom?: number; seq: number } | null>(null);
   const [showAllMarkers, setShowAllMarkers] = useState(false);
   const [newName, setNewName] = useState("Campaign 1");
+  const [scenarios, setScenarios] = useState<{ catastrophes: any[]; start_maps: any[] }>({ catastrophes: [], start_maps: [] });
+  const [newCat, setNewCat] = useState("catastrophe_F.yaml");
+  const [newMap, setNewMap] = useState("start_dnieper_line.yaml");
   const [iconStyle, setIconStyle] = useState<IconStyle>(() => (localStorage.getItem("warsim.iconStyle") as IconStyle) || "pictorial");
   useEffect(() => { localStorage.setItem("warsim.iconStyle", iconStyle); }, [iconStyle]);
 
@@ -85,6 +92,7 @@ export default function App() {
           api.info(), api.world(), api.gazetteer(), api.layer("land"), api.layer("lakes"), api.layer("rivers")]);
         setLoaded({ base, places, geo: { land, lakes, rivers }, info });
         setCampaigns(await api.campaigns());
+        setScenarios(await api.scenarios());
       } catch (e) {
         setError(`Cannot reach the WARSIM server: ${e}`);
       }
@@ -106,6 +114,7 @@ export default function App() {
     setStep(s);
     setAnimateMs(0);
     setState(await api.state(name, s));
+    api.artifacts(name, 0).then((a) => setBriefing(a.briefing ?? null)).catch(() => setBriefing(null));
     setEdits(await api.edits(name, s));
     setArtifacts(await api.artifacts(name, s));
     if (c.run) setRun(c.run);
@@ -120,10 +129,10 @@ export default function App() {
 
   const createCampaign = async () => {
     try {
-      await api.createCampaign(newName.trim(), "catastrophe_F.yaml", "start_dnieper_line.yaml");
+      await api.createCampaign(newName.trim(), newCat, newMap);
       setCampaigns(await api.campaigns());
       await openCampaign(newName.trim());
-      notify(`Campaign "${newName.trim()}" created from scenario F and the Dnieper Line map`);
+      notify(`Campaign "${newName.trim()}" created`);
     } catch (e) {
       notify(String((e as Error).message), "err");
     }
@@ -191,23 +200,40 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, step, speed, steps]);
 
-  const saveArtifact = async (kind: string, data: unknown, confirmDiscard = false): Promise<boolean> => {
+  const saveArtifact = async (kind: string, data: unknown, confirmDiscard = false, atStep?: number): Promise<boolean> => {
     if (!campaign) return false;
+    const st = atStep ?? step;
     try {
-      await api.editArtifact(campaign, step, kind, data, confirmDiscard);
+      await api.editArtifact(campaign, st, kind, data, confirmDiscard);
       await refreshCampaign(campaign, step);
-      notify(`${kind} of step ${step} saved (edited by you)`);
+      notify(`${kind} of step ${st} saved (edited by you)`);
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.body?.code === "discard_required") {
         return await new Promise<boolean>((resolve) => setConfirm({
-          text: `The ${e.body.later_steps} step(s) after step ${step} were generated from the old text and will be discarded. The discarded future can be restored once.`,
-          run: async () => resolve(await saveArtifact(kind, data, true)),
+          text: `The ${e.body.later_steps} step(s) after step ${st} were generated from the old text and will be discarded. The discarded future can be restored once.`,
+          run: async () => resolve(await saveArtifact(kind, data, true, atStep)),
         }));
       }
       notify(String((e as Error).message), "err");
       return false;
     }
+  };
+
+  const generateBriefing = async (confirmDiscard = false) => {
+    if (!campaign) return;
+    setBriefingBusy(true);
+    try {
+      const r = await api.briefingGenerate(campaign, confirmDiscard);
+      setBriefing(r.briefing);
+      await refreshCampaign(campaign, step);
+      notify("Briefing rewritten by the Briefer agent");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && e.body?.code === "discard_required") {
+        setConfirm({ text: `The agents read the briefing: the ${e.body.later_steps} step(s) already played will be discarded. The discarded future can be restored once.`,
+          run: () => generateBriefing(true) });
+      } else notify(String((e as Error).message), "err");
+    } finally { setBriefingBusy(false); }
   };
 
   const rerunStep = async (confirmDiscard = false) => {
@@ -279,7 +305,7 @@ export default function App() {
       if ((ev.target as HTMLElement)?.closest("input, textarea, select")) return;
       if (ev.ctrlKey && ev.key.toLowerCase() === "z") { ev.preventDefault(); undoRedo("undo"); }
       if (ev.ctrlKey && ev.key.toLowerCase() === "y") { ev.preventDefault(); undoRedo("redo"); }
-      if (ev.key === "Escape") setTool((t) => ({ ...t, mode: "select" }));
+      if (ev.key === "Escape") { setTool((t) => ({ ...t, mode: "select" })); setPresent(false); }
       if (ev.key === "ArrowLeft" && step > 0) goStep(step - 1);
       if (ev.key === "ArrowRight" && step < steps.length - 1) goStep(step + 1);
     };
@@ -309,11 +335,14 @@ export default function App() {
   const offMap = state ? Object.values(state.entities).filter((e) => e.off_map_region) : [];
 
   return (
-    <div className="app">
+    <div className={"app" + (present ? " present" : "")}>
       <header className="topbar">
         <span className="brand">WARSIM 2042</span>
-        <select value={campaign ?? ""} onChange={(e) => e.target.value && openCampaign(e.target.value)}>
-          <option value="">— campaign —</option>
+        <select className="hide-present" value={campaign ?? ""} onChange={(e) => {
+          if (e.target.value) openCampaign(e.target.value);
+          else { setCampaign(null); setState(null); setSteps([]); setMeta(null); setPresent(false); }
+        }}>
+          <option value="">{campaign ? "+ new campaign…" : "— campaign —"}</option>
           {campaigns.map((c) => <option key={c}>{c}</option>)}
         </select>
         {campaign && <>
@@ -330,8 +359,8 @@ export default function App() {
           ) : (
             <button className="run" onClick={() => setRunOpen(true)}>▶ Run…</button>
           )}
-          <button disabled={run?.running} onClick={() => undoRedo("undo")} title="Undo (Ctrl+Z)">↶</button>
-          <button disabled={run?.running} onClick={() => undoRedo("redo")} title="Redo (Ctrl+Y)">↷</button>
+          <button className="hide-present" disabled={run?.running} onClick={() => undoRedo("undo")} title="Undo (Ctrl+Z)">↶</button>
+          <button className="hide-present" disabled={run?.running} onClick={() => undoRedo("redo")} title="Redo (Ctrl+Y)">↷</button>
           {trash.steps > 0 && trash.after_step === (steps[steps.length - 1]?.step_no ?? -1) && !run?.running && <button onClick={async () => {
             try { await api.restoreTrash(campaign); await refreshCampaign(campaign); notify("Discarded future restored"); }
             catch (e) { notify(String((e as Error).message), "err"); }
@@ -339,8 +368,9 @@ export default function App() {
         </>}
         <span className="spacer" />
         {run?.use_ai && (run.cost_usd ?? 0) > 0 && <span className="runinfo" title="AI cost of the current run">${(run.cost_usd ?? 0).toFixed(2)}</span>}
-        <button onClick={() => setSettingsOpen(true)} title="AI providers, roles and budget">⚙ AI</button>
-        <button disabled={!campaign} onClick={() => setPromptsOpen(true)} title="History of agent calls: full prompts and answers">Prompts</button>
+        <button disabled={!state} onClick={() => setPresent(!present)} title="Presentation mode for screen recording (OBS): full map, captions, playback only. Esc to leave.">{present ? "✕ Exit presentation" : "🎥 Present"}</button>
+        <button className="hide-present" onClick={() => setSettingsOpen(true)} title="AI providers, roles and budget">⚙ AI</button>
+        <button className="hide-present" disabled={!campaign} onClick={() => setPromptsOpen(true)} title="History of agent calls: full prompts and answers">Prompts</button>
         <span className="fiction" title={loaded.info.fiction_notice}>AI-generated fiction</span>
       </header>
 
@@ -349,7 +379,12 @@ export default function App() {
           <section>
             <h3>New campaign</h3>
             <label>Name <input value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
-            <p className="muted">Scenario F “The Cascade”, start map “Dnieper Line”.</p>
+            <label>Catastrophe <select value={newCat} onChange={(e) => setNewCat(e.target.value)}>
+              {scenarios.catastrophes.map((s: any) => <option key={s.file} value={s.file}>{s.id}: {s.name}</option>)}
+            </select></label>
+            <label>Start map <select value={newMap} onChange={(e) => setNewMap(e.target.value)}>
+              {scenarios.start_maps.map((s: any) => <option key={s.file} value={s.file}>{s.name}</option>)}
+            </select></label>
             <button onClick={createCampaign}>Create</button>
           </section>
         )}
@@ -435,6 +470,22 @@ export default function App() {
             )}
           </div>
         ) : <div className="splash">Create or open a campaign.</div>}
+        {present && state && (
+          <div className="present-overlay">
+            <div className="present-date">
+              <div className="pd-date">{new Date(Date.parse(state.date.length > 10 ? state.date : state.date + "T00:00")).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}{state.date.includes("T") ? ` ${state.date.slice(11)}` : ""}</div>
+              <div className="pd-sub">{meta?.catastrophe?.name} · step {step}{viewer ? ` · as seen by ${state.factions[viewer]?.name ?? state.entities[viewer]?.name}` : ""}</div>
+            </div>
+            <div className="present-legend">
+              {factions.filter((f) => f.playable || f.kind === "state").map((f) => (
+                <div key={f.id}><span className="swatch" style={{ background: f.color }} /> {f.short}</div>))}
+            </div>
+            {step > 0 && (artifacts.key_moments?.[0] || artifacts.chronicle) && (
+              <div className="present-caption">{artifacts.key_moments?.[0] ? `◆ ${artifacts.key_moments[0]}` : String(artifacts.chronicle).split(/(?<=\.)\s/).slice(0, 2).join(" ")}</div>
+            )}
+            <div className="present-fiction">AI-generated fiction</div>
+          </div>
+        )}
         <div className="statusbar">
           {cursor ? <>
             <span>{fmtLat(cursor.lat)} {fmtLon(cursor.lon)}</span>
@@ -632,14 +683,10 @@ export default function App() {
               ) : <p className="muted">No random events in this step.</p>}
             </div>
           )}
-          {tab === "briefing" && meta?.catastrophe && (
-            <div className="briefing">
-              <p className="notice">{loaded.info.fiction_notice}</p>
-              <h4>{meta.catastrophe.name} · {meta.start_map_name}</h4>
-              <p>{meta.catastrophe.summary}</p>
-              <ul>{meta.catastrophe.timeline?.map((t: any) => <li key={t.year}><b>{t.year}</b> {t.text}</li>)}</ul>
-              <p className="muted small">The full generated briefing arrives with the Briefer agent (M6).</p>
-            </div>
+          {tab === "briefing" && meta && (
+            <Briefing data={briefing} meta={meta} state={state} busy={briefingBusy}
+              onSave={(b) => saveArtifact("briefing", b, false, 0).then((ok) => ok && setBriefing(b))}
+              onGenerate={() => generateBriefing()} />
           )}
           {tab === "edits" && (
             <table className="grid">

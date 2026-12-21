@@ -117,3 +117,26 @@ textarea.bigtext { width: 100%; min-height: 90px; font: inherit; }
 .rerunbar { background: #fff6dc; border: 1px solid #e4cf8c; padding: 6px 8px; margin: 4px 0 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .orders-editor { border: 1px solid #d9d4c3; background: #fbfaf6; padding: 6px; margin: 4px 0 8px; }
 .notebook { margin: 4px 0 10px; }
+
+/* M6: briefing */
+.bcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.bcard { border-left: 5px solid #999; background: #faf9f5; padding: 6px 10px; border-radius: 3px; }
+.bcard p { margin: 4px 0 0; }
+.bcard-edit { display: block; margin: 6px 0; }
+
+/* M6: presentation mode for screen recording */
+.app.present { grid-template-columns: 0 1fr 0; grid-template-rows: 40px 1fr 40px; }
+.app.present .left, .app.present .right, .app.present .tabs, .app.present .tabbody, .app.present .statusbar { display: none; }
+.app.present .maps, .app.present .map { bottom: 0; }
+.app.present .bottom { grid-template-rows: 40px; }
+.present-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.present-date { position: absolute; left: 16px; top: 14px; background: #1d2128d9; color: #fff; padding: 8px 14px; border-radius: 6px; }
+.pd-date { font-size: 26px; font-weight: 700; letter-spacing: .02em; }
+.pd-sub { font-size: 13px; opacity: .85; }
+.present-legend { position: absolute; right: 56px; top: 14px; background: #ffffffe0; padding: 6px 10px; border-radius: 6px; font-size: 13px; display: grid; gap: 2px; }
+.present-caption { position: absolute; left: 50%; transform: translateX(-50%); bottom: 26px; max-width: 70%; background: #1d2128e6; color: #fff;
+  padding: 8px 16px; border-radius: 6px; font-size: 16px; line-height: 1.35; text-align: center; }
+.present-fiction { position: absolute; left: 16px; bottom: 10px; background: #8a6d1dd9; color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 3px; }
+.app.present .hide-present { display: none; }
+.topbar { white-space: nowrap; overflow: hidden; }
+.topbar button { white-space: nowrap; }

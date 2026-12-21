@@ -37,6 +37,14 @@ the old text are discarded (restorable once). Edited orders are kept when the st
 the other sides are generated again (rules or AI). Edited chronicles, reports and notebooks feed the agents
 of the next step. The Prompts button shows every agent call with the full prompt and answer.
 
+M6–M7: every campaign starts with a briefing (the world in 2042, a card per side, why war now), composed
+from the scenario and rewritable by the Briefer agent or by hand; the faction agents read it. 🎥 Present
+switches to a presentation mode for screen recording with OBS (full map, large date, caption of the key
+moment or chronicle, legend, playback controls; Esc leaves it); the game itself does not record. Three
+catastrophe scenarios: F "The Cascade", A "The Grey Decade" (pandemic: illness and outbreaks) and
+B "The Year Without Summer" (volcanic winter: cold summers, frost, crop failures), chosen when a campaign
+is created.
+
 `tools/ai_step_smoke.py` runs one AI step from the command line (`--god-local` routes the adjudicator to
 the local model, `--rules-orders` forces fighting).
 
