@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type RunStatus } from "./api";
 import RunDialog, { type RunParams } from "./RunDialog";
 import AISettings from "./AISettings";
+import PromptsView from "./PromptsView";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
 import Inspector from "./Inspector";
 import ToolsPanel from "./ToolsPanel";
@@ -58,6 +59,7 @@ export default function App() {
   const [cam1, setCam1] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
   const [cam2, setCam2] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [promptsOpen, setPromptsOpen] = useState(false);
   const [calls, setCalls] = useState<any[]>([]);
   const [callDetail, setCallDetail] = useState<any>(null);
   useEffect(() => {
@@ -298,6 +300,7 @@ export default function App() {
         <span className="spacer" />
         {run?.use_ai && (run.cost_usd ?? 0) > 0 && <span className="runinfo" title="AI cost of the current run">${(run.cost_usd ?? 0).toFixed(2)}</span>}
         <button onClick={() => setSettingsOpen(true)} title="AI providers, roles and budget">⚙ AI</button>
+        <button disabled={!campaign} onClick={() => setPromptsOpen(true)} title="History of agent calls: full prompts and answers">Prompts</button>
         <span className="fiction" title={loaded.info.fiction_notice}>AI-generated fiction</span>
       </header>
 
@@ -573,6 +576,7 @@ export default function App() {
       </footer>
 
       {settingsOpen && <AISettings onClose={() => setSettingsOpen(false)} notify={notify} />}
+      {promptsOpen && campaign && <PromptsView campaign={campaign} running={!!run?.running} onClose={() => setPromptsOpen(false)} />}
       {callDetail && (
         <div className="modal-bg" onClick={() => setCallDetail(null)}>
           <div className="modal calldetail" onClick={(e) => e.stopPropagation()}>

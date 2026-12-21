@@ -175,7 +175,7 @@ class Campaign:
     # ------------------------------------------------ AI call log (design 6.8 Agents/Log)
     def add_call(self, step_no: int, rec: dict) -> int:
         """rec: LLMResult.log_record(); prompt and answer go to a blob."""
-        h = self.put_blob({k: rec.get(k) for k in ("system", "prompt", "text", "data", "error", "stop_reason")})
+        h = self.put_blob({k: rec.get(k) for k in ("system", "prompt", "text", "data", "error", "stop_reason", "history")})
         cur = self.db.execute(
             "INSERT INTO llm_calls (step_no, role, provider, model, ok, error, usage, cost_usd, latency_s, attempts, blob, created)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -189,6 +189,26 @@ class Campaign:
         rows = self.db.execute("SELECT id, role, provider, model, ok, error, usage, cost_usd, latency_s, attempts FROM llm_calls"
                                " WHERE step_no = ? ORDER BY id", (step_no,))
         return [{**dict(r), "usage": json.loads(r["usage"] or "{}")} for r in rows]
+
+    def calls_all(self, step: int | None = None, role: str | None = None, ok: bool | None = None,
+                  limit: int = 500, offset: int = 0) -> dict:
+        """History of AI calls across all steps, newest first, with optional filters."""
+        where, args = [], []
+        if step is not None:
+            where.append("step_no = ?")
+            args.append(step)
+        if role:
+            where.append("role LIKE ?")
+            args.append(f"%{role}%")
+        if ok is not None:
+            where.append("ok = ?")
+            args.append(int(ok))
+        w = (" WHERE " + " AND ".join(where)) if where else ""
+        total = self.db.execute(f"SELECT COUNT(*) FROM llm_calls{w}", args).fetchone()[0]
+        rows = self.db.execute(
+            f"SELECT id, step_no, role, provider, model, ok, error, usage, cost_usd, latency_s, attempts, created FROM llm_calls{w}"
+            " ORDER BY id DESC LIMIT ? OFFSET ?", [*args, max(1, min(limit, 2000)), max(0, offset)])
+        return {"total": total, "calls": [{**dict(r), "usage": json.loads(r["usage"] or "{}")} for r in rows]}
 
     def call_detail(self, call_id: int) -> dict:
         r = self.db.execute("SELECT * FROM llm_calls WHERE id = ?", (call_id,)).fetchone()

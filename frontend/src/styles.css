@@ -96,3 +96,16 @@ h4 .swatch { vertical-align: -1px; }
 .maplabel { position: absolute; left: 8px; top: 8px; background: #23272ecc; color: #fff; padding: 2px 8px; border-radius: 3px; font-size: 12px; pointer-events: none; }
 .ent-icon.contact { opacity: 1; }
 .kv.god { background: #fff6dc; padding: 2px 4px; border-radius: 3px; }
+
+/* Prompts history */
+.modal.prompts { width: 96vw; height: 90vh; max-width: none; display: flex; flex-direction: column; padding: 12px; }
+.prompts-body { flex: 1; display: grid; grid-template-columns: minmax(380px, 38%) 1fr; gap: 12px; min-height: 0; }
+.prompts-list { display: flex; flex-direction: column; min-height: 0; }
+.prompts-table { flex: 1; overflow: auto; border: 1px solid #e2dfd3; }
+.prompts-table tr.sel td { background: #dfe8f5; }
+.prompts-detail { overflow: auto; min-height: 0; padding-right: 4px; }
+.pblock { margin: 8px 0; }
+.pblock-head { display: flex; gap: 8px; align-items: center; }
+.pblock-head button { padding: 0 6px; font-size: 11px; }
+.pblock pre { white-space: pre-wrap; word-break: break-word; background: #f6f5f0; border: 1px solid #e2dfd3; padding: 8px; font-size: 11.5px; margin: 4px 0; }
+.attempt { border-left: 3px solid #d9c38c; padding-left: 8px; margin-top: 10px; }

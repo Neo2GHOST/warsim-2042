@@ -55,6 +55,14 @@ export const api = {
   aiSecret: (provider: string, key: string | null) => req<{ ok: boolean }>("/api/ai/secret", { method: "POST", body: JSON.stringify({ provider, key }) }),
   aiTest: (provider: string) => req<any>("/api/ai/test", { method: "POST", body: JSON.stringify({ provider }) }),
   calls: (name: string, step: number) => req<any[]>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/calls`),
+  callsAll: (name: string, f: { step?: number; role?: string; ok?: boolean; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (f.step !== undefined) q.set("step", String(f.step));
+    if (f.role) q.set("role", f.role);
+    if (f.ok !== undefined) q.set("ok", String(f.ok));
+    q.set("limit", String(f.limit ?? 500));
+    return req<{ total: number; calls: any[] }>(`/api/campaigns/${encodeURIComponent(name)}/calls?${q}`);
+  },
   call: (name: string, id: number) => req<any>(`/api/campaigns/${encodeURIComponent(name)}/calls/${id}`),
   runStatus: (name: string) => req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/run`),
   runStop: (name: string) => req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/run/stop`, { method: "POST" }),

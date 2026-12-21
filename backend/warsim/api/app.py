@@ -311,6 +311,14 @@ def step_calls(name: str, step: int):
         return c.calls(step)
 
 
+@app.get("/api/campaigns/{name}/calls")
+def calls_history(name: str, step: int | None = None, role: str | None = None, ok: bool | None = None,
+                  limit: int = 500, offset: int = 0):
+    c = campaign(name)
+    with c.lock:
+        return c.calls_all(step, role, ok, limit, offset)
+
+
 @app.get("/api/campaigns/{name}/calls/{call_id}")
 def call_detail(name: str, call_id: int):
     c = campaign(name)

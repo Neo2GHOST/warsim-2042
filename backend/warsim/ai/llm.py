@@ -36,6 +36,7 @@ class LLMResult:
     attempts: int = 1
     system: str = ""
     prompt: str = ""
+    history: list = field(default_factory=list)   # every attempt: prompt, raw answer, problems
 
     def log_record(self) -> dict:
         return asdict(self)
@@ -208,7 +209,8 @@ def call_json(cfg: dict, role: str, system_blocks: list[str], user: str, schema:
                 break
             for k in total:
                 total[k] += usage.get(k, 0)
-            res.text, res.stop_reason, res.model = text, stop, model
+            res.text, res.stop_reason, res.model, res.prompt = text, stop, model, prompt
+            res.history.append({"attempt": attempt, "prompt": prompt, "text": text})
             if stop == "refusal":
                 res.error = "the model declined the request (refusal)"
                 break
@@ -227,6 +229,7 @@ def call_json(cfg: dict, role: str, system_blocks: list[str], user: str, schema:
                 break
             res.error = "; ".join(problems)[:1000]
             res.data = data
+            res.history[-1]["problems"] = problems
             prompt = (user + "\n\nYOUR PREVIOUS ANSWER HAD THESE PROBLEMS, FIX THEM AND ANSWER AGAIN WITH THE FULL JSON:\n- "
                       + "\n- ".join(problems[:15]))
     res.latency_s = round(time.time() - t0, 2)
