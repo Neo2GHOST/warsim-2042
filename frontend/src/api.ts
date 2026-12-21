@@ -1,0 +1,42 @@
+import type { Op, Place, StepInfo, WorldBase, WorldState } from "./types";
+
+export class ApiError extends Error {
+  constructor(public status: number, public body: any) {
+    super(typeof body?.detail === "string" ? body.detail : (body?.errors?.join("; ") ?? `HTTP ${status}`));
+  }
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init });
+  const text = await r.text();
+  const body = text ? JSON.parse(text) : null;
+  if (!r.ok) throw new ApiError(r.status, body);
+  return body as T;
+}
+
+export const api = {
+  info: () => req<{ fiction_notice: string; attribution: string; marker_ttl: Record<string, number> }>("/api/info"),
+  world: () => req<WorldBase>("/api/world"),
+  gazetteer: () => req<Place[]>("/api/gazetteer"),
+  layer: (name: string) => req<GeoJSON.FeatureCollection>(`/api/layers/${name}`),
+  scenarios: () => req<{ catastrophes: any[]; start_maps: any[] }>("/api/scenarios"),
+  campaigns: () => req<string[]>("/api/campaigns"),
+  createCampaign: (name: string, catastrophe: string, start_map: string) =>
+    req<{ name: string }>("/api/campaigns", { method: "POST", body: JSON.stringify({ name, catastrophe, start_map }) }),
+  campaign: (name: string) =>
+    req<{ name: string; meta: any; steps: StepInfo[]; trash: { steps: number; after_step: number | null } }>(
+      `/api/campaigns/${encodeURIComponent(name)}`),
+  state: (name: string, step: number) => req<WorldState>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/state`),
+  edits: (name: string, step: number) => req<any[]>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/edits`),
+  ops: (name: string, step: number, ops: Op[], confirm_discard = false, note = "") =>
+    req<{ ok: boolean; warnings: string[] }>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/ops`, {
+      method: "POST", body: JSON.stringify({ ops, author: "user", confirm_discard, note }),
+    }),
+  undo: (name: string, step: number, confirm_discard = false) =>
+    req<{ ok: boolean }>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/undo`, {
+      method: "POST", body: JSON.stringify({ confirm_discard }) }),
+  redo: (name: string, step: number, confirm_discard = false) =>
+    req<{ ok: boolean }>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/redo`, {
+      method: "POST", body: JSON.stringify({ confirm_discard }) }),
+  restoreTrash: (name: string) => req<{ restored: number }>(`/api/campaigns/${encodeURIComponent(name)}/trash/restore`, { method: "POST" }),
+};

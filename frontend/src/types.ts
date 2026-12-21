@@ -1,0 +1,77 @@
+// Mirrors backend/warsim/core/schemas.py
+
+export type LatLon = { lat: number; lon: number };
+
+export type Faction = {
+  id: string; name: string; short: string; kind: "state" | "nonstate" | "external" | "zone";
+  color: string; capital?: string | null; playable: boolean; description: string;
+};
+
+export type Strength = { personnel: number; vehicles: number; morale: number; fatigue: number; supply_days: number };
+
+export type Entity = {
+  id: string; faction: string; kind: string; name: string; symbol?: string | null; echelon: string;
+  parent?: string | null; position: LatLon; near_anchor?: string | null; heading?: number | null;
+  path: [number, number][]; destination?: LatLon | null; activity: string; strength: Strength;
+  role?: string | null; significant: boolean; task?: string | null; merge_into?: string | null;
+  off_map_region?: string | null; notes: string;
+};
+
+export type Marker = {
+  id: string; type: string; label: string; description: string; position: LatLon;
+  path: [number, number][]; radius_km?: number | null; faction?: string | null; step: number;
+  ttl_days?: number | null; significance: number; casualties: Record<string, number>;
+  key_moment: boolean; visible_to_public: boolean;
+};
+
+export type Objective = {
+  id: string; name: string; kind: string; resource?: string | null; position: LatLon;
+  importance: number; status: "intact" | "damaged" | "destroyed"; description: string;
+};
+
+export type WorldState = {
+  date: string;
+  owner: Record<string, string>;
+  control: Record<string, "contested" | "grey">;
+  terrain: Record<string, string>;
+  factions: Record<string, Faction>;
+  entities: Record<string, Entity>;
+  markers: Record<string, Marker>;
+  objectives: Record<string, Objective>;
+};
+
+export type WorldBase = {
+  extent: [number, number, number, number];
+  h3_res: number;
+  terrain_names: string[];
+  cells: string[];
+  terrain: number[];
+  elev_m: number[];
+  rough_m: number[];
+  flags: number[];
+};
+
+export type Place = { id: string; name: string; type: string; lat: number; lon: number; importance: number; pop2025?: number };
+
+export type StepInfo = { step_no: number; date_from: string; date_to: string; days: number; status: string; edits: number };
+
+export type Op = Record<string, unknown> & { op: string };
+
+export const TERRAIN_COLORS: Record<string, string> = {
+  sea: "#a9c9dc", lake: "#9cc3d9", plains: "#ebe6cf", farmland: "#e6dba8", forest: "#a9c79b",
+  marsh: "#b9cdb4", hills: "#d9c7a2", mountains: "#b8a183", urban: "#cdbcbc",
+};
+
+export const MARKER_TYPES = [
+  "missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "fire", "destroyed_target",
+  "military_casualties", "civilian_casualties", "battle", "explosion", "accident", "epidemic", "contamination",
+  "refugees", "weather", "political", "other",
+] as const;
+
+export const TRAJECTORY_TYPES = new Set(["missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "refugees"]);
+
+export const ACTIVITIES = ["holding", "moving", "advancing", "attacking", "defending", "retreating", "resupplying",
+  "hiding", "patrolling", "negotiating", "destroyed"];
+
+export const ENTITY_KINDS = ["unit", "detachment", "person", "convoy", "ship", "air_group", "drone_group", "civilian_group"];
+export const ECHELONS = ["none", "battalion", "regiment", "brigade", "division", "corps", "army", "army_group", "fleet", "command"];
