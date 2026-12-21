@@ -36,6 +36,8 @@ def test_initial_state(state):
     owners = set(state.owner.values())
     assert {"DNU", "EDR", "CRL", "BSP", "TAU", "POZ"} <= owners
     assert state.control, "grey zone expected along the front"
+    land = [c for c in get_world().cells if get_world().base_terrain(c) not in ("sea", "lake")]
+    assert all(c in state.owner for c in land), "every land cell belongs to someone"
     assert "DNU-72MB" in state.entities and "obj-znpp" in state.objectives
 
 

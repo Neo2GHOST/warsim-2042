@@ -33,6 +33,30 @@ def load_yaml(name: str, directory: Path = SCENARIO_DIR) -> dict:
     return yaml.safe_load(p.read_text(encoding="utf-8"))
 
 
+def fill_unclaimed(world: WorldBase, st: WorldState, expanding_kinds: set[str]) -> int:
+    """Give every unowned land cell to the nearest state (multi-source breadth-first search over the hex grid,
+    crossing water when needed). Zones such as an exclusion zone or a protectorate do not grow."""
+    from collections import deque
+    sources = [c for c, o in st.owner.items() if st.factions.get(o) and st.factions[o].kind in expanding_kinds]
+    seen = {c: st.owner[c] for c in sources}
+    q = deque(sources)
+    filled = 0
+    while q:
+        c = q.popleft()
+        o = seen[c]
+        for nb in h3.grid_disk(c, 1):
+            if nb in seen or not world.in_world(nb):
+                continue
+            if nb in st.owner:            # owned by a non-expanding zone: a barrier
+                continue
+            seen[nb] = o
+            q.append(nb)
+            if world.base_terrain(nb) not in WATER_TERRAIN:
+                st.owner[nb] = o
+                filled += 1
+    return filled
+
+
 def build_initial_state(world: WorldBase, start: dict, catastrophe: dict | None = None) -> WorldState:
     date = (catastrophe or {}).get("start_date") or start.get("date") or "2042-06-14"
     st = WorldState(date=date)
@@ -54,6 +78,8 @@ def build_initial_state(world: WorldBase, start: dict, catastrophe: dict | None 
                 owner = o
         if owner:
             st.owner[c] = owner
+    if start.get("fill_unclaimed", True):
+        fill_unclaimed(world, st, expanding_kinds=set(start.get("fill_kinds", ["state", "external"])))
 
     # grey zone along the front line and around named areas
     gz = start.get("grey_zone") or {}
