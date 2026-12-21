@@ -1,0 +1,28 @@
+# Catastrophe scenario F: "The Cascade" (design 1.2). AI-generated fiction.
+id: F
+name: The Cascade
+summary: >
+  In 2032 a novel respiratory pandemic of zoonotic origin overwhelmed health systems for three years.
+  Supply chains, maintenance crews and state budgets collapsed with it. In 2037, while the Earth's
+  magnetic field was in a weakened phase, a Carrington-class geomagnetic storm struck an electricity
+  grid that nobody had repaired: hundreds of high-voltage transformers burned out, satellites failed
+  and much of the continent went dark for years. The states of 2026 fragmented. Between 2036 and 2041
+  new polities formed around whatever still worked: coal, hydro dams, nuclear plants, railways and
+  black-earth farmland.
+timeline:
+  - {year: 2026, text: "The old war ends in an armistice."}
+  - {year: 2032, text: "Pandemic; mortality about 15 percent, famine and second waves follow."}
+  - {year: 2035, text: "Collapse of central governments; regional authorities take over."}
+  - {year: 2037, text: "Geomagnetic storm destroys most high-voltage transformers; satellites fail."}
+  - {year: 2039, text: "New states declared: Dnieper Union, Eastern Directorate and others."}
+  - {year: 2042, text: "Dispute over Donbas coal and Dnieper water escalates into war."}
+population_factor: 0.35          # population of 2042 relative to 2025
+technology:
+  grid_power: scarce             # local grids around dams, nuclear and coal plants only
+  satellites: none
+  radio: shortwave and VHF; encrypted sets are rare
+  aviation: few aircraft, fuel-limited; locally built drones are common
+  transport: railways (steam and diesel), horses, trucks with scarce fuel
+scarce: [electric power, transformers, fuel, medicine, seed grain, spare parts]
+war_aims: [Donbas coal, Kryvyi Rih iron ore, Dnieper hydro dams, Zaporizhzhia nuclear plant, black-earth farmland]
+start_date: "2042-06-14"

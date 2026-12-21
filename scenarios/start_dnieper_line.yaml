@@ -1,0 +1,108 @@
+# Start map "Dnieper Line" (design 1.3). AI-generated fiction: all states, leaders and units are invented.
+# Territory polygons are [lon, lat] rings, deliberately coarse; refine them in the editor.
+# Higher priority wins where polygons overlap. Only land cells get an owner.
+id: dnieper_line
+name: Dnieper Line
+date: "2042-06-14"
+
+factions:
+  - {id: DNU, name: Dnieper Union, short: Dnieper Union, kind: state, color: "#3b7dd8", capital: Kyiv, playable: true,
+     description: "Federal republic on both banks of the Dnieper: farmland, iron ore, uranium, hydro dams."}
+  - {id: EDR, name: Eastern Directorate, short: Eastern Dir., kind: state, color: "#c8453a", capital: Voronezh, playable: true,
+     description: "Military-led directorate from Kursk to Volgograd: Donbas coal and gas, short of food and water."}
+  - {id: CRL, name: Carpathian League, short: Carpathian L., kind: state, color: "#4aa36c", capital: Lviv,
+     description: "Neutral league of western regions, leaning towards the Dnieper Union."}
+  - {id: BSP, name: Black Sea Free Ports, short: Free Ports, kind: state, color: "#16a3a6", capital: Odesa,
+     description: "Coastal city-state; trades with both sides, keeps a small flotilla."}
+  - {id: TAU, name: Taurida Protectorate, short: Taurida, kind: zone, color: "#c39a2c", capital: Simferopol,
+     description: "Crimea under an international quarantine administration; disputed."}
+  - {id: MOS, name: Muscovy Remnant, short: Muscovy, kind: external, color: "#8a4fb3", capital: Moscow,
+     description: "Weakened northern power, opportunistic."}
+  - {id: POZ, name: Polesian Exclusion Zone, short: Polesian Zone, kind: zone, color: "#7f8068",
+     description: "Depopulated marshland without a state; smugglers and partisans."}
+  - {id: PLS, name: Polesian Partisans, short: Partisans, kind: nonstate, color: "#5b5a3c", playable: true,
+     description: "Loose partisan network in the Exclusion Zone."}
+  - {id: VIS, name: Vistula-Baltic Compact, short: Vistula-Baltic, kind: external, color: "#5f6fa8", capital: Warsaw,
+     description: "External power to the west: sanctions, volunteers, trade."}
+  - {id: DAN, name: Danubian Compact, short: Danubian, kind: external, color: "#9a7650",
+     description: "External power along the lower Danube."}
+  - {id: CHC, name: Caucasus Highland League, short: Caucasus L., kind: external, color: "#6b8f3a",
+     description: "Mountain confederation south of the Kuban steppe."}
+  - {id: ANA, name: Anatolian Maritime Authority, short: Anatolian, kind: external, color: "#b0566f",
+     description: "Controls the Bosporus; beyond the map."}
+
+territories:
+  - {owner: DAN, priority: 1, ring: [[21.0,46.3],[22.1,48.4],[23.0,48.0],[24.9,47.7],[26.5,48.0],[27.3,48.3],[28.4,48.1],[29.6,47.4],[29.6,46.2],[30.0,45.5],[29.7,44.8],[28.6,43.7],[28.0,42.0],[22.4,42.3],[22.6,44.2],[21.0,44.8]]}
+  - {owner: VIS, priority: 1, ring: [[20.0,49.2],[22.6,49.1],[22.9,49.6],[23.6,50.4],[23.6,52.2],[24.0,53.5],[26.5,53.9],[28.2,56.2],[28.0,58.0],[20.0,58.0]]}
+  - {owner: MOS, priority: 1, ring: [[31.5,53.5],[35.5,53.2],[40.0,53.3],[42.5,54.5],[42.5,57.0],[36.0,57.5],[32.0,56.0]]}
+  - {owner: CHC, priority: 1, ring: [[36.6,45.2],[39.5,45.6],[44.5,45.6],[47.5,44.5],[48.5,42.0],[39.5,42.0]]}
+  - {owner: DNU, priority: 2, ring: [[27.3,51.0],[31.0,51.0],[31.0,52.3],[34.1,52.3],[34.4,51.35],[35.6,50.55],[36.9,50.15],[37.6,49.4],[38.4,48.9],[38.1,48.1],[37.9,47.45],[37.4,47.05],[37.3,46.5],[35.0,45.9],[33.4,45.9],[31.9,46.3],[31.9,47.1],[29.6,47.4],[28.4,48.1],[27.3,48.3]]}
+  - {owner: EDR, priority: 2, ring: [[34.1,52.3],[35.5,53.2],[40.0,53.3],[43.0,52.6],[46.5,51.6],[47.0,49.0],[46.5,47.6],[44.5,45.6],[39.5,45.6],[38.2,46.6],[37.4,47.05],[37.9,47.45],[38.1,48.1],[38.4,48.9],[37.6,49.4],[36.9,50.15],[35.6,50.55],[34.4,51.35]]}
+  - {owner: CRL, priority: 3, ring: [[23.6,51.0],[27.3,51.0],[27.3,48.3],[26.5,48.0],[24.9,47.7],[23.0,48.0],[22.1,48.4],[22.6,49.1],[22.9,49.6],[23.6,50.4]]}
+  - {owner: POZ, priority: 3, ring: [[23.6,51.0],[31.0,51.0],[31.0,52.3],[31.8,53.0],[31.5,53.5],[24.0,53.5],[23.6,52.2]]}
+  - {owner: BSP, priority: 4, ring: [[29.6,46.2],[29.7,47.0],[31.0,47.0],[31.95,46.95],[31.95,46.3],[30.6,46.1]]}
+  - {owner: TAU, priority: 4, ring: [[32.3,45.9],[33.4,45.9],[35.0,45.9],[36.8,45.5],[36.8,44.3],[32.3,44.3]]}
+
+# Disputed DNU-EDR line [lat, lon] (design 1.3) and grey zone around it.
+front_line: [[52.30,34.10],[51.35,34.40],[50.55,35.60],[50.15,36.90],[49.40,37.60],[48.90,38.40],[48.10,38.10],[47.45,37.90],[47.05,37.40]]
+grey_zone:
+  width_km: 6
+  areas:
+    - {anchor: Donetsk, radius_km: 14}
+
+off_map_regions:
+  - {id: moscow_region, name: Moscow region, lat: 55.75, lon: 37.62}
+  - {id: baltic, name: Baltic, lat: 57.5, lon: 21.5}
+  - {id: bosporus, name: Bosporus, lat: 41.1, lon: 29.05}
+  - {id: caspian, name: Caspian, lat: 44.0, lon: 50.5}
+  - {id: volga, name: Middle Volga, lat: 54.5, lon: 49.0}
+
+# Locations use the gazetteer (design 2.1): {anchor}, {anchor, dir, km}, or {lat, lon}.
+entities:
+  # --- Dnieper Union
+  - {id: DNU-PRES, faction: DNU, kind: person, name: "President Oksana Varta", role: president, significant: true, at: {anchor: Kyiv}}
+  - {id: DNU-GS, faction: DNU, kind: unit, name: "General Staff", echelon: command, symbol: "SFGPUH----AL---", significant: true, at: {anchor: Kyiv}}
+  - {id: DNU-OC-EAST, faction: DNU, kind: unit, name: "Operational Command East", echelon: corps, symbol: "SFGPUCI---AJ---", parent: DNU-GS, at: {anchor: Poltava}}
+  - {id: DNU-72MB, faction: DNU, name: "72nd Mechanized Brigade", echelon: brigade, symbol: "SFGPUCIZ---H---", parent: DNU-OC-EAST, at: {anchor: Kharkiv, dir: E, km: 12}, strength: {personnel: 3100, vehicles: 150, morale: 0.66, supply_days: 5}}
+  - {id: DNU-14AB, faction: DNU, name: "14th Artillery Brigade", echelon: brigade, symbol: "SFGPUCF----H---", parent: DNU-OC-EAST, at: {anchor: Chuhuiv}, strength: {personnel: 1800, vehicles: 90, morale: 0.7, supply_days: 6}}
+  - {id: DNU-3TB, faction: DNU, name: "3rd Tank Brigade", echelon: brigade, symbol: "SFGPUCA----H---", parent: DNU-OC-EAST, at: {anchor: Balakliia, dir: W, km: 8}, strength: {personnel: 2200, vehicles: 120, morale: 0.62, supply_days: 4}}
+  - {id: DNU-21IB, faction: DNU, name: "21st Infantry Brigade", echelon: brigade, symbol: "SFGPUCI----H---", parent: DNU-OC-EAST, at: {anchor: Izium}, strength: {personnel: 3400, vehicles: 60, morale: 0.6, supply_days: 4}}
+  - {id: DNU-OC-SOUTH, faction: DNU, kind: unit, name: "Operational Command South", echelon: corps, symbol: "SFGPUCI---AJ---", parent: DNU-GS, at: {anchor: Zaporizhzhia}}
+  - {id: DNU-55MB, faction: DNU, name: "55th Mechanized Brigade", echelon: brigade, symbol: "SFGPUCIZ---H---", parent: DNU-OC-SOUTH, at: {anchor: Pokrovsk}, strength: {personnel: 2900, vehicles: 130, morale: 0.64, supply_days: 5}}
+  - {id: DNU-9MAR, faction: DNU, name: "9th Marine Brigade", echelon: brigade, symbol: "SFGPUCIA---H---", parent: DNU-OC-SOUTH, at: {anchor: Berdiansk}, strength: {personnel: 2100, vehicles: 70, morale: 0.72, supply_days: 6}}
+  - {id: DNU-RES1, faction: DNU, name: "1st Reserve Division", echelon: division, symbol: "SFGPUCI----I---", parent: DNU-GS, at: {anchor: Dnipro}, strength: {personnel: 7800, vehicles: 180, morale: 0.58, supply_days: 8}}
+  # --- Eastern Directorate
+  - {id: EDR-DIR, faction: EDR, kind: person, name: "Director-General Arkady Velin", role: head of state, significant: true, at: {anchor: Voronezh}}
+  - {id: EDR-HQ, faction: EDR, kind: unit, name: "Directorate Supreme Command", echelon: command, symbol: "SHGPUH----AL---", significant: true, at: {anchor: Voronezh}}
+  - {id: EDR-1A, faction: EDR, name: "1st Guards Army", echelon: army, symbol: "SHGPUCI---AK---", parent: EDR-HQ, at: {anchor: Belgorod}}
+  - {id: EDR-11MB, faction: EDR, name: "11th Motor Rifle Brigade", echelon: brigade, symbol: "SHGPUCIZ---H---", parent: EDR-1A, at: {anchor: Vovchansk, dir: NE, km: 10}, strength: {personnel: 3300, vehicles: 160, morale: 0.63, supply_days: 4}}
+  - {id: EDR-4TB, faction: EDR, name: "4th Tank Brigade", echelon: brigade, symbol: "SHGPUCA----H---", parent: EDR-1A, at: {anchor: Valuyki}, strength: {personnel: 2400, vehicles: 140, morale: 0.6, supply_days: 3}}
+  - {id: EDR-7AB, faction: EDR, name: "7th Rocket Artillery Brigade", echelon: brigade, symbol: "SHGPUCFR---H---", parent: EDR-1A, at: {anchor: Kupiansk, dir: E, km: 25}, strength: {personnel: 1600, vehicles: 80, morale: 0.68, supply_days: 4}}
+  - {id: EDR-2A, faction: EDR, name: "2nd Don Army", echelon: army, symbol: "SHGPUCI---AK---", parent: EDR-HQ, at: {anchor: Rostov-on-Don}}
+  - {id: EDR-19MB, faction: EDR, name: "19th Motor Rifle Brigade", echelon: brigade, symbol: "SHGPUCIZ---H---", parent: EDR-2A, at: {anchor: Horlivka}, strength: {personnel: 3000, vehicles: 140, morale: 0.61, supply_days: 4}}
+  - {id: EDR-23IB, faction: EDR, name: "23rd Rifle Brigade", echelon: brigade, symbol: "SHGPUCI----H---", parent: EDR-2A, at: {anchor: Makiivka}, strength: {personnel: 3600, vehicles: 70, morale: 0.57, supply_days: 3}}
+  - {id: EDR-31MB, faction: EDR, name: "31st Motor Rifle Brigade", echelon: brigade, symbol: "SHGPUCIZ---H---", parent: EDR-2A, at: {anchor: Mariupol}, strength: {personnel: 2800, vehicles: 120, morale: 0.62, supply_days: 5}}
+  # --- others
+  - {id: PLS-NORTH, faction: PLS, kind: unit, name: "Pripyat Partisan Network", echelon: none, symbol: "SNGPUCI--------", at: {anchor: Mozyr, dir: S, km: 40}, strength: {personnel: 600, vehicles: 15, morale: 0.75, supply_days: 10}}
+  - {id: BSP-FLT, faction: BSP, kind: ship, name: "Free Ports Flotilla", echelon: fleet, symbol: "SNSPCL---------", at: {anchor: Odesa, dir: S, km: 12}, strength: {personnel: 900, vehicles: 7, morale: 0.7, supply_days: 20}}
+  - {id: TAU-ADM, faction: TAU, kind: person, name: "Commissioner Elin Marrow", role: quarantine administrator, significant: true, at: {anchor: Simferopol}}
+
+objectives:
+  - {id: obj-kryvyi-rih, name: Kryvyi Rih iron ore basin, kind: resource, resource: iron ore, at: {anchor: Kryvyi Rih}, importance: 0.9}
+  - {id: obj-zhovti-vody, name: Zhovti Vody uranium mines, kind: resource, resource: uranium, at: {anchor: Zhovti Vody}, importance: 0.8}
+  - {id: obj-donbas-coal, name: Donbas coal field, kind: resource, resource: coal, at: {anchor: Donetsk, dir: E, km: 30}, importance: 1.0}
+  - {id: obj-shevchenko-li, name: Shevchenkivske lithium deposit, kind: resource, resource: lithium, at: {anchor: Pokrovsk, dir: S, km: 22}, importance: 0.6}
+  - {id: obj-polokhivske-li, name: Polokhivske lithium deposit, kind: resource, resource: lithium, at: {anchor: Novoukrainka, dir: E, km: 20}, importance: 0.5}
+  - {id: obj-znpp, name: Zaporizhzhia nuclear plant, kind: energy, at: {anchor: Enerhodar}, importance: 1.0}
+  - {id: obj-kyiv-hpp, name: Kyiv hydro dam, kind: dam, at: {anchor: Vyshhorod}, importance: 0.7}
+  - {id: obj-kaniv-hpp, name: Kaniv hydro dam, kind: dam, at: {anchor: Kaniv}, importance: 0.6}
+  - {id: obj-kremenchuk-hpp, name: Kremenchuk hydro dam, kind: dam, at: {anchor: Svitlovodsk}, importance: 0.7}
+  - {id: obj-dnipro-hpp, name: Dnipro hydro dam, kind: dam, at: {anchor: Zaporizhzhia}, importance: 0.8}
+  - {id: obj-kakhovka, name: Kakhovka dam (ruined), kind: dam, at: {anchor: Nova Kakhovka}, importance: 0.3, status: destroyed}
+  - {id: obj-berdiansk, name: Port of Berdiansk, kind: port, at: {anchor: Berdiansk}, importance: 0.6}
+  - {id: obj-mariupol, name: Port of Mariupol, kind: port, at: {anchor: Mariupol}, importance: 0.7}
+  - {id: obj-poltava-silos, name: Poltava grain silos, kind: silo, at: {anchor: Poltava}, importance: 0.7}
+  - {id: obj-fastiv, name: Fastiv rail junction, kind: rail_hub, at: {anchor: Fastiv}, importance: 0.5}
+  - {id: obj-koziatyn, name: Koziatyn rail junction, kind: rail_hub, at: {anchor: Koziatyn}, importance: 0.5}
+  - {id: obj-kupiansk, name: Kupiansk rail junction, kind: rail_hub, at: {anchor: Kupiansk}, importance: 0.6}
+  - {id: obj-kerch, name: Kerch Strait, kind: strait, at: {anchor: Kerch, dir: E, km: 8}, importance: 0.7}
