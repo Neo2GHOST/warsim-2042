@@ -1,5 +1,10 @@
 import type { Op, Place, StepInfo, WorldBase, WorldState } from "./types";
 
+export type RunStatus = {
+  running: boolean; phase: string; done_steps: number; total_steps: number; last_step: number | null;
+  message: string; stop_reason: string; error: string; started: number; log: string[];
+};
+
 export class ApiError extends Error {
   constructor(public status: number, public body: any) {
     super(typeof body?.detail === "string" ? body.detail : (body?.errors?.join("; ") ?? `HTTP ${status}`));
@@ -24,7 +29,7 @@ export const api = {
   createCampaign: (name: string, catastrophe: string, start_map: string) =>
     req<{ name: string }>("/api/campaigns", { method: "POST", body: JSON.stringify({ name, catastrophe, start_map }) }),
   campaign: (name: string) =>
-    req<{ name: string; meta: any; steps: StepInfo[]; trash: { steps: number; after_step: number | null } }>(
+    req<{ name: string; meta: any; steps: StepInfo[]; trash: { steps: number; after_step: number | null }; run?: RunStatus }>(
       `/api/campaigns/${encodeURIComponent(name)}`),
   state: (name: string, step: number) => req<WorldState>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/state`),
   edits: (name: string, step: number) => req<any[]>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/edits`),
@@ -38,5 +43,14 @@ export const api = {
   redo: (name: string, step: number, confirm_discard = false) =>
     req<{ ok: boolean }>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/redo`, {
       method: "POST", body: JSON.stringify({ confirm_discard }) }),
+  artifacts: (name: string, step: number) => req<Record<string, any>>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/artifacts`),
+  truncate: (name: string, step: number, confirm_discard = false) =>
+    req<{ discarded: number }>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/truncate`, {
+      method: "POST", body: JSON.stringify({ confirm_discard }) }),
+  run: (name: string, advance_days: number, step_size: string, pause_on: string[], reroll = false) =>
+    req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/run`, {
+      method: "POST", body: JSON.stringify({ advance_days, step_size, pause_on, reroll }) }),
+  runStatus: (name: string) => req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/run`),
+  runStop: (name: string) => req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/run/stop`, { method: "POST" }),
   restoreTrash: (name: string) => req<{ restored: number }>(`/api/campaigns/${encodeURIComponent(name)}/trash/restore`, { method: "POST" }),
 };

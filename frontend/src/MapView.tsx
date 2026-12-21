@@ -36,6 +36,8 @@ type Props = {
   onCursor: (c: CursorInfo | null) => void;
   flyTo: { lat: number; lon: number; zoom?: number; seq: number } | null;
   iconStyle: IconStyle;
+  hiddenMarkerTypes: Set<string>;
+  animateMs: number;
 };
 
 const PAINT_MODES = new Set(["owner", "terrain", "control"]);
@@ -70,6 +72,9 @@ export default function MapView(p: Props) {
   const cellIndex = useRef<Map<string, number>>(new Map());
   const painting = useRef<Set<string> | null>(null);
   const pendingStart = useRef<[number, number] | null>(null);
+  const lastPos = useRef<Map<string, [number, number]>>(new Map());
+  const lastEntities = useRef<unknown>(null);
+  const anim = useRef<number | null>(null);
   const props = useRef(p);
   props.current = p;
 
@@ -222,7 +227,7 @@ export default function MapView(p: Props) {
 
   function visibleMarker(m: Marker): boolean {
     const { viewer, markerOpacity } = props.current;
-    if (markerOpacity(m) <= 0) return false;
+    if (markerOpacity(m) <= 0 || props.current.hiddenMarkerTypes.has(m.type)) return false;
     return !viewer || m.faction === viewer || m.visible_to_public;
   }
 
@@ -244,7 +249,11 @@ export default function MapView(p: Props) {
     for (const m of htmlMarkers.current) m.remove();
     htmlMarkers.current = [];
     hideTooltip();
-    const { state, viewer, layers, tool, selection } = props.current;
+    const { state, viewer, layers, tool, selection, animateMs } = props.current;
+    const animate = animateMs > 0 && lastEntities.current !== state.entities && lastEntities.current !== null;
+    lastEntities.current = state.entities;
+    if (anim.current) cancelAnimationFrame(anim.current);
+    const moving: { mk: maplibregl.Marker; from: [number, number]; to: [number, number] }[] = [];
 
     if (layers.objectives) {
       for (const o of Object.values(state.objectives)) {
@@ -291,6 +300,10 @@ export default function MapView(p: Props) {
         const ax = Number(el.dataset.anchorX ?? 13), ay = Number(el.dataset.anchorY ?? 13);
         const mk = new maplibregl.Marker({ element: el, draggable: tool.mode === "move", anchor: "top-left", offset: [-ax, -ay] })
           .setLngLat([e.position.lon, e.position.lat]).addTo(map);
+        const to: [number, number] = [e.position.lon, e.position.lat];
+        const from = lastPos.current.get(e.id);
+        if (animate && from && (from[0] !== to[0] || from[1] !== to[1])) { mk.setLngLat(from); moving.push({ mk, from, to }); }
+        lastPos.current.set(e.id, to);
         mk.on("dragend", () => {
           const ll = mk.getLngLat();
           props.current.onOps([{ op: "move_entity", id: e.id, position: { lat: round(ll.lat), lon: round(ll.lng) } }], `move ${e.id}`);
@@ -310,6 +323,17 @@ export default function MapView(p: Props) {
         geometry: { type: "LineString", coordinates: coords } });
     }
     (map.getSource("traj") as GeoJSONSource).setData({ type: "FeatureCollection", features: feats });
+    if (moving.length) {
+      const t0 = performance.now();
+      const dur = props.current.animateMs;
+      const tick = (now: number) => {
+        const k = Math.min(1, (now - t0) / dur);
+        const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        for (const m of moving) m.mk.setLngLat([m.from[0] + (m.to[0] - m.from[0]) * e, m.from[1] + (m.to[1] - m.from[1]) * e]);
+        anim.current = k < 1 ? requestAnimationFrame(tick) : null;
+      };
+      anim.current = requestAnimationFrame(tick);
+    }
   }
 
   function iconSize(): number {
@@ -425,7 +449,7 @@ export default function MapView(p: Props) {
   // ------------------------------------------------------------ react to prop changes
   useEffect(() => { refreshHexes(); }, [p.state.owner, p.state.terrain, p.state.control, p.state.factions]);
   useEffect(() => { applyLayerVisibility(); }, [p.layers]);
-  useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity, p.iconStyle]);
+  useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity, p.iconStyle, p.hiddenMarkerTypes]);
   useEffect(() => {
     if (!PAINT_MODES.has(p.tool.mode) && mapRef.current && ready.current) showBrush([]);
     if (p.tool.mode !== "add_marker" && pendingStart.current && mapRef.current) {

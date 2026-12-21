@@ -53,7 +53,22 @@ export type WorldBase = {
 
 export type Place = { id: string; name: string; type: string; lat: number; lon: number; importance: number; pop2025?: number };
 
-export type StepInfo = { step_no: number; date_from: string; date_to: string; days: number; status: string; edits: number };
+export type StepInfo = { step_no: number; date_from: string; date_to: string; days: number; status: string; edits: number; key_moments: string[] };
+
+export const MARKER_GROUPS: Record<string, string[]> = {
+  "strikes": ["missile_strike", "artillery_fire"],
+  "air & drones": ["air_sortie", "drone_activity"],
+  "naval": ["naval_track"],
+  "fires & explosions": ["fire", "explosion", "accident"],
+  "destroyed targets": ["destroyed_target"],
+  "battles": ["battle"],
+  "military casualties": ["military_casualties"],
+  "civilian casualties": ["civilian_casualties"],
+  "refugees": ["refugees"],
+  "epidemics & contamination": ["epidemic", "contamination"],
+  "weather": ["weather"],
+  "political & other": ["political", "other"],
+};
 
 export type Op = Record<string, unknown> & { op: string };
 

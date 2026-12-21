@@ -7,10 +7,12 @@ really happened, and a large vector map shows it all. Design: [DESIGN.md](DESIGN
 
 ## Status
 
-M0–M1 done: world base (hex grid, terrain, gazetteer), data model, map operations with validation,
+M0–M2 done: world base (hex grid, terrain, gazetteer), data model, map operations with validation,
 campaign storage (one timeline, undo/redo, discarded-future trash), start map "Dnieper Line" with
-scenario F, and the GUI with map, layers, inspector and God-mode editor. The step loop (M2) and the AI
-agents (M3) come next.
+scenario F, the GUI with map, layers, inspector and God-mode editor, and the step loop with
+rule-based stand-ins for all agents (orders, A* movement, combat, artillery, random events, weather,
+chronicle), the Run dialog (advance by / step size / pause on), playback and "regenerate from here".
+The AI agents (M3) come next.
 
 ## Setup (Windows, PowerShell)
 

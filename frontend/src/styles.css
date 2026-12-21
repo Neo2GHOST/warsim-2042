@@ -66,3 +66,16 @@ tr.undone { color: #aaa; text-decoration: line-through; }
 .ent-icon.selected svg, .mk-icon.selected svg { filter: drop-shadow(0 0 3px #ff0) drop-shadow(0 0 2px #000); }
 .mk-count { position: absolute; left: 16px; top: -6px; background: #fff; color: #222; border: 1px solid #555; border-radius: 6px; font-size: 9px; line-height: 12px; padding: 0 3px; }
 .maplibregl-popup.tip .maplibregl-popup-content { padding: 6px 8px; font-size: 12px; max-width: 280px; }
+
+/* M2: run, timeline, playback */
+.topbar button.run { background: #2f7d4f; border-color: #3f9a63; }
+.runinfo { background: #3a4250; padding: 2px 8px; border-radius: 3px; font-size: 12px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline { gap: 12px; }
+.playctl { display: flex; gap: 4px; align-items: center; flex: none; }
+.ticks { display: flex; gap: 8px; align-items: center; overflow-x: auto; flex: 1; padding-bottom: 2px; }
+.tick.key { color: #b3261e; font-size: 15px; }
+.tick.key.current { color: #2d4e7a; }
+.runlog { margin-left: 10px; align-self: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45vw; }
+.modal.run { min-width: 380px; }
+.modal.run .form label { grid-template-columns: 100px 1fr; }
+h4 .swatch { vertical-align: -1px; }

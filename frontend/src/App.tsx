@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, ApiError } from "./api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError, type RunStatus } from "./api";
+import RunDialog, { type RunParams } from "./RunDialog";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
 import Inspector from "./Inspector";
 import ToolsPanel from "./ToolsPanel";
-import type { Marker, Op, Place, StepInfo, WorldBase, WorldState } from "./types";
+import { MARKER_GROUPS, type Marker, type Op, type Place, type StepInfo, type WorldBase, type WorldState } from "./types";
 import type { IconStyle } from "./icons";
 
 type Loaded = { base: WorldBase; places: Place[]; geo: Record<string, GeoJSON.FeatureCollection>; info: any };
@@ -17,6 +18,8 @@ const DEFAULT_TOOL: Tool = {
   mode: "select", owner: "DNU", terrain: "forest", control: "grey", radius: 0, markerType: "fire",
   entity: { faction: "DNU", kind: "unit", name: "", echelon: "brigade", symbol: "SFGPUCI----H---", unit_type: "infantry" },
 };
+
+type Tab = "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "edits" | "entities" | "factions";
 
 function daysBetween(a: string, b: string): number {
   return (Date.parse(b) - Date.parse(a)) / 86400000;
@@ -39,7 +42,15 @@ export default function App() {
   const [cursor, setCursor] = useState<CursorInfo | null>(null);
   const [toast, setToast] = useState<{ text: string; kind: "ok" | "warn" | "err" } | null>(null);
   const [confirm, setConfirm] = useState<{ text: string; run: () => void } | null>(null);
-  const [tab, setTab] = useState<"edits" | "entities" | "factions" | "briefing">("briefing");
+  const [tab, setTab] = useState<Tab>("briefing");
+  const [artifacts, setArtifacts] = useState<Record<string, any>>({});
+  const [runOpen, setRunOpen] = useState(false);
+  const [run, setRun] = useState<RunStatus | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [animateMs, setAnimateMs] = useState(0);
+  const [hiddenMarkers, setHiddenMarkers] = useState<Set<string>>(new Set());
+  const follow = useRef(true);
   const [edits, setEdits] = useState<any[]>([]);
   const [flyTo, setFlyTo] = useState<{ lat: number; lon: number; zoom?: number; seq: number } | null>(null);
   const [showAllMarkers, setShowAllMarkers] = useState(false);
@@ -74,8 +85,11 @@ export default function App() {
     const last = c.steps[c.steps.length - 1]?.step_no ?? 0;
     const s = keepStep !== undefined ? Math.min(keepStep, last) : last;
     setStep(s);
+    setAnimateMs(0);
     setState(await api.state(name, s));
     setEdits(await api.edits(name, s));
+    setArtifacts(await api.artifacts(name, s));
+    if (c.run) setRun(c.run);
   }, []);
 
   const openCampaign = async (name: string) => {
@@ -96,11 +110,81 @@ export default function App() {
     }
   };
 
-  const goStep = async (s: number) => {
+  const goStep = async (s: number, animate = 0) => {
     if (!campaign) return;
+    const [st, ed, art] = await Promise.all([api.state(campaign, s), api.edits(campaign, s), api.artifacts(campaign, s)]);
+    setAnimateMs(animate);
     setStep(s);
-    setState(await api.state(campaign, s));
-    setEdits(await api.edits(campaign, s));
+    setState(st);
+    setEdits(ed);
+    setArtifacts(art);
+    follow.current = s === steps[steps.length - 1]?.step_no;
+  };
+
+  // ------------------------------------------------------------ runs (design 3.3)
+  const startRun = async (p: RunParams) => {
+    if (!campaign) return;
+    setRunOpen(false);
+    try {
+      follow.current = true;
+      setRun(await api.run(campaign, p.advance, p.size, p.pause, p.reroll));
+    } catch (e) {
+      notify(String((e as Error).message), "err");
+    }
+  };
+
+  useEffect(() => {
+    if (!campaign || !run?.running) return;
+    let lastSeen = run.last_step;
+    const id = window.setInterval(async () => {
+      const s = await api.runStatus(campaign);
+      setRun(s);
+      if (s.last_step !== lastSeen || !s.running) {
+        lastSeen = s.last_step;
+        const c = await api.campaign(campaign);
+        setSteps(c.steps);
+        setTrash(c.trash);
+        if (follow.current && s.last_step !== null) {
+          const [st, art] = await Promise.all([api.state(campaign, s.last_step), api.artifacts(campaign, s.last_step)]);
+          setAnimateMs(600);
+          setStep(s.last_step);
+          setState(st);
+          setArtifacts(art);
+        }
+      }
+      if (!s.running) {
+        window.clearInterval(id);
+        notify(s.error ? `Run failed: ${s.error}` : `Run ${s.stop_reason}: ${s.done_steps} step(s)`, s.error ? "err" : "ok");
+      }
+    }, 700);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaign, run?.running]);
+
+  // ------------------------------------------------------------ playback
+  useEffect(() => {
+    if (!playing) return;
+    const last = steps[steps.length - 1]?.step_no ?? 0;
+    if (step >= last) { setPlaying(false); return; }
+    const ms = Math.max(150, 1600 / speed);
+    const id = window.setTimeout(() => goStep(step + 1, ms * 0.8), ms);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, step, speed, steps]);
+
+  const regenerateFromHere = () => {
+    if (!campaign) return;
+    const later = (steps[steps.length - 1]?.step_no ?? 0) - step;
+    setConfirm({
+      text: `Discard the ${later} step(s) after step ${step} and continue from here? The discarded future can be restored once.`,
+      run: async () => {
+        try {
+          await api.truncate(campaign, step, true);
+          await refreshCampaign(campaign, step);
+          setRunOpen(true);
+        } catch (e) { notify(String((e as Error).message), "err"); }
+      },
+    });
   };
 
   // ------------------------------------------------------------ editing
@@ -111,7 +195,7 @@ export default function App() {
       await refreshCampaign(campaign, step);
       if (r.warnings?.length) notify(r.warnings.join("; "), "warn");
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
+      if (e instanceof ApiError && e.status === 409 && e.body?.code === "discard_required") {
         setConfirm({ text: `Steps after step ${step} (${e.body.later_steps}) will be discarded and must be regenerated. The discarded future can be restored once.`,
           run: () => sendOps(ops, note, true) });
         return;
@@ -128,7 +212,7 @@ export default function App() {
       if (!r.ok) notify(`Nothing to ${kind}`, "warn");
       await refreshCampaign(campaign, step);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
+      if (e instanceof ApiError && e.status === 409 && e.body?.code === "discard_required") {
         setConfirm({ text: `Steps after step ${step} will be discarded.`, run: () => undoRedo(kind, true) });
         return;
       }
@@ -180,12 +264,21 @@ export default function App() {
         </select>
         {campaign && <>
           <button disabled={step <= 0} onClick={() => goStep(step - 1)}>◀</button>
-          <span className="date">{state?.date} · step {step}</span>
+          <span className="date">{state?.date?.replace("T", " ")} · step {step}</span>
           <button disabled={step >= steps.length - 1} onClick={() => goStep(step + 1)}>▶</button>
-          <button disabled title="Run arrives in M2 (step loop) and M3 (AI)">▶ Run…</button>
-          <button onClick={() => undoRedo("undo")} title="Undo (Ctrl+Z)">↶</button>
-          <button onClick={() => undoRedo("redo")} title="Redo (Ctrl+Y)">↷</button>
-          {trash.steps > 0 && <button onClick={async () => {
+          {run?.running ? (
+            <>
+              <span className="runinfo">{run.phase || "running"} · {run.done_steps}/{run.total_steps}</span>
+              <button onClick={() => api.runStop(campaign).then(setRun)}>■ Stop</button>
+            </>
+          ) : step < (steps[steps.length - 1]?.step_no ?? 0) ? (
+            <button onClick={regenerateFromHere} title="Discard later steps and run again from this step">⟳ Regenerate from here…</button>
+          ) : (
+            <button className="run" onClick={() => setRunOpen(true)}>▶ Run…</button>
+          )}
+          <button disabled={run?.running} onClick={() => undoRedo("undo")} title="Undo (Ctrl+Z)">↶</button>
+          <button disabled={run?.running} onClick={() => undoRedo("redo")} title="Redo (Ctrl+Y)">↷</button>
+          {trash.steps > 0 && trash.after_step === (steps[steps.length - 1]?.step_no ?? -1) && !run?.running && <button onClick={async () => {
             try { await api.restoreTrash(campaign); await refreshCampaign(campaign); notify("Discarded future restored"); }
             catch (e) { notify(String((e as Error).message), "err"); }
           }}>Restore discarded future ({trash.steps})</button>}
@@ -224,6 +317,17 @@ export default function App() {
             <label className="check"><input type="checkbox" checked={showAllMarkers} onChange={(e) => setShowAllMarkers(e.target.checked)} /> show faded markers</label>
           </section>
           <section>
+            <h3>Marker types</h3>
+            {Object.entries(MARKER_GROUPS).map(([g, types]) => (
+              <label key={g} className="check"><input type="checkbox" checked={!types.some((t) => hiddenMarkers.has(t))}
+                onChange={(e) => {
+                  const n = new Set(hiddenMarkers);
+                  types.forEach((t) => (e.target.checked ? n.delete(t) : n.add(t)));
+                  setHiddenMarkers(n);
+                }} /> {g}</label>
+            ))}
+          </section>
+          <section>
             <h3>Legend</h3>
             {factions.filter((f) => Object.values(state.owner).includes(f.id)).map((f) => (
               <div key={f.id} className="legend"><span className="swatch" style={{ background: f.color }} /> {f.name}</div>
@@ -241,7 +345,8 @@ export default function App() {
         {state ? (
           <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} layers={layers}
             tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={setSelection}
-            onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle} />
+            onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
+            hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} />
         ) : <div className="splash">Create or open a campaign.</div>}
         <div className="statusbar">
           {cursor ? <>
@@ -265,17 +370,77 @@ export default function App() {
 
       <footer className="bottom">
         <div className="timeline">
-          {steps.map((s) => (
-            <span key={s.step_no} className={"tick" + (s.step_no === step ? " current" : "")} onClick={() => goStep(s.step_no)}
-              title={`step ${s.step_no}: ${s.date_from} → ${s.date_to}, ${s.edits} edit(s)`}>●<small>{s.date_to}</small></span>
-          ))}
+          <div className="playctl">
+            <button onClick={() => goStep(0)} disabled={step === 0} title="First step">⏮</button>
+            <button onClick={() => setPlaying(!playing)} disabled={steps.length < 2}>{playing ? "⏸" : "▶"}</button>
+            <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Playback speed">
+              {[1, 2, 4, 8, 16].map((s) => <option key={s} value={s}>×{s}</option>)}
+            </select>
+          </div>
+          <div className="ticks">
+            {steps.map((s) => (
+              <span key={s.step_no} className={"tick" + (s.step_no === step ? " current" : "") + (s.key_moments?.length ? " key" : "")}
+                onClick={() => { setPlaying(false); goStep(s.step_no); }}
+                title={`step ${s.step_no}: ${s.date_from} → ${s.date_to}${s.edits ? `, ${s.edits} edit(s)` : ""}`
+                  + (s.key_moments?.length ? "\n◆ " + s.key_moments.join("\n◆ ") : "")}>
+                {s.key_moments?.length ? "◆" : "●"}<small>{s.date_to.slice(5).replace("T", " ")}</small></span>
+            ))}
+          </div>
         </div>
         <div className="tabs">
-          {(["briefing", "edits", "entities", "factions"] as const).map((t) => (
+          {(["briefing", "chronicle", "orders", "outcomes", "events", "edits", "entities", "factions"] as const).map((t) => (
             <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
           ))}
+          {run?.log?.length ? <span className="muted small runlog" title={run.log.join("\n")}>{run.log[run.log.length - 1]}</span> : null}
         </div>
         <div className="tabbody">
+          {tab === "chronicle" && (
+            <div className="briefing">
+              {step === 0 ? <p className="muted">Step 0 is the starting situation. Run the game to write the chronicle.</p> : <>
+                <p>{artifacts.chronicle ?? "No chronicle for this step."}</p>
+                {artifacts.key_moments?.length ? <ul>{artifacts.key_moments.map((k: string, i: number) => <li key={i}>◆ {k}</li>)}</ul> : null}
+                {artifacts.warnings?.length ? <p className="muted small">Engine warnings: {artifacts.warnings.join("; ")}</p> : null}
+              </>}
+            </div>
+          )}
+          {tab === "orders" && (
+            artifacts.orders ? Object.entries(artifacts.orders as Record<string, any>).map(([f, od]) => (
+              <div key={f}>
+                <h4><span className="swatch" style={{ background: state?.factions[f]?.color }} /> {state?.factions[f]?.name ?? f} <span className="muted small">({od.author})</span></h4>
+                <table className="grid">
+                  <thead><tr><th>id</th><th>unit</th><th>type</th><th>objective</th><th>target</th></tr></thead>
+                  <tbody>{od.orders.map((o: any) => (
+                    <tr key={o.id}><td>{o.id}</td><td>{o.recipients.map((r: string) => state?.entities[r]?.name ?? r).join(", ")}</td><td>{o.type}</td>
+                      <td>{o.objective}</td><td>{fmtLoc(o.target)}</td></tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )) : <p className="muted">No orders for this step.</p>
+          )}
+          {tab === "outcomes" && (
+            artifacts.outcomes?.length ? (
+              <table className="grid">
+                <thead><tr><th>type</th><th>result</th><th>what happened</th><th>dice</th></tr></thead>
+                <tbody>{artifacts.outcomes.map((o: any, i: number) => (
+                  <tr key={i}><td>{o.type}</td><td>{o.result}</td><td>{o.text}</td><td className="muted">{o.p !== undefined ? `p=${o.p} R=${o.R}` : ""}</td></tr>
+                ))}</tbody>
+              </table>
+            ) : <p className="muted">No outcomes for this step.</p>
+          )}
+          {tab === "events" && (
+            <div>
+              {artifacts.weather && <p><b>Weather:</b> {artifacts.weather.type} ({artifacts.weather.season}), movement ×{artifacts.weather.move}, fire ×{artifacts.weather.fire}</p>}
+              {artifacts.events?.length ? (
+                <table className="grid">
+                  <thead><tr><th>event</th><th>text</th><th>roll / p</th></tr></thead>
+                  <tbody>{artifacts.events.map((ev: any, i: number) => (
+                    <tr key={i} className="link" onClick={() => setFlyTo({ lat: ev.lat, lon: ev.lon, seq: Date.now() })}>
+                      <td>{ev.label}</td><td>{ev.text}</td><td className="muted">{ev.roll} / {ev.p}</td></tr>
+                  ))}</tbody>
+                </table>
+              ) : <p className="muted">No random events in this step.</p>}
+            </div>
+          )}
           {tab === "briefing" && meta?.catastrophe && (
             <div className="briefing">
               <p className="notice">{loaded.info.fiction_notice}</p>
@@ -315,6 +480,7 @@ export default function App() {
         </div>
       </footer>
 
+      {runOpen && state && <RunDialog from={`${state.date.replace("T", " ")} (step ${step})`} onRun={startRun} onClose={() => setRunOpen(false)} />}
       {toast && <div className={`toast ${toast.kind}`} onClick={() => setToast(null)}>{toast.text}</div>}
       {confirm && (
         <div className="modal-bg">
@@ -334,6 +500,13 @@ function fmtDms(v: number, pos: string, neg: string): string {
   v = Math.abs(v);
   const d = Math.floor(v), m = Math.floor((v - d) * 60), sec = Math.round(((v - d) * 60 - m) * 60);
   return `${d}°${String(m).padStart(2, "0")}′${String(sec).padStart(2, "0")}″${s}`;
+}
+function fmtLoc(t: any): string {
+  if (!t) return "";
+  if (t.anchor) return t.km ? `${t.km} km ${t.dir} of ${t.anchor}` : t.anchor;
+  if (t.between) return `between ${t.between.join(" and ")}`;
+  if (t.lat !== undefined) return `${Number(t.lat).toFixed(3)}, ${Number(t.lon).toFixed(3)}`;
+  return JSON.stringify(t);
 }
 const fmtLat = (v: number) => fmtDms(v, "N", "S");
 const fmtLon = (v: number) => fmtDms(v, "E", "W");
