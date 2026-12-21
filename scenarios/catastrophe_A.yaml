@@ -1,0 +1,27 @@
+# Catastrophe scenario A: "The Grey Decade" (design 1.2). AI-generated fiction.
+id: A
+name: The Grey Decade
+summary: >
+  In 2032 a novel respiratory virus of zoonotic origin spread faster than any health system could respond. Mortality
+  reached roughly one in six of the infected; hospitals closed, supply chains stopped and harvests rotted in the
+  fields. Famine and two further waves followed until 2035. Governments lost control of their regions, quarantine
+  borders hardened into state borders, and between 2036 and 2041 new polities formed around the cities and farmland
+  that had survived. The virus has not disappeared: outbreaks still flare up in crowded garrisons and camps.
+timeline:
+  - {year: 2026, text: "The old war ends in an armistice."}
+  - {year: 2032, text: "Pandemic of a new respiratory virus; mortality about 15 percent of the infected."}
+  - {year: 2033, text: "Collapse of food distribution; famine in the cities."}
+  - {year: 2035, text: "Third wave; quarantine lines become the de facto borders."}
+  - {year: 2039, text: "New states declared: Dnieper Union, Eastern Directorate and others."}
+  - {year: 2042, text: "Dispute over medicine stocks, Donbas coal and Dnieper water escalates into war."}
+population_factor: 0.40
+technology:
+  grid_power: patchy; regional grids work, long-distance lines do not
+  satellites: a few, unreliable
+  radio: VHF and shortwave common; encryption available to regular armies
+  aviation: limited by fuel and crews; drones common
+  transport: railways and trucks; fuel rationed
+  health: vaccines scarce; outbreaks in garrisons are a constant risk
+scarce: [medicine, vaccines, doctors, fuel, seed grain]
+war_aims: [pharmaceutical plants and medicine stocks, Donbas coal, Dnieper water, black-earth farmland, Kryvyi Rih iron ore]
+start_date: "2042-06-14"

@@ -1,0 +1,45 @@
+# Random events for scenario A (The Grey Decade) (design 4.1). Probability is per day for the whole map; the engine scales it
+# by step length and picks the place by "where". Effects are applied by the rule engine; the God agents
+# (M3) will narrate them. AI-generated fiction.
+events:
+  - {id: breakdown, p: 0.30, where: unit, marker: accident, label: "Vehicle breakdowns",
+     text: "Spare-part shortages ground part of the vehicle fleet of {unit}.", effect: {vehicles_pct: -4}}
+  - {id: illness, p: 0.28, where: unit, marker: epidemic, label: "Illness in the ranks",
+     text: "A respiratory illness spreads through {unit}; several hundred soldiers are unfit for duty.", effect: {personnel_pct: -3, morale: -0.03}}
+  - {id: desertion, p: 0.10, where: unit, marker: political, label: "Desertions",
+     text: "Desertions reported in {unit} after weeks without pay.", effect: {personnel_pct: -1, morale: -0.04}}
+  - {id: depot_fire, p: 0.12, where: rear, marker: fire, label: "Depot fire",
+     text: "A fuel and ammunition depot near {place} burns for most of the day.", effect: {supply_days: -2}}
+  - {id: road_blocked, p: 0.15, where: unit, marker: refugees, label: "Civilians on the road",
+     text: "Columns of civilians moving away from the front block the roads used by {unit}.", effect: {move_factor: 0.5}}
+  - {id: minefield_animals, p: 0.06, where: front, marker: explosion, label: "Explosions in a minefield",
+     text: "A herd of feral cattle wanders into a minefield near {place}; the explosions alarm both sides.", effect: {}}
+  - {id: radio_failure, p: 0.10, where: unit, marker: other, label: "Communications failure",
+     text: "{unit} loses radio contact with its headquarters; its orders do not arrive.", effect: {cancel_orders: true}}
+  - {id: dam_outage, p: 0.04, where: objective_dam, marker: accident, label: "Turbine failure",
+     text: "A worn turbine fails at {place}; the local grid goes dark.", effect: {objective_status: damaged}}
+  - {id: rumour, p: 0.10, where: city, marker: political, label: "Rumours spread",
+     text: "Rumours of a ceasefire spread in {place}; nobody can confirm them.", effect: {}}
+  - {id: fuel_shortage, p: 0.06, where: faction, marker: political, label: "Fuel shortage",
+     text: "A fuel shortage hits the forces of {faction}.", effect: {faction_supply_days: -1}}
+
+  - {id: outbreak, p: 0.10, where: unit, marker: epidemic, label: "Outbreak in a garrison",
+     text: "A viral outbreak forces {unit} to isolate two battalions; field hospitals are overwhelmed.", effect: {personnel_pct: -5, morale: -0.06, move_factor: 0.6}}
+  - {id: medicine_convoy, p: 0.06, where: rear, marker: political, label: "Medicine convoy arrives",
+     text: "A convoy with vaccines and antibiotics reaches the area near {place}.", effect: {supply_days: 1}}
+  - {id: quarantine, p: 0.05, where: city, marker: epidemic, label: "City quarantined",
+     text: "Authorities quarantine {place} after new infections; roads are closed.", effect: {}}
+weather:
+  # probabilities by month group; movement factor and fire factor per weather type
+  summer: {clear: 0.65, rain: 0.25, storm: 0.10}
+  autumn: {clear: 0.40, rain: 0.45, storm: 0.10, frost: 0.05}
+  winter: {clear: 0.35, snow: 0.40, frost: 0.20, storm: 0.05}
+  spring: {clear: 0.45, rain: 0.45, mud: 0.10}
+  effects:
+    clear: {move: 1.0, fire: 1.0}
+    rain: {move: 0.8, fire: 0.85}
+    storm: {move: 0.6, fire: 0.6}
+    frost: {move: 0.9, fire: 0.95}
+    snow: {move: 0.6, fire: 0.8}
+    mud: {move: 0.5, fire: 0.9}
+

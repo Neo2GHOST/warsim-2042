@@ -1,0 +1,28 @@
+# Catastrophe scenario B: "The Year Without Summer" (design 1.2). AI-generated fiction.
+id: B
+name: The Year Without Summer
+summary: >
+  In 2034 a volcanic eruption of VEI 7, comparable to Tambora in 1815, threw enough sulphur into the stratosphere
+  to cool the northern hemisphere for three years. Frosts came in July, harvests failed in several of the world's
+  breadbaskets at once, and food prices broke the states that depended on imports. Hunger, migration and unrest
+  dissolved the old governments by 2037. The black-earth plains of the Dnieper and the Don, still among the most
+  fertile land in a colder world, became the prize around which new states formed between 2036 and 2041. Summers
+  have warmed again, but they are short and wet, and every harvest decides who eats.
+timeline:
+  - {year: 2026, text: "The old war ends in an armistice."}
+  - {year: 2034, text: "VEI 7 eruption; sulphur haze cools the northern hemisphere."}
+  - {year: 2035, text: "Summer frosts; harvests fail across several breadbaskets; famine and migration."}
+  - {year: 2037, text: "Collapse of central governments; armed requisitioning of grain."}
+  - {year: 2039, text: "New states declared: Dnieper Union, Eastern Directorate and others."}
+  - {year: 2042, text: "A poor spring and a dispute over grain silos and the Don steppe escalate into war."}
+population_factor: 0.50
+technology:
+  grid_power: mostly working at regional scale
+  satellites: some working
+  radio: common; encrypted sets in regular armies
+  aviation: limited by fuel; drones common
+  transport: railways, trucks, horses in the countryside
+  climate: short cool summers, early frosts, wet autumns
+scarce: [grain, seed, fodder, fuel, fertiliser]
+war_aims: [Poltava and Don grain silos, black-earth farmland, Dnieper water, Donbas coal, Black Sea ports]
+start_date: "2042-06-14"
