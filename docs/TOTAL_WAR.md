@@ -47,7 +47,7 @@ Units that wait inside a base or a headquarters have no icon of their own. Point
 ## Nuclear and biological weapons
 
 Each side has very few. The staff can use one only when the leader releases it, and the leader can do that only at level 3
-(biological: level 2) or after the enemy used the same kind. A warhead is never aimed where it would hit the side's own troops.
+(biological: level 2) or after the enemy used the same kind. A warhead can be aimed only at enemy territory, never where it would hit the side's own troops.
 The effects are heavy losses in a large area, a zone that stays dangerous for weeks and many civilian casualties. A disease can spread to
 another area. All neighbours turn against the side that used it.
 

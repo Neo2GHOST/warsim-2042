@@ -228,3 +228,10 @@ def test_efforts_follow_the_pressure_and_bind_the_staff(monkeypatch, world, stat
     assert "DNU-AB1" not in seen   # a base has nothing to decide
     assert {o["recipients"][0] for o in od["orders"]} >= {"DNU-AB1", "DNU-M2"} and od["communications"][0]["approach"] == "promise"
     assert T.efforts(state, "EDR") == ["seize_ground", "strike_rear"]
+
+
+def test_no_warhead_on_own_territory(world, state):
+    intruder = contact(state, "DNU", "EDR-MB1").model_copy(deep=True)
+    assert T.area_targets(world, state, "DNU", "nuclear", [intruder.id], {intruder.id: intruder}) == [intruder.id]
+    intruder.position = state.objectives["obj-dniester-water"].position   # far from any own unit, but on own ground
+    assert T.area_targets(world, state, "DNU", "nuclear", [intruder.id], {intruder.id: intruder}) == []

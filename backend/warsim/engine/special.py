@@ -118,7 +118,7 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
     aim = (k.position.lat, k.position.lon) if k else (obj.position.lat, obj.position.lon)
     label = k.name if k else obj.name
     path = [_start(u), aim]
-    if warhead not in T.may_use(st, u.faction) or t not in ("missile_medium", "missile_long") or not T.area_targets(
+    if warhead not in T.may_use(st, u.faction) or t not in ("missile_medium", "missile_long") or not T.area_targets(c.world, 
             st, u.faction, warhead, [site or target_unit], st.knowledge.get(u.faction, {})):
         warhead = None
     if warhead:

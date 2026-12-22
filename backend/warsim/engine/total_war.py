@@ -166,11 +166,12 @@ def may_use(st: WorldState, f: str) -> list[str]:
             if have.get(k, 0) > 0 and (level(st, f) >= lv or k in hit_by)]
 
 
-def area_targets(st: WorldState, f: str, kind: str, ids: list[str], known: dict) -> list[str]:
-    """Targets (contacts, objectives) for a warhead: none that would hit the side's own troops."""
+def area_targets(world: WorldBase, st: WorldState, f: str, kind: str, ids: list[str], known: dict) -> list[str]:
+    """Targets (contacts, objectives) for a warhead: only on enemy territory and never near the side's own troops."""
     km = {"nuclear": 30, "biological": 40}[kind]
     own = [e for e in st.entities.values() if e.faction == f and e.activity != "destroyed" and unit_type(e, st) not in COVERT]
-    return [i for i in ids if (t := known.get(i) or st.objectives.get(i)) and not any(_km(e, t) <= km for e in own)]
+    return [i for i in ids if (t := known.get(i) or st.objectives.get(i)) and objective_owner(world, st, t) in enemies_of(st, f)
+            and not any(_km(e, t) <= km for e in own)]
 
 
 def enemy_places(world: WorldBase, st: WorldState, f: str, min_importance: float = 0.4) -> list[dict]:
@@ -273,7 +274,7 @@ def rule_order(world: WorldBase, st: WorldState, f: str, u: Entity, known: dict,
         x = {"type": "strike", "objective": "Strike behind the front", "target": None}
         if t in ("missile_medium", "missile_long") and rng.random() < 0.15:
             for w in reversed(may_use(st, f)):
-                aims = area_targets(st, f, w, o["strike"], known)
+                aims = area_targets(world, st, f, w, o["strike"], known)
                 if aims:
                     return {**x, "target_unit": aims[0], "warhead": w}
         if o["strike"] and (lv >= DECAPITATE_LEVEL or not o["strike_objective"] or rng.random() < 0.5):

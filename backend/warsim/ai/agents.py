@@ -224,7 +224,7 @@ class AIAgents:
                 x["attack"] = []
                 T.narrow(state, u, x, known, efforts)
                 x["warhead"] = warhead
-                x["area"] = T.area_targets(state, f, warhead, x["strike"], known) if warhead and unit_type(u, state) in (
+                x["area"] = T.area_targets(world, state, f, warhead, x["strike"], known) if warhead and unit_type(u, state) in (
                     "missile_medium", "missile_long") else []
                 opts[u.id] = x
                 can = "; ".join(f"{k.replace('_objective', ' objective')}: {', '.join(x[k][:8])}" for k in (
