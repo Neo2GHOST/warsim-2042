@@ -1,6 +1,7 @@
 """Background run of several steps (design 3.3: Advance by / Step size / Pause on / Budget)."""
 from __future__ import annotations
 
+import itertools
 import threading
 import time
 import traceback
@@ -22,7 +23,7 @@ class RunStatus:
     running: bool = False
     phase: str = ""
     done_steps: int = 0
-    total_steps: int = 0
+    total_steps: int = 0         # 0: unlimited, until the user stops the run
     last_step: int | None = None
     message: str = ""
     stop_reason: str = ""
@@ -53,24 +54,27 @@ class Runner:
         total = d["done_steps"] + 1 if d["stopping"] else d["total_steps"]
         done = d["done_steps"] + (d["step_progress"] if self.status.running else 0.0)
         d["progress"] = round(min(1.0, done / total), 4) if total else 0.0
+        if self.status.running and not d["total_steps"]:   # unlimited run: progress of the current step
+            d["progress"] = round(d["step_progress"], 4)
+            total = done if not d["stopping"] else total
         if self.status.running and self._t0 and done >= 0.3:
-            d["eta_s"] = round((time.time() - self._t0) / done * (total - done), 1)
+            d["eta_s"] = round((time.time() - self._t0) / done * (total - done), 1) if total > done else None
         return d
 
-    def start(self, advance_days: float, step_size: str, pause_on: list[str], reroll: bool = False, use_ai: bool = False,
+    def start(self, advance_days: float | None, step_size: str, pause_on: list[str], reroll: bool = False, use_ai: bool = False,
               fixed_orders: dict | None = None) -> None:
-        """fixed_orders: orders edited by the user for the first step of this run (re-run of an edited step)."""
+        """advance_days None: run until stop(). fixed_orders: orders edited by the user for the first step of this run (re-run of an edited step)."""
         if self.status.running:
             raise RuntimeError("a run is already in progress")
         days = STEP_SIZES.get(step_size)
         if days is None:
             raise ValueError(f"step size must be one of {list(STEP_SIZES)}")
-        if advance_days <= 0 or advance_days > 3650:
+        if advance_days is not None and not 0 < advance_days <= 3650:
             raise ValueError("advance_days must be between 0 and 3650")
-        n = max(1, round(advance_days / days))
+        n = max(1, round(advance_days / days)) if advance_days is not None else None
         self._stop.clear()
         self._t0 = 0.0
-        self.status = RunStatus(running=True, total_steps=n, started=time.time(), phase="starting")
+        self.status = RunStatus(running=True, total_steps=n or 0, started=time.time(), phase="starting")
         self.status.use_ai = use_ai
         self._thread = threading.Thread(target=self._run, args=(n, days, set(pause_on) & PAUSE_CHOICES, reroll, use_ai, fixed_orders), daemon=True)
         self._thread.start()
@@ -78,7 +82,7 @@ class Runner:
     def stop(self) -> None:
         self._stop.set()
 
-    def _run(self, n: int, days: float, pause_on: set[str], reroll: bool, use_ai: bool, fixed_orders: dict | None = None) -> None:
+    def _run(self, n: int | None, days: float, pause_on: set[str], reroll: bool, use_ai: bool, fixed_orders: dict | None = None) -> None:
         s = self.status
         try:
             world = get_world()
@@ -99,7 +103,7 @@ class Runner:
                     return
             budget = (cfg or {}).get("budget", {})
             self._t0 = time.time()
-            for i in range(n):
+            for i in itertools.count() if n is None else range(n):
                 if self._stop.is_set():
                     s.stop_reason = "stopped by user"
                     break
@@ -142,6 +146,7 @@ class Runner:
                 s.last_step = n_new
                 s.log.append(f"step {n_new} {res.state.date}: {len(res.artifacts['outcomes'])} outcomes, "
                              f"{len(res.key_moments)} key moments, {len(res.warnings)} warnings")
+                del s.log[:-300]   # an unlimited run can go on for days
                 reason = self._pause_reason(res, pause_on)
                 if agents is not None:
                     if agents.cost > budget.get("max_usd_per_step", 1e9):

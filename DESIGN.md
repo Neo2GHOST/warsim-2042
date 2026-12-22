@@ -487,7 +487,7 @@ V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connect
 
 ### 6.2 Rozvržení hlavní obrazovky
 
-**Současný stav (nahrazuje nákres níže):** vlevo mapa na 2/3 šířky s časovou osou a přehráváním pod ní, vpravo na 1/3 jediný panel se záložkami (View, Inspect, Briefing, Chronicle, Orders, Outcomes, Events, Intel, Entities, Factions, Agents, Edits). Klik na mapu otevře záložku Inspect, pokud se v panelu právě neupravuje text. Místo tlačítka Run je za běhu ukazatel průběhu (krok, fáze, procenta, odhad zbývajícího času) a tlačítko Stop.
+**Současný stav (nahrazuje nákres níže):** vlevo mapa na 2/3 šířky, vpravo na 1/3 jediný panel se záložkami (Timeline, View, Inspect, Briefing, Chronicle, Orders, Outcomes, Events, Intel, Entities, Factions, Agents, Edits). Klik na mapu otevře záložku Inspect, pokud se v panelu právě neupravuje text. Místo tlačítka Run je za běhu ukazatel průběhu (krok, fáze, procenta, odhad zbývajícího času) a tlačítko Stop.
 
 ```
 ┌ Top bar ───────────────────────────────────────────────────────────────────────────────────┐
@@ -525,7 +525,11 @@ V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connect
 - Značky klíčových momentů s popisem při najetí, kliknutím skok.
 - Tlačítko **Edit this step** otevře úpravy a logiku z 3.2; **Restore discarded future** obnoví poslední zahozenou budoucnost z koše.
 
+**Současný stav:** záložka Timeline je seznam dní, nejnovější nahoře. Pod vybraným dnem je nejvýš 6 nejvýznamnějších událostí s místem na mapě; od každé vede čára k tomuto místu. Nově vygenerovaný den se vybere sám. Vodorovný pruh dní zůstal jen v prezentačním režimu.
+
 ### 6.5 Dialog Run
+
+Volba **unlimited** vedle Advance by počítá krok za krokem, dokud uživatel nestiskne Stop (nebo dokud nenastane zvolená pauza či limit rozpočtu).
 
 Pole podle 3.3 (Advance by, Step size, Pause on, Budget cap, předvolby) a odhad ceny a času z posledních kroků. Během běhu ukazuje průběh fází každého kroku a tlačítko Stop (dokončí rozpracovaný krok).
 

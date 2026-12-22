@@ -336,7 +336,7 @@ def runner(name: str) -> Runner:
 
 
 class RunReq(BaseModel):
-    advance_days: float = 1
+    advance_days: float | None = 1   # None: run until the user stops it
     step_size: str = "1d"
     pause_on: list[str] = ["key_moment"]
     reroll: bool = False

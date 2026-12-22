@@ -6,7 +6,8 @@ const PRESETS: [string, number, string][] = [["Detailed", 7, "1d"], ["Campaign",
 const PAUSES: [string, string][] = [["key_moment", "key moment"], ["big_battle", "battle with 500+ casualties"],
   ["objective_lost", "objective changes hands"], ["warning", "engine warning"]];
 
-export type RunParams = { advance: number; size: string; pause: string[]; reroll: boolean; useAi?: boolean };
+export type RunParams = { advance: number; size: string; pause: string[]; reroll: boolean; useAi?: boolean;
+  unlimited?: boolean; pauseUnlimited?: string[] };   // an unlimited run has its own pause list, empty by default
 
 export default function RunDialog({ from, onRun, onClose }: {
   from: string; onRun: (p: RunParams) => void; onClose: () => void;
@@ -17,32 +18,35 @@ export default function RunDialog({ from, onRun, onClose }: {
   });
   const days = SIZES.find((s) => s[0] === p.size)?.[2] ?? 1;
   const steps = Math.max(1, Math.round(p.advance / days));
+  const pauseKey = p.unlimited ? "pauseUnlimited" : "pause";
+  const pauses = p[pauseKey] ?? [];
   const go = () => { localStorage.setItem("warsim.run.v2", JSON.stringify(p)); onRun(p); };
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal run" onClick={(e) => e.stopPropagation()}>
         <h3>Run from {from}</h3>
         <div className="row">{PRESETS.map(([n, adv, size]) => (
-          <button key={n} onClick={() => setP({ ...p, advance: adv, size })}>{n}</button>))}</div>
+          <button key={n} onClick={() => setP({ ...p, advance: adv, size, unlimited: false })}>{n}</button>))}</div>
         <div className="form">
-          <label>Advance by <span><input type="number" min={0.25} max={3650} step={0.25} value={p.advance}
-            onChange={(e) => setP({ ...p, advance: Number(e.target.value) })} style={{ width: 80 }} /> days</span></label>
+          <label>Advance by <span className="advance"><input type="number" disabled={p.unlimited} min={0.25} max={3650} step={0.25} value={p.advance}
+            onChange={(e) => setP({ ...p, advance: Number(e.target.value) })} style={{ width: 80 }} /> days
+            <label className="check"><input type="checkbox" checked={!!p.unlimited} onChange={(e) => setP({ ...p, unlimited: e.target.checked })} /> <b>∞ unlimited</b>, until I stop it</label></span></label>
           <label>Step size <select value={p.size} onChange={(e) => setP({ ...p, size: e.target.value })}>
             {SIZES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         </div>
         <div><b>Pause on</b>
           {PAUSES.map(([k, l]) => (
-            <label key={k} className="check"><input type="checkbox" checked={p.pause.includes(k)}
-              onChange={(e) => setP({ ...p, pause: e.target.checked ? [...p.pause, k] : p.pause.filter((x) => x !== k) })} /> {l}</label>
+            <label key={k} className="check"><input type="checkbox" checked={pauses.includes(k)}
+              onChange={(e) => setP({ ...p, [pauseKey]: e.target.checked ? [...pauses, k] : pauses.filter((x) => x !== k) })} /> {l}</label>
           ))}
           <label className="check"><input type="checkbox" checked={p.reroll} onChange={(e) => setP({ ...p, reroll: e.target.checked })} /> reroll dice (new random outcomes)</label>
           <label className="check"><input type="checkbox" checked={!!p.useAi} onChange={(e) => setP({ ...p, useAi: e.target.checked })} /> <b>use AI agents</b> (providers and roles from AI settings)</label>
         </div>
-        <p className="muted">{steps} step(s) of {SIZES.find((s) => s[0] === p.size)?.[1]}. {p.useAi
+        <p className="muted">{p.unlimited ? "Runs step after step until you press Stop (also with the browser closed); steps" : `${steps} step(s)`} of {SIZES.find((s) => s[0] === p.size)?.[1]}. {p.useAi
           ? "AI decides for the sides, the minor states, the world and God. Local models are free but take one to a few minutes per step; Claude roles cost money (budget in AI settings). If a single agent fails, the rules replace it."
           : "Rule-based stand-ins for all agents: no AI calls, no cost."}</p>
         <div className="row">
-          <button className="active" onClick={go}>▶ Run {steps} step(s)</button>
+          <button className="active" onClick={go}>▶ {p.unlimited ? "Run until stopped" : `Run ${steps} step(s)`}</button>
           <button onClick={onClose}>Cancel</button>
         </div>
       </div>

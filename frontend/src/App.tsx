@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, type RunStatus } from "./api";
 import RunDialog, { type RunParams } from "./RunDialog";
 import AISettings from "./AISettings";
@@ -6,6 +6,8 @@ import PromptsView from "./PromptsView";
 import OrdersEditor from "./OrdersEditor";
 import Briefing, { type BriefingData } from "./Briefing";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
+import Timeline, { EventLines, significantEvents } from "./Timeline";
+import type maplibregl from "maplibre-gl";
 import Inspector from "./Inspector";
 import ToolsPanel from "./ToolsPanel";
 import { MARKER_GROUPS, type Marker, type Op, type Place, type StepInfo, type WorldBase, type WorldState } from "./types";
@@ -23,9 +25,10 @@ const DEFAULT_TOOL: Tool = {
   entity: { faction: "DNU", kind: "unit", name: "", echelon: "brigade", symbol: "SFGPUCI----H---", unit_type: "infantry" },
 };
 
-type Tab = "view" | "inspect" | "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "intel" | "agents" | "edits" | "entities" | "factions";
+type Tab = "timeline" | "view" | "inspect" | "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "intel" | "agents" | "edits" | "entities" | "factions";
 
 const TABS: [Tab, string][] = [
+  ["timeline", "Generated days with their significant events"],
   ["view", "Who sees what, map layers, legend"], ["inspect", "Edit tools and the selected unit, marker or hex"],
   ["briefing", ""], ["chronicle", ""], ["orders", ""], ["outcomes", ""], ["events", ""], ["intel", ""],
   ["entities", ""], ["factions", ""], ["agents", "Calls of AI agents in this step"], ["edits", "Changes made by hand"],
@@ -60,12 +63,13 @@ export default function App() {
   const [speed, setSpeed] = useState(1);
   const [animateMs, setAnimateMs] = useState(0);
   const [hiddenMarkers, setHiddenMarkers] = useState<Set<string>>(new Set());
-  const follow = useRef(true);
   const [beliefsOf, setBeliefsOf] = useState<string | null>(null);
   const [split, setSplit] = useState(false);
   const [viewer2, setViewer2] = useState<string | null>("DNU");
   const [cam1, setCam1] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
   const [cam2, setCam2] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
+  const [map, setMap] = useState<maplibregl.Map | null>(null);
+  const [hoverEvent, setHoverEvent] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promptsOpen, setPromptsOpen] = useState(false);
   // M5: editing texts and orders of a step
@@ -130,7 +134,7 @@ export default function App() {
     setCampaign(name);
     setSelection(null);
     await refreshCampaign(name);
-    setTab("briefing");
+    setTab((await api.campaign(name)).steps.length > 1 ? "timeline" : "briefing");
   };
 
   // A click on the map shows the inspector, unless a text or orders are being edited in the panel.
@@ -139,10 +143,10 @@ export default function App() {
     if (sel && !editOrders && !document.querySelector(".tabbody textarea")) setTab("inspect");
   };
 
-  // the timeline strip is narrow: keep the shown step visible
+  // keep the shown day visible in the list (and in the strip of the presentation mode)
   useEffect(() => {
-    document.querySelector(".tick.current")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [step, steps.length]);
+    document.querySelectorAll(".day.current, .tick.current").forEach((el) => el.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  }, [step, steps.length, tab, present]);
 
   const createCampaign = async () => {
     try {
@@ -157,13 +161,13 @@ export default function App() {
 
   const goStep = async (s: number, animate = 0) => {
     if (!campaign) return;
+    setHoverEvent(null);
     const [st, ed, art] = await Promise.all([api.state(campaign, s), api.edits(campaign, s), api.artifacts(campaign, s)]);
     setAnimateMs(animate);
     setStep(s);
     setState(st);
     setEdits(ed);
     setArtifacts(art);
-    follow.current = s === steps[steps.length - 1]?.step_no;
   };
 
   // ------------------------------------------------------------ runs (design 3.3)
@@ -171,8 +175,8 @@ export default function App() {
     if (!campaign) return;
     setRunOpen(false);
     try {
-      follow.current = true;
-      setRun(await api.run(campaign, p.advance, p.size, p.pause, p.reroll, !!p.useAi));
+      setTab("timeline");
+      setRun(await api.run(campaign, p.unlimited ? null : p.advance, p.size, (p.unlimited ? p.pauseUnlimited : p.pause) ?? [], p.reroll, !!p.useAi));
     } catch (e) {
       notify(String((e as Error).message), "err");
     }
@@ -189,9 +193,13 @@ export default function App() {
         const c = await api.campaign(campaign);
         setSteps(c.steps);
         setTrash(c.trash);
-        if (follow.current && s.last_step !== null) {
+        // always show the newest day, unless a text or orders of the shown day are being edited
+        if (s.last_step !== null && !document.querySelector("textarea.bigtext, .orders-editor")) {
           const [st, art] = await Promise.all([api.state(campaign, s.last_step), api.artifacts(campaign, s.last_step)]);
+          setPlaying(false);
           setAnimateMs(600);
+          setHoverEvent(null);
+          setEdits([]);
           setStep(s.last_step);
           setState(st);
           setArtifacts(art);
@@ -256,7 +264,6 @@ export default function App() {
   const rerunStep = async (confirmDiscard = false) => {
     if (!campaign) return;
     try {
-      follow.current = true;
       setRun(await api.rerun(campaign, step, rerunAI, confirmDiscard));
       notify(`Re-running step ${step}${rerunAI ? " with AI agents" : ""}…`);
     } catch (e) {
@@ -330,6 +337,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const dayEvents = useMemo(() => significantEvents(artifacts, state, loaded?.places ?? []), [artifacts, state, loaded]);
+
   // ------------------------------------------------------------ marker fading (design 2.3)
   const markerOpacity = useMemo(() => {
     const ttlByType: Record<string, number> = loaded?.info?.marker_ttl ?? {};
@@ -350,6 +359,16 @@ export default function App() {
 
   const factions = state ? Object.values(state.factions) : [];
   const offMap = state ? Object.values(state.entities).filter((e) => e.off_map_region) : [];
+
+  const playControls = (
+    <div className="playctl">
+      <button onClick={() => goStep(0)} disabled={step === 0} title="First step">⏮</button>
+      <button onClick={() => setPlaying(!playing)} disabled={steps.length < 2} title={playing ? "Pause" : "Play the days one after another"}>{playing ? "⏸" : "▶"}</button>
+      <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Playback speed">
+        {[1, 2, 4, 8, 16].map((s) => <option key={s} value={s}>×{s}</option>)}
+      </select>
+    </div>
+  );
 
   return (
     <div className={"app" + (present ? " present" : "")}>
@@ -398,7 +417,7 @@ export default function App() {
               <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} beliefsOf={beliefsOf}
                 layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                 onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} camera={cam1}
+                hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} camera={cam1} onMap={setMap}
                 onCamera={split ? (c) => setCam2({ ...c, seq: Date.now() }) : undefined} />
               {split && <div className="maplabel">{viewer ? (state.factions[viewer]?.name ?? state.entities[viewer]?.name) : "Truth (God)"}</div>}
             </div>
@@ -442,14 +461,8 @@ export default function App() {
         </div>
       </main>
 
-      <div className="timeline">
-        <div className="playctl">
-          <button onClick={() => goStep(0)} disabled={step === 0} title="First step">⏮</button>
-          <button onClick={() => setPlaying(!playing)} disabled={steps.length < 2}>{playing ? "⏸" : "▶"}</button>
-          <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Playback speed">
-            {[1, 2, 4, 8, 16].map((s) => <option key={s} value={s}>×{s}</option>)}
-          </select>
-        </div>
+      {present && <div className="timeline">
+        {playControls}
         <div className="ticks">
           {steps.map((s) => (
             <span key={s.step_no} className={"tick" + (s.step_no === step ? " current" : "") + (s.key_moments?.length ? " key" : "")}
@@ -459,7 +472,7 @@ export default function App() {
               {s.key_moments?.length ? "◆" : "●"}<small>{s.date_to.slice(5).replace("T", " ")}</small></span>
           ))}
         </div>
-      </div>
+      </div>}
 
       <aside className="panel">
         {!campaign && (
@@ -481,7 +494,13 @@ export default function App() {
           ))}
         </div>}
         {campaign && <div className="tabbody">
-          {tab === "view" && state && <>
+            {tab === "timeline" && state && (
+              <Timeline steps={steps} step={step} events={dayEvents} hover={hoverEvent} onHover={setHoverEvent}
+                onPick={(s) => { setPlaying(false); goStep(s); }} onFly={(e) => setFlyTo({ lat: e.lat, lon: e.lon, seq: Date.now() })}>
+                {playControls}
+              </Timeline>
+            )}
+            {tab === "view" && state && <>
             <section>
               <h3>View as</h3>
               <label className="radio"><input type="radio" checked={viewer === null} onChange={() => setViewer(null)} /> Truth (God)</label>
@@ -739,6 +758,7 @@ export default function App() {
         </div>}
       </aside>
 
+      {tab === "timeline" && !present && state && <EventLines map={map} events={dayEvents} hover={hoverEvent} />}
       {settingsOpen && <AISettings onClose={() => setSettingsOpen(false)} notify={notify} />}
       {promptsOpen && campaign && <PromptsView campaign={campaign} running={!!run?.running} onClose={() => setPromptsOpen(false)} />}
       {callDetail && (
@@ -771,11 +791,13 @@ export default function App() {
 function RunProgress({ run }: { run: RunStatus }) {
   const pct = Math.round((run.progress ?? 0) * 100);
   const eta = run.eta_s == null ? "" : run.eta_s < 90 ? ` · ~${Math.max(1, Math.round(run.eta_s))} s` : ` · ~${Math.round(run.eta_s / 60)} min`;
-  const now = Math.min(run.done_steps + 1, run.total_steps);
+  const endless = run.total_steps === 0;
+  const now = endless ? run.done_steps + 1 : Math.min(run.done_steps + 1, run.total_steps);
+  const count = `${now}/${endless ? "∞" : run.total_steps}`;
   const phase = (run.phase || "running").replace(/^step \d+: (P\d )?/, "");
   return (
-    <div className="runprogress" title={[`Step ${now} of ${run.total_steps}: ${phase}`, ...run.log.slice(-12)].join("\n")}>
-      <div className="rp-text"><span className="rp-phase">{now}/{run.total_steps} {phase}</span><span>{pct} %{eta}</span></div>
+    <div className="runprogress" title={[`Step ${count}: ${phase}${endless ? " (the bar shows the current step)" : ""}`, ...run.log.slice(-12)].join("\n")}>
+      <div className="rp-text"><span className="rp-phase">{count} {phase}</span><span>{pct} %{eta}</span></div>
       <div className="rp-bar" role="progressbar" aria-label="Simulation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
         <div className="rp-fill" style={{ width: `${(run.progress ?? 0) * 100}%` }} />
         {run.total_steps > 1 && run.total_steps <= 40 && !run.stopping && <div className="rp-steps" style={{ backgroundSize: `${100 / run.total_steps}% 100%` }} />}

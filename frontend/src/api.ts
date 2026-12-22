@@ -48,7 +48,7 @@ export const api = {
   truncate: (name: string, step: number, confirm_discard = false) =>
     req<{ discarded: number }>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/truncate`, {
       method: "POST", body: JSON.stringify({ confirm_discard }) }),
-  run: (name: string, advance_days: number, step_size: string, pause_on: string[], reroll = false, use_ai = false) =>
+  run: (name: string, advance_days: number | null, step_size: string, pause_on: string[], reroll = false, use_ai = false) =>
     req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/run`, {
       method: "POST", body: JSON.stringify({ advance_days, step_size, pause_on, reroll, use_ai }) }),
   aiConfig: () => req<{ config: any; has_key: Record<string, boolean> }>("/api/ai/config"),

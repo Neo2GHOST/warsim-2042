@@ -170,6 +170,26 @@ def test_run_progress_and_estimate():
     assert d["progress"] == 0.5 and d["eta_s"] is None and not d["stopping"]
 
 
+def test_unlimited_run_goes_on_until_stopped(monkeypatch, tmp_path, start):
+    from warsim.engine import runner as R
+    from warsim.storage.campaign import Campaign
+    monkeypatch.setattr("warsim.storage.campaign.CAMPAIGN_DIR", tmp_path)
+    c = Campaign.create("endless", start[1], {"catastrophe": {"id": "F"}})
+    r = R.Runner(c)
+    r.start(None, "1d", [])
+    t = time.time()
+    while r.status.done_steps < 3 and time.time() - t < 60:
+        assert r.status.running
+        time.sleep(0.05)
+    assert r.snapshot()["total_steps"] == 0 and r.snapshot()["eta_s"] is None
+    r.stop()
+    r._thread.join(60)
+    assert r.status.stop_reason == "stopped by user" and not r.status.error
+    assert c.last_step() == r.status.done_steps >= 3
+    with pytest.raises(ValueError):
+        r.start(0, "1d", [])
+
+
 def test_run_stops_when_models_are_unavailable(monkeypatch, tmp_path):
     cfg = load_config()
     cfg["providers"]["lmstudio"]["base_url"] = "http://127.0.0.1:9/v1"

@@ -31,6 +31,7 @@ type Props = {
   beliefsOf: string | null;           // truth view: overlay what this side believes
   camera?: { center: [number, number]; zoom: number; seq: number } | null;
   onCamera?: (c: { center: [number, number]; zoom: number }) => void;
+  onMap?: (map: maplibregl.Map | null) => void;
   layers: Layers;
   tool: Tool;
   markerOpacity: (m: Marker) => number;
@@ -153,6 +154,7 @@ export default function MapView(p: Props) {
     map.on("error", (e) => console.error("map error", e.error ?? e));
     mapRef.current = map;
     (window as any).__warsimMap = map; // debugging aid
+    props.current.onMap?.(map);
 
     map.on("load", () => {
       ready.current = true;
@@ -173,7 +175,7 @@ export default function MapView(p: Props) {
     map.on("zoomend", () => { const s = iconSize(); if (s !== lastSize) { lastSize = s; refreshHtml(); } });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(div.current);
-    return () => { ro.disconnect(); map.remove(); mapRef.current = null; ready.current = false; };
+    return () => { ro.disconnect(); props.current.onMap?.(null); map.remove(); mapRef.current = null; ready.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
