@@ -24,6 +24,7 @@ export default function Inspector({ state, base, selection, onOps, onFly, onClos
 
 function EntityForm({ state, id, onOps, onFly }: { state: WorldState; id: string; onOps: Props["onOps"]; onFly: Props["onFly"] }) {
   const e = state.entities[id];
+  const guests = Object.values(state.entities).filter((x) => x.base === id && x.activity !== "destroyed");
   const [f, setF] = useState(() => e && { name: e.name, unit_type: e.unit_type ?? "", activity: e.activity, task: e.task ?? "", notes: e.notes,
     personnel: e.strength.personnel, vehicles: e.strength.vehicles, morale: e.strength.morale, supply_days: e.strength.supply_days,
     significant: e.significant });
@@ -40,6 +41,10 @@ function EntityForm({ state, id, onOps, onFly }: { state: WorldState; id: string
     <div className="form">
       <div className="kv"><b>{e.id}</b> · {state.factions[e.faction]?.name} · {e.kind} · {e.echelon}</div>
       <div className="kv">{e.near_anchor} <span className="muted">({e.position.lat.toFixed(4)}, {e.position.lon.toFixed(4)})</span></div>
+      {e.base && <div className="kv">stationed in <b>{state.entities[e.base]?.name ?? e.base}</b></div>}
+      {e.ammo != null && <div className="kv">missiles or sorties ready: {e.ammo}</div>}
+      {guests.length > 0 && <div className="kv">stationed here:<ul>{guests.map((g) => (
+        <li key={g.id}>{g.name} · {UNIT_TYPE_LABEL[unitTypeOf(g, state.factions)]} · {g.strength.personnel} pers · {g.strength.vehicles} veh{g.ammo != null ? ` · ${g.ammo} ready` : ""}</li>))}</ul></div>}
       {e.parent && <div className="kv muted">parent: {e.parent}</div>}
       <label>Name <input value={f.name} onChange={(x) => setF({ ...f, name: x.target.value })} /></label>
       {e.kind !== "person" && <label>Icon <select value={f.unit_type} onChange={(x) => setF({ ...f, unit_type: x.target.value })}>
@@ -114,6 +119,7 @@ function ObjectiveForm({ state, id, onOps }: { state: WorldState; id: string; on
     <div className="form">
       <div className="kv"><b>{o.name}</b></div>
       <div className="kv">{o.kind}{o.resource ? ` · ${o.resource}` : ""} · importance {o.importance}</div>
+      {!!o.feeds?.length && <div className="kv">supplies {o.feeds.map((f) => state.factions[f]?.name ?? f).join(", ")}</div>}
       <label>Status <select value={o.status} onChange={(x) => onOps([{ op: "set_objective", id, fields: { status: x.target.value } }], `objective ${id} ${x.target.value}`)}>
         <option>intact</option><option>damaged</option><option>destroyed</option></select></label>
     </div>

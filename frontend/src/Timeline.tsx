@@ -2,11 +2,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import type maplibregl from "maplibre-gl";
 import type { Place, StepInfo, WorldState } from "./types";
 
-export type DayEvent = { kind: "battle" | "strike" | "change" | "event" | "political"; text: string; full: string; lat: number; lon: number; score: number };
+export type DayEvent = { kind: "battle" | "strike" | "change" | "event" | "political" | "covert"; text: string; full: string; lat: number; lon: number; score: number };
 
 const KIND: Record<DayEvent["kind"], { color: string; label: string }> = {
   battle: { color: "#b3261e", label: "Battle" }, strike: { color: "#d9730d", label: "Strike" },
   change: { color: "#1d5fa8", label: "Front" }, event: { color: "#7b3fa0", label: "Event" }, political: { color: "#2f7d4f", label: "Politics" },
+  covert: { color: "#2b2b3a", label: "Covert" },
 };
 const MAX_EVENTS = 6;
 const sum = (o: Record<string, number> | undefined) => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
@@ -21,6 +22,10 @@ export function significantEvents(art: Record<string, any>, state: WorldState | 
   for (const o of art.outcomes ?? []) {
     const short = o.edited ? o.text : o.mechanics ?? o.text;
     if (o.type === "battle") add("battle", 10 + sum(o.losses) / 100 + (o.result === "attacker_won" ? 3 : 0), short, o.text, ...((o.pos ?? []) as [number, number]));
+    else if (o.type === "special" && o.result !== "secret" && o.result !== "miss" && o.result !== "failed" && o.result !== "empty_position") {
+      const s = { nuclear: 60, biological: 45, strike: 7, neutral_hit: 9, sabotage: 7 }[o.kind as string] ?? 4;
+      add(["nuclear", "biological", "strike"].includes(o.kind) ? "strike" : o.kind === "neutral_hit" ? "political" : "covert", s, short, o.text, ...((o.pos ?? []) as [number, number]));
+    } else if (o.type === "neighbour") add("political", { war_over: 80, declare_war: 50 }[o.result as string] ?? 11, o.text, o.text, ...((o.pos ?? []) as [number, number]));
     else if (o.type === "strike" && o.result === "hit") add("strike", 4 + sum(o.unit_losses) / 20, short, o.text, ...((o.pos ?? []) as [number, number]));
     else if (o.type === "diplomacy" && ["sanctions", "border_closure", "mobilise", "exposed"].includes(o.result)) {
       const cap = state.factions[o.factions?.[0]]?.capital;
@@ -30,7 +35,7 @@ export function significantEvents(art: Record<string, any>, state: WorldState | 
   }
   for (const k of (art.key_moments ?? []) as string[]) {   // written by the engine: "X passed from A to B", "X (F) is no longer combat-effective"
     const obj = k.includes(" passed from ") && Object.values(state.objectives).find((o) => k.startsWith(o.name + " passed from "));
-    const ent = k.endsWith("no longer combat-effective") && Object.values(state.entities).find((e) => k.startsWith(`${e.name} (${e.faction})`));
+    const ent = (k.endsWith("no longer combat-effective") || k.includes(") was ")) && Object.values(state.entities).find((e) => k.startsWith(`${e.name} (${e.faction})`));
     const at = obj || ent;
     if (at) add("change", 20, k, k, at.position.lat, at.position.lon);
   }

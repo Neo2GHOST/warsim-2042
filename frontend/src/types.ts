@@ -15,6 +15,7 @@ export type Entity = {
   path: [number, number][]; destination?: LatLon | null; activity: string; strength: Strength;
   role?: string | null; significant: boolean; task?: string | null; merge_into?: string | null;
   off_map_region?: string | null; notes: string;
+  base?: string | null; ammo?: number | null;   // total war rules
 };
 
 export type Marker = {
@@ -26,7 +27,7 @@ export type Marker = {
 
 export type Objective = {
   id: string; name: string; kind: string; resource?: string | null; position: LatLon;
-  importance: number; status: "intact" | "damaged" | "destroyed"; description: string;
+  importance: number; status: "intact" | "damaged" | "destroyed"; description: string; feeds?: string[];
 };
 
 export type KnowledgeItem = {
@@ -48,6 +49,11 @@ export type WorldState = {
   entities: Record<string, Entity>;
   markers: Record<string, Marker>;
   objectives: Record<string, Objective>;
+  extended?: boolean;
+  wars?: string[][];
+  pressure?: Record<string, { level: number; score: number; losses: number; ground: number }>;
+  arsenal?: Record<string, Record<string, number>>;
+  influence?: Record<string, Record<string, number>>;
 };
 
 export type WorldBase = {
@@ -71,6 +77,8 @@ export type StepInfo = { step_no: number; date_from: string; date_to: string; da
 
 export const MARKER_GROUPS: Record<string, string[]> = {
   "strikes": ["missile_strike", "artillery_fire"],
+  "nuclear & biological": ["nuclear_strike", "biological_attack"],
+  "covert actions": ["sabotage", "recruitment"],
   "air & drones": ["air_sortie", "drone_activity"],
   "naval": ["naval_track"],
   "fires & explosions": ["fire", "explosion", "accident"],
@@ -94,13 +102,13 @@ export const TERRAIN_COLORS: Record<string, string> = {
 export const MARKER_TYPES = [
   "missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "fire", "destroyed_target",
   "military_casualties", "civilian_casualties", "battle", "explosion", "accident", "epidemic", "contamination",
-  "refugees", "weather", "political", "other",
+  "refugees", "weather", "political", "other", "nuclear_strike", "biological_attack", "sabotage", "recruitment",
 ] as const;
 
-export const TRAJECTORY_TYPES = new Set(["missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "refugees"]);
+export const TRAJECTORY_TYPES = new Set(["nuclear_strike", "biological_attack", "missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "refugees"]);
 
 export const ACTIVITIES = ["holding", "moving", "advancing", "attacking", "defending", "retreating", "resupplying",
   "hiding", "patrolling", "negotiating", "destroyed"];
 
-export const ENTITY_KINDS = ["unit", "detachment", "person", "convoy", "ship", "air_group", "drone_group", "civilian_group"];
+export const ENTITY_KINDS = ["unit", "detachment", "person", "convoy", "ship", "air_group", "drone_group", "civilian_group", "base"];
 export const ECHELONS = ["none", "battalion", "regiment", "brigade", "division", "corps", "army", "army_group", "fleet", "command"];

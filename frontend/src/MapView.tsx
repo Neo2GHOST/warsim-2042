@@ -355,7 +355,8 @@ export default function MapView(p: Props) {
       for (const o of Object.values(state.objectives)) {
         const el = objectiveIcon(o);
         el.addEventListener("mouseenter", () => showTooltip([o.position.lon, o.position.lat],
-          `<b>${esc(o.name)}</b><br>${esc(o.kind)}${o.resource ? ": " + esc(o.resource) : ""} · ${esc(o.status)}`));
+          `<b>${esc(o.name)}</b><br>${esc(o.kind)}${o.resource ? ": " + esc(o.resource) : ""} · ${esc(o.status)}`
+          + (o.feeds?.length ? `<br>supplies ${o.feeds.map((f) => esc(state.factions[f]?.name ?? f)).join(", ")}` : "")));
         el.addEventListener("mouseleave", hideTooltip);
         el.addEventListener("click", (ev) => { ev.stopPropagation(); props.current.onSelect({ type: "objective", id: o.id }); });
         htmlMarkers.current.push(new maplibregl.Marker({ element: el }).setLngLat([o.position.lon, o.position.lat]).addTo(map));
@@ -385,12 +386,15 @@ export default function MapView(p: Props) {
 
     if (layers.units) {
       for (const e of Object.values(state.entities)) {
-        if (!visibleEntity(e) || e.off_map_region) continue;
+        if (!visibleEntity(e) || e.off_map_region || e.base) continue;   // units inside a base or headquarters: see its tooltip
         const el = entityIcon(e, viewer, state.factions, iconSize(), props.current.iconStyle);
         if (selection?.type === "entity" && selection.id === e.id) el.classList.add("selected");
         el.addEventListener("mouseenter", () => showTooltip(mk.getLngLat().toArray(),
           `<b>${esc(e.name)}</b><br>${esc(state.factions[e.faction]?.name ?? e.faction)} · ${esc(e.echelon)} · ${esc(e.activity)}`
-          + `<br>${esc(e.near_anchor ?? "")}` + (e.kind !== "person" ? `<br>${e.strength.personnel} pers · ${e.strength.vehicles} veh · morale ${Math.round(e.strength.morale * 100)}%` : `<br>${esc(e.role ?? "")}`)));
+          + `<br>${esc(e.near_anchor ?? "")}` + (e.kind !== "person" ? `<br>${e.strength.personnel} pers · ${e.strength.vehicles} veh · morale ${Math.round(e.strength.morale * 100)}%` : `<br>${esc(e.role ?? "")}`)
+          + (e.ammo != null ? `<br>${e.ammo} ready` : "")
+          + Object.values(state.entities).filter((x) => x.base === e.id && x.activity !== "destroyed").map((x) =>
+            `<br>⌂ ${esc(x.name)} (${x.strength.personnel}${x.ammo != null ? `, ${x.ammo} ready` : ""})`).join("")));
         el.addEventListener("mouseleave", hideTooltip);
         el.addEventListener("click", (ev) => { ev.stopPropagation(); props.current.onSelect({ type: "entity", id: e.id }); });
         const ax = Number(el.dataset.anchorX ?? 13), ay = Number(el.dataset.anchorY ?? 13);
@@ -441,7 +445,7 @@ export default function MapView(p: Props) {
     const feats: GeoJSON.Feature[] = [];
     for (const m of Object.values(state.markers)) {
       if (!visibleMarker(m) || !m.path || m.path.length < 2) continue;
-      const coords = m.type === "missile_strike" || m.type === "artillery_fire"
+      const coords = ["missile_strike", "artillery_fire", "nuclear_strike", "biological_attack"].includes(m.type)
         ? arc(m.path[0], m.path[m.path.length - 1], 0.18)
         : m.path.map(([la, lo]) => [lo, la] as [number, number]);
       feats.push({ type: "Feature", properties: { color: markerColor(m.type), opacity: props.current.markerOpacity(m) },

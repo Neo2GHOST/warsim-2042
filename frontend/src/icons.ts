@@ -81,6 +81,10 @@ const MARKER_GLYPH: Record<string, { color: string; svg: string }> = {
   refugees: { color: "#6d6d9e", svg: `<path d="M3 10 H14 M10 5 L15 10 L10 15" stroke="#fff" stroke-width="2.5" fill="none"/>` },
   weather: { color: "#4f87b8", svg: `<path d="M5 13 a4 4 0 0 1 2-7 a5 5 0 0 1 9 2 a3 3 0 0 1-1 5 Z" fill="#fff"/>` },
   political: { color: "#9a6b2f", svg: `<rect x="4" y="5" width="12" height="2" fill="#fff"/><rect x="5" y="8" width="2" height="7" fill="#fff"/><rect x="9" y="8" width="2" height="7" fill="#fff"/><rect x="13" y="8" width="2" height="7" fill="#fff"/><rect x="3" y="15" width="14" height="2" fill="#fff"/>` },
+  nuclear_strike: { color: "#111", svg: `<path d="M8.5 17 L9 11 H11 L11.5 17 Z" fill="#ffd36a"/><path d="M3 10 C2 6 6 2.5 10 3 C14 2.5 18 6 17 10 C15 12 5 12 3 10 Z" fill="#ffd36a"/><rect x="6" y="16" width="8" height="1.6" fill="#ffd36a"/>` },
+  biological_attack: { color: "#3f6b12", svg: `<circle cx="10" cy="6.4" r="3.1" stroke="#fff" stroke-width="1.6" fill="none"/><circle cx="6.8" cy="12" r="3.1" stroke="#fff" stroke-width="1.6" fill="none"/><circle cx="13.2" cy="12" r="3.1" stroke="#fff" stroke-width="1.6" fill="none"/><circle cx="10" cy="10" r="1.5" fill="#fff"/>` },
+  sabotage: { color: "#2b2b3a", svg: `<circle cx="9" cy="12" r="4.6" fill="#fff"/><path d="M12 8.5 L14.5 6 M14.5 6 l2 -.5 M14.5 6 l.6 -2" stroke="#fff" stroke-width="1.5"/>` },
+  recruitment: { color: "#8a4a1f", svg: `<circle cx="8" cy="7" r="2.6" fill="#fff"/><path d="M3.5 15.5 Q4 10.5 8 10.5 Q12 10.5 12.5 15.5 Z" fill="#fff"/><path d="M15 6 v5 M12.5 8.5 h5" stroke="#fff" stroke-width="1.6"/>` },
   other: { color: "#666", svg: `<circle cx="10" cy="10" r="4" fill="#fff"/>` },
 };
 
@@ -99,7 +103,7 @@ export function markerIcon(m: Marker, opacity = 1): HTMLElement {
   return el;
 }
 
-const OBJ_LETTER: Record<string, string> = { resource: "R", energy: "E", dam: "D", port: "P", rail_hub: "J", silo: "S", strait: "K", city: "C", other: "O" };
+const OBJ_LETTER: Record<string, string> = { resource: "R", energy: "E", dam: "D", port: "P", rail_hub: "J", silo: "S", strait: "K", city: "C", refinery: "F", water: "W", other: "O" };
 
 export function objectiveIcon(o: Objective): HTMLElement {
   const el = document.createElement("div");

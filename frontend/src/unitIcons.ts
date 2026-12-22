@@ -7,6 +7,8 @@ import type { Entity, Faction } from "./types";
 export const UNIT_TYPES = [
   "armor", "mechanized", "motorized", "infantry", "marines", "airborne", "artillery", "rocket_artillery",
   "air_defense", "recon", "engineers", "hq", "supply", "partisans", "civilian", "ship", "air", "drone",
+  "air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike", "missile_medium", "missile_long",
+  "saboteur", "collaborator",
 ] as const;
 export type UnitType = (typeof UNIT_TYPES)[number];
 
@@ -125,6 +127,53 @@ const drone = (x: number, y: number, k = 1) => g(x, y, k,
   + `<circle cx="4" cy="4" r="3.3" ${S}/><circle cx="16" cy="4" r="3.3" ${S}/><circle cx="4" cy="12" r="3.3" ${S}/><circle cx="16" cy="12" r="3.3" ${S}/>`
   + `<rect x="7.5" y="5.5" width="5" height="5" rx="1" ${S}/>`);
 
+// ---- total war units
+const hangar = (x: number, y: number, k = 1) => g(x, y, k,
+  `<path d="M0.5 12 V6 Q9 -3 17.5 6 V12 Z" ${S}/><path d="M4 12 V7.5 H14 V12" ${S}/><path d="M7.3 7.5 V12 M10.7 7.5 V12" stroke="#1b1d21" stroke-width=".8"/>`);
+
+const runway = (x: number, y: number, k = 1) => g(x, y, k,
+  `<path d="M0.5 6 L5 0.5 H40 L35.5 6 Z" ${S}/><path d="M7 3.2 H12 M16 3.2 H21 M25 3.2 H30 M33 3.2 H36" stroke="#1b1d21" stroke-width="1.1"/>`);
+
+const missile = (x: number, y: number, k = 1) => g(x, y, k,
+  `<path d="M2 18 V6 Q2 2.5 4.5 0.5 Q7 2.5 7 6 V18 Z" ${S}/><path d="M2 13 L-0.5 18 H2 Z M7 13 L9.5 18 H7 Z" ${S}/><path d="M2 7 H7" stroke="#1b1d21" stroke-width=".9"/>`);
+
+/** Launcher truck with one missile raised; `long` = bigger missile and longer truck. */
+const launcher = (x: number, y: number, k: number, long: boolean) => g(x, y, k,
+  `<path d="M${long ? 1 : 3} 13 L${long ? 26 : 20} 1.5" stroke="#1b1d21" stroke-width="${long ? 6.4 : 5}"/><path d="M${long ? 1 : 3} 13 L${long ? 26 : 20} 1.5" stroke="#fff" stroke-width="${long ? 4.2 : 3}"/>`
+  + `<path d="M${long ? "25 -1.6 L31.5 -1 L27.5 4.4" : "19 -0.8 L24.5 -0.5 L21 4"} Z" ${S}/>`
+  + `<rect x="0.5" y="12" width="${long ? 25 : 20}" height="4" ${S}/><path d="M${long ? 25.5 : 20.5} 9 h4.5 l3 3.5 v3.5 h-7.5 Z" ${S}/>`
+  + [4, 9, ...(long ? [14, 19] : [15]), long ? 29 : 24].map((cx) => `<circle cx="${cx}" cy="17.5" r="2.2" ${S}/>`).join(""));
+
+const bomb = (x: number, y: number, k = 1) => g(x, y, k,
+  `<path d="M1 2.5 Q1 0.5 3.5 0.5 H8 Q12 2.5 8 4.5 H3.5 Q1 4.5 1 2.5 Z" ${S}/><path d="M1.5 1 L-1.5 -0.3 V5.3 L1.5 4 Z" ${S}/>`);
+
+/** High-altitude aircraft: very long straight wings. */
+const glider = (x: number, y: number, k = 1) => g(x, y, k,
+  `<path d="M17 0.5 L18.7 6 L34 8.6 V10.4 L18.6 9.8 L18 15.5 L21.5 17 V18 H12.5 V17 L16 15.5 L15.4 9.8 L0 10.4 V8.6 L15.3 6 Z" ${S}/>`);
+
+/** Fixed-wing UAV with a tail boom. */
+const uav = (x: number, y: number, k = 1) => g(x, y, k,
+  `<path d="M12 0.5 Q14 0.5 14 4 L24 6 V8 L14 7.5 V13 L17.5 14 V15.5 H6.5 V14 L10 13 V7.5 L0 8 V6 L10 4 Q10 0.5 12 0.5 Z" ${S}/><circle cx="12" cy="3" r="1" ${D}/>`);
+
+const eye = (x: number, y: number, k = 1) => g(x, y, k,
+  `<path d="M0.5 5 Q7 -2.5 13.5 5 Q7 12.5 0.5 5 Z" ${S}/><circle cx="7" cy="5" r="2.4" ${D}/><circle cx="6.2" cy="4.2" r=".7" fill="#fff"/>`);
+
+/** Man in a hood with a charge. */
+const saboteur = (x: number, y: number, k = 1) => g(x, y, k,
+  `<path d="M1 18 L2.2 9.5 Q6 7 9.8 9.5 L11 18 Z" fill="#1b1d21" stroke="#fff" stroke-width=".9"/><path d="M2.4 7.5 Q2 0.5 6 0.5 Q10 0.5 9.6 7.5 Q6 10 2.4 7.5 Z" fill="#1b1d21" stroke="#fff" stroke-width=".9"/>`
+  + `<rect x="3.6" y="3.6" width="4.8" height="1.9" rx=".9" fill="#fff"/>`);
+
+const charge = (x: number, y: number, k = 1) => g(x, y, k,
+  `<rect x="0.5" y="4" width="3.2" height="9" ${S}/><rect x="3.7" y="4" width="3.2" height="9" ${S}/><rect x="6.9" y="4" width="3.2" height="9" ${S}/><path d="M0.5 8.5 H10" stroke="#1b1d21" stroke-width="1.6"/>`
+  + `<path d="M5.3 4 Q5.5 0.5 9.5 1" stroke="#1b1d21" stroke-width="1.1" fill="none"/><circle cx="10.4" cy="1" r="1.5" fill="#ffd36a" stroke="#1b1d21" stroke-width=".6"/>`);
+
+/** Civilian half in the dark: works for the other side. */
+const twoFaced = (x: number, y: number, k = 1) => g(x, y, k,
+  `<circle cx="6" cy="4" r="3.5" ${S}/><path d="M6 0.5 A3.5 3.5 0 0 1 6 7.5 Z" ${D}/><path d="M0.8 18 L2 9.5 Q6 7.5 10 9.5 L11.2 18 Z" ${S}/><path d="M6 8.6 Q8.5 8.6 10 9.5 L11.2 18 H6 Z" ${D}/>`);
+
+const waves = (x: number, y: number, k = 1) => g(x, y, k,
+  [3, 6.5, 10].map((r) => `<path d="M${r * 0.7} ${-r * 0.7 + 8} A${r} ${r} 0 0 1 ${r * 0.7} ${r * 0.7 + 8}" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/>`).join(""));
+
 // ------------------------------------------------------------------ compositions in a 44 x 26 box
 const PICTURES: Record<UnitType, () => string> = {
   armor: () => tank(17, 1, 0.78) + tank(10, 5.5, 0.86) + tank(2, 10.5, 0.95),
@@ -145,6 +194,17 @@ const PICTURES: Record<UnitType, () => string> = {
   ship: () => ship(9, 7, 1.15),
   air: () => jet(20, 2, 0.95) + jet(5, 6, 1.05),
   drone: () => drone(3, 2.5, 1.15) + drone(26, 9, 0.75),
+  air_base: () => hangar(3, 2, 1) + jet(24, 1.5, 0.75) + runway(2, 17, 0.98),
+  missile_base: () => missile(8, 2.5, 0.85) + missile(18, 2.5, 0.85) + missile(28, 2.5, 0.85) + `<path d="M4 21.5 H40" stroke="#1b1d21" stroke-width="3.4"/><path d="M5 21.5 H39" stroke="#fff" stroke-width="1.6"/>`,
+  fighter: () => jet(9, 2, 1.35),
+  strike_aircraft: () => jet(2, 2, 1.1) + bomb(28, 6, 1.1) + bomb(28, 15, 1.1),
+  spy_plane: () => glider(1, 2, 0.95) + eye(30, 14, 0.85),
+  uav_recon: () => uav(2, 4, 1.05) + eye(28, 8, 1),
+  uav_strike: () => uav(2, 4, 1.05) + bomb(30, 10.5, 1.1),
+  missile_medium: () => launcher(8, 3.5, 0.98, false),
+  missile_long: () => launcher(4, 4, 0.98, true),
+  saboteur: () => saboteur(8, 3.5, 1.15) + charge(26, 6, 1.15),
+  collaborator: () => twoFaced(10, 3, 1.15) + waves(25, 5, 1.1),
 };
 
 const UNKNOWN_PICTURE = () =>
@@ -206,4 +266,7 @@ export const UNIT_TYPE_LABEL: Record<UnitType, string> = {
   infantry: "Infantry", marines: "Marines", airborne: "Airborne", artillery: "Artillery", rocket_artillery: "Rocket artillery",
   air_defense: "Air defence", recon: "Reconnaissance", engineers: "Engineers", hq: "Headquarters", supply: "Supply / convoy",
   partisans: "Partisans", civilian: "Civilians", ship: "Naval", air: "Aircraft", drone: "Drones",
+  air_base: "Air base", missile_base: "Missile base", fighter: "Fighters", strike_aircraft: "Strike aircraft", spy_plane: "Spy plane",
+  uav_recon: "UAV unit (reconnaissance)", uav_strike: "UAV unit (strike)", missile_medium: "Medium-range missiles",
+  missile_long: "Long-range missiles", saboteur: "Saboteurs", collaborator: "Collaborators",
 };

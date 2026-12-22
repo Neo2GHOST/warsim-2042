@@ -4,6 +4,7 @@ import RunDialog, { type RunParams } from "./RunDialog";
 import AISettings from "./AISettings";
 import PromptsView from "./PromptsView";
 import OrdersEditor from "./OrdersEditor";
+import { UnitLegend, WarSituation } from "./WarPanel";
 import Briefing, { type BriefingData } from "./Briefing";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
 import Timeline, { EventLines, significantEvents } from "./Timeline";
@@ -120,7 +121,7 @@ export default function App() {
   const [newName, setNewName] = useState("Campaign 1");
   const [scenarios, setScenarios] = useState<{ catastrophes: any[]; start_maps: any[] }>({ catastrophes: [], start_maps: [] });
   const [newCat, setNewCat] = useState("catastrophe_F.yaml");
-  const [newMap, setNewMap] = useState("start_dnieper_line.yaml");
+  const [newMap, setNewMap] = useState("start_total_war.yaml");
   const [iconStyle, setIconStyle] = useState<IconStyle>(() => (localStorage.getItem("warsim.iconStyle") as IconStyle) || "pictorial");
   useEffect(() => { localStorage.setItem("warsim.iconStyle", iconStyle); }, [iconStyle]);
 
@@ -664,6 +665,7 @@ export default function App() {
               </select></label>}
               <p className="muted small">A side sees its own forces exactly and the enemy only as contacts (dashed, faded by confidence, circle = uncertainty). Grey hexes are outside its sight.</p>
             </section>
+            {!viewer && <WarSituation state={state} />}
             <section>
               <h3>Layers</h3>
               {(Object.keys(layers) as (keyof Layers)[]).map((k) => (
@@ -694,6 +696,7 @@ export default function App() {
               {factions.filter((f) => Object.values(state.owner).includes(f.id)).map((f) => (
                 <div key={f.id} className="legend"><span className="swatch" style={{ background: f.color }} /> {f.name}</div>
               ))}
+              <UnitLegend />
             </section>
             <section>
               <h3>Beyond the map ({offMap.length})</h3>

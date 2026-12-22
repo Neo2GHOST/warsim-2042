@@ -2,9 +2,11 @@ import { useState } from "react";
 import type { WorldState } from "./types";
 
 const TYPES = ["hold", "defend", "move", "attack", "strike", "resupply"];
+const SPECIAL = ["recon", "patrol", "sabotage", "hide", "recruit", "send_team", "rebase"];   // total war rules
 const DIRS = new Set(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]);
 
 export function fmtTarget(o: any): string {
+  if (o.target_objective || o.target_base) return o.target_objective ?? o.target_base;
   if (o.target_unit && String(o.target_unit).startsWith("C-")) return o.target_unit;
   const t = o.target;
   if (!t) return o.target_unit ?? "";
@@ -46,12 +48,15 @@ export default function OrdersEditor({ faction, od, state, onSave, onCancel }: {
   const save = () => {
     const orders: any[] = [];
     for (const [i, r] of rows.entries()) {
-      const p = parseTarget(r.target);
+      const goal = r.target.trim();
+      const site = state.objectives[goal] ? goal : undefined;
+      const base = r.type === "rebase" ? goal : undefined;
+      const p = site || base ? { target: null, target_unit: null } : parseTarget(r.target);
       if (typeof p === "string") { setError(`${r.unit}: ${p}`); return; }
       if ((r.type === "move") && !p.target) { setError(`${r.unit}: a move needs a target place`); return; }
-      if ((r.type === "attack" || r.type === "strike") && !p.target_unit && !p.target) { setError(`${r.unit}: ${r.type} needs a contact (C-xxxx) or a place`); return; }
+      if ((r.type === "attack" || r.type === "strike") && !site && !p.target_unit && !p.target) { setError(`${r.unit}: ${r.type} needs a contact (C-xxxx) or a place`); return; }
       const old = byUnit.get(r.unit) ?? {};
-      orders.push({ ...old, id: old.id ?? `${faction}-e${i + 1}`, issuer: old.issuer ?? `${faction}-user`, recipients: [r.unit],
+      orders.push({ ...old, target_objective: site, target_base: base, warhead: r.type === "strike" ? old.warhead : undefined, id: old.id ?? `${faction}-e${i + 1}`, issuer: old.issuer ?? `${faction}-user`, recipients: [r.unit],
         type: r.type, objective: r.objective, target: p.target, target_unit: p.target_unit });
     }
     onSave({ ...(od ?? { faction, communications: [], public_statements: [] }), faction, orders });
@@ -64,7 +69,7 @@ export default function OrdersEditor({ faction, od, state, onSave, onCancel }: {
         <tbody>{rows.map((r, i) => (
           <tr key={r.unit}>
             <td>{state.entities[r.unit]?.name ?? r.unit}</td>
-            <td><select value={r.type} onChange={(e) => set(i, { type: e.target.value })}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></td>
+            <td><select value={r.type} onChange={(e) => set(i, { type: e.target.value })}>{[...TYPES, ...(state.extended ? SPECIAL : [])].map((t) => <option key={t}>{t}</option>)}</select></td>
             <td><input list={`contacts-${faction}`} value={r.target} placeholder="Chuhuiv, NE 5 · C-1a2b · 49.9, 36.4"
               onChange={(e) => set(i, { target: e.target.value })} style={{ width: 220 }} /></td>
             <td><input value={r.objective} onChange={(e) => set(i, { objective: e.target.value })} style={{ width: "100%", minWidth: 260 }} /></td>
@@ -73,6 +78,7 @@ export default function OrdersEditor({ faction, od, state, onSave, onCancel }: {
       </table>
       <datalist id={`contacts-${faction}`}>
         {contacts.map((k) => <option key={k.id} value={k.id}>{k.name} (confidence {Math.round(k.confidence * 100)}%)</option>)}
+        {state.extended && Object.values(state.objectives).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
       </datalist>
       <p className="muted small">Target: a place name (optionally “, NE 5” = 5 km north-east of it), coordinates “lat, lon”, or a contact id of this side (C-xxxx). Contacts listed are those known at the end of this step.</p>
       {error && <p className="bad">{error}</p>}
