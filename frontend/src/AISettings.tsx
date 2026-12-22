@@ -16,6 +16,24 @@ const ROLE_HELP: Record<string, string> = {
   default: "Any other role",
 };
 
+/** Settings of the model the game was tuned with: Gemma 26B in LM Studio (Bionic) on a GPU with 24 GB. */
+const RECOMMENDED: [string, string, string][] = [
+  ["Model", "google/gemma-4-26b-a4b-qat", "quantization Q4_0, a 15.6 GB file"],
+  ["Context length", "60160", "shared by all tasks, about 15k tokens for each"],
+  ["Parallel tasks (max concurrent predictions)", "4", "the same number as parallel in the table below"],
+  ["GPU offload", "all layers", "the whole model in GPU memory"],
+  ["KV cache in GPU memory", "on", ""],
+  ["Unified KV cache", "on", "tasks share the context, so a long one can take more than its part"],
+  ["K and V cache type", "F16", "not quantized"],
+  ["Flash attention", "on", ""],
+  ["Evaluation batch size", "1024", ""],
+  ["Physical batch size", "1120", ""],
+  ["Keep model in memory, mmap", "on", ""],
+  ["CPU threads", "12", "depends on your processor"],
+  ["Speculative decoding", "off", ""],
+  ["Thinking (effort below)", "none", "set by the game; thinking is 3 to 5 times slower with little gain"],
+];
+
 export default function AISettings({ onClose, notify }: { onClose: () => void; notify: (t: string, k?: "ok" | "warn" | "err") => void }) {
   const [cfg, setCfg] = useState<any>(null);
   const [hasKey, setHasKey] = useState<Record<string, boolean>>({});
@@ -68,12 +86,21 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
           <b>Which model is enough?</b> At least 14B (billion parameters), ideally more than 25B. Smaller models often give orders
           that make no sense or answers the game cannot use.
           <p><b>Bigger is also slower.</b> On a local GPU, large models can slow the game down considerably, so the speed of the GPU and the size of its
-            memory (VRAM) matter too. The whole model has to fit into VRAM; if it does not, the game will be very slow. A 26B model needs about 18 GB.</p>
+            memory (VRAM) matter too. The whole model has to fit into VRAM; if it does not, the game will be very slow. A 26B model with the settings below needs a GPU with 24 GB.</p>
           Test only checks the connection; <b>Can it play?</b> tries the model on every task of the game (one to several minutes) and estimates how long one step will take.
+          <details>
+            <summary><b>Recommended settings for a GPU with 24 GB:</b> 4 parallel tasks, context 60k tokens in total (15k per task)</summary>
+            <table className="grid">
+              <tbody>{RECOMMENDED.map(([k, v, note]) => <tr key={k}><td>{k}</td><td><b>{v}</b></td><td className="muted small">{note}</td></tr>)}</tbody>
+            </table>
+            <p>Set these values when you load the model in LM Studio (Bionic); the names there can differ slightly. If no model is loaded, the game loads it
+              with the context and parallel tasks from the table below. A model that is already loaded stays as it is. With less GPU memory, lower
+              the number of tasks and the context together, and keep about 15k tokens per task.</p>
+          </details>
         </div>
         <h4>Providers</h4>
         <table className="grid">
-          <thead><tr><th>name</th><th>type</th><th>base URL</th><th>model</th><th>key env</th><th>JSON</th><th>effort</th><th>parallel</th><th>key</th><th></th></tr></thead>
+          <thead><tr><th>name</th><th>type</th><th>base URL</th><th>model</th><th>key env</th><th>JSON</th><th>effort</th><th>parallel</th><th title="Tokens shared by all parallel tasks; used when the game loads the model in LM Studio">context</th><th>key</th><th></th></tr></thead>
           <tbody>{Object.entries(cfg.providers as Record<string, any>).map(([n, p]) => (
             <tr key={n}>
               <td><b>{n}</b></td>
@@ -87,6 +114,7 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
               <td>{p.type !== "anthropic" && <select value={p.reasoning_effort ?? ""} onChange={(e) => setProv(n, "reasoning_effort", e.target.value || undefined)}>
                 <option value="">-</option><option>none</option><option>low</option><option>medium</option><option>high</option></select>}</td>
               <td><input type="number" min={1} max={16} value={p.max_concurrency ?? 2} onChange={(e) => setProv(n, "max_concurrency", Number(e.target.value))} style={{ width: 46 }} /></td>
+              <td>{p.engine === "lmstudio" && <input type="number" min={4096} step={64} value={p.context_length ?? 60160} onChange={(e) => setProv(n, "context_length", Number(e.target.value))} style={{ width: 70 }} />}</td>
               <td>{p.type === "anthropic" ? <span className="muted small">env / ant login</span> : <span className="nowrap">
                 <input type="password" placeholder={hasKey[n] ? "•••• set" : "none"} value={keys[n] ?? ""} onChange={(e) => setKeys({ ...keys, [n]: e.target.value })} style={{ width: 80 }} />
                 <button onClick={() => saveKey(n)}>set</button></span>}</td>

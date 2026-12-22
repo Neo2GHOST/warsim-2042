@@ -6,7 +6,10 @@ providers:
     engine: lmstudio                # the game loads the model itself with the context below
     base_url: http://localhost:1235/v1
     model: google/gemma-4-26b-a4b-qat   # smaller alternative: google/gemma-4-12b-qat (about 14 GB GPU memory)
-    context_length: 40960           # shared by the parallel requests; 26B then needs about 18 GB of GPU memory
+    # Recommended for 24 GB of GPU memory: 4 parallel tasks that share a context of 60k tokens (15k each).
+    # The game uses these values when it loads the model itself; a model that is already loaded stays as it is.
+    context_length: 60160           # shared by the parallel requests
+    load: {eval_batch_size: 1024, flash_attention: true, offload_kv_cache_to_gpu: true}
     json_mode: json_schema          # LM Studio enforces the schema, so wrong ids and places cannot appear
     reasoning_effort: none          # thinking made the model 3-5x slower with little gain
     max_concurrency: 4

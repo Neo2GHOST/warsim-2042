@@ -212,3 +212,17 @@ def test_run_stops_when_models_are_unavailable(monkeypatch, tmp_path):
     cfg["providers"]["lmstudio"]["base_url"] = "http://127.0.0.1:9/v1"
     problems = check_providers(cfg, agents_mod.ROLES)
     assert problems and "lmstudio" in problems[0]
+
+
+def test_lm_studio_loads_the_recommended_settings(monkeypatch):
+    import httpx
+    from warsim.ai import llm
+    from warsim.ai.config import load_config
+    p, sent = load_config()["providers"]["lmstudio"], []
+    req = httpx.Request("GET", "http://test")
+    monkeypatch.setattr(llm.httpx, "get", lambda *a, **k: httpx.Response(200, json={"models": [{"key": p["model"], "loaded_instances": []}]}, request=req))
+    monkeypatch.setattr(llm.httpx, "post", lambda url, json, **k: sent.append(json) or httpx.Response(200, json={}, request=req))
+    llm.ensure_loaded("lmstudio", p, max_age_s=0)
+    llm._loaded_at.clear()
+    assert sent == [{"model": p["model"], "context_length": 60160, "parallel": 4, "eval_batch_size": 1024,
+                     "flash_attention": True, "offload_kv_cache_to_gpu": True}]

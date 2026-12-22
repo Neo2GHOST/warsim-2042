@@ -95,7 +95,9 @@ To generate new days as intended, the game needs a language model. Without one, 
 
 1. Install [LM Studio](https://lmstudio.ai/) and download a model. The game is tuned for `google/gemma-4-26b-a4b-qat`.
 2. Start the LM Studio server. The game expects port **1235**; either set that port in LM Studio or change the address in **⚙ AI**.
-3. In **⚙ AI** press **Can it play?** The game tries the model on every task and tells you whether it is good enough.
+3. On a GPU with 24 GB, load the model with **4 parallel tasks** and a **context of 60k tokens** in total (about 15k per task). The complete
+   settings are listed in **⚙ AI** under *Recommended settings*. If no model is loaded, the game loads it with 4 tasks and this context.
+4. In **⚙ AI** press **Can it play?** The game tries the model on every task and tells you whether it is good enough.
 
 ![AI settings with the result of the exam](docs/images/ai.jpg)
 
@@ -103,7 +105,7 @@ To generate new days as intended, the game needs a language model. Without one, 
 |---|---|
 | under 14B | not recommended: orders and battle results often make no sense |
 | 14B to 25B | the minimum |
-| over 25B | recommended; Gemma 26B needs about 18 GB of GPU memory and takes about a minute per step on an RTX 4090 |
+| over 25B | recommended; Gemma 26B with the recommended settings needs a GPU with 24 GB and takes about a minute per step on an RTX 4090 |
 
 A larger model is also slower. The whole model has to fit into the memory of your GPU (VRAM); if it does not, the game will be very slow.
 The exam estimates how long one step will take.

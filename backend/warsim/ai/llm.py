@@ -163,7 +163,8 @@ def ensure_loaded(pname: str, p: dict, key: str | None = None, max_age_s: float 
             if m is None:
                 raise LLMError(f"{pname}: LM Studio has no model {p['model']!r}")
             if not m.get("loaded_instances"):
-                body = {"model": p["model"], "context_length": p.get("context_length", 40960), "parallel": p.get("max_concurrency", 4)}
+                body = {"model": p["model"], "context_length": p.get("context_length", 60160), "parallel": p.get("max_concurrency", 4),
+                        **(p.get("load") or {})}
                 res = httpx.post(root + "/load", json=body, headers=h, timeout=300)
                 if res.status_code >= 400:
                     raise LLMError(f"{pname}: LM Studio could not load {p['model']} (not enough free GPU memory?): {res.text[:300]}")
