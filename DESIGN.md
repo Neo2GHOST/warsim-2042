@@ -527,7 +527,7 @@ V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connect
 - Značky klíčových momentů s popisem při najetí, kliknutím skok.
 - Tlačítko **Edit this step** otevře úpravy a logiku z 3.2; **Restore discarded future** obnoví poslední zahozenou budoucnost z koše.
 
-**Současný stav:** záložka Timeline je seznam dní, nejnovější nahoře. Pod vybraným dnem je nejvýš 6 nejvýznamnějších událostí s místem na mapě; od každé vede čára k tomuto místu. Nově vygenerovaný den se vybere sám. Vodorovný pruh dní zůstal jen v prezentačním režimu.
+**Současný stav:** záložka Timeline je seznam dní, nejnovější nahoře. Pod vybraným dnem je nejvýš 6 nejvýznamnějších událostí s místem na mapě; od každé vede čára k tomuto místu. Na nově vygenerovaný den se přepne samo, jen když je otevřená záložka Timeline (nebo prezentační režim) a zobrazený dosud nejnovější den. Jinak zůstane zobrazený den, tlačítko Timeline bliká a dny, které uživatel ještě nezobrazil, jsou podbarvené, dokud je neprojde. Ikony jednotek projdou trasu zobrazeného dne, 5 s stojí v konečné poloze a pohyb se opakuje. Vodorovný pruh dní zůstal jen v prezentačním režimu.
 
 ### 6.5 Dialog Run
 

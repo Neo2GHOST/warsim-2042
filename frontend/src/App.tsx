@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type RunStatus } from "./api";
 import RunDialog, { type RunParams } from "./RunDialog";
 import AISettings from "./AISettings";
@@ -24,6 +24,14 @@ const DEFAULT_TOOL: Tool = {
   mode: "select", owner: "DNU", terrain: "forest", control: "grey", radius: 0, markerType: "fire",
   entity: { faction: "DNU", kind: "unit", name: "", echelon: "brigade", symbol: "SFGPUCI----H---", unit_type: "infantry" },
 };
+
+const MOVE_MS = 1200;   // movement of the icons within the shown day; repeated after a pause (MapView)
+
+/** Days the user has not shown yet, kept per campaign: `last` = newest day known here, later ones are new. */
+const seenKey = (campaign: string) => `warsim.days.${campaign}`;
+function readDays(campaign: string): { last: number; unseen: number[] } | null {
+  try { return JSON.parse(localStorage.getItem(seenKey(campaign)) ?? "null"); } catch { return null; }
+}
 
 type Tab = "timeline" | "view" | "inspect" | "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "intel" | "agents" | "edits" | "entities" | "factions";
 
@@ -61,7 +69,14 @@ export default function App() {
   const [run, setRun] = useState<RunStatus | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [animateMs, setAnimateMs] = useState(0);
+  const playMs = Math.max(300, 3200 / speed);   // one day of the playback
+  const animateMs = playing ? playMs * 0.8 : MOVE_MS;
+  const [unseen, setUnseen] = useState<Set<number>>(new Set());
+  const [blink, setBlink] = useState(false);
+  const target = useRef(0);      // day shown or being loaded
+  const newest = useRef(0);
+  const navSeq = useRef(0);      // a later choice of a day wins over one still loading
+  const timelineShown = useRef(false);
   const [hiddenMarkers, setHiddenMarkers] = useState<Set<string>>(new Set());
   const [beliefsOf, setBeliefsOf] = useState<string | null>(null);
   const [split, setSplit] = useState(false);
@@ -123,6 +138,16 @@ export default function App() {
     window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), kind === "err" ? 7000 : 3500);
   };
 
+  /** Remember which days are new; the shown one is not. `fresh` = generated again under a known number. */
+  const noteDays = useCallback((name: string, last: number, shown: number, fresh: number[] = []) => {
+    const old = readDays(name);
+    const list = new Set([...(old?.unseen ?? []), ...fresh]);
+    for (let n = (old?.last ?? last) + 1; n <= last; n++) list.add(n);
+    const left = [...list].filter((n) => n <= last && n !== shown);
+    localStorage.setItem(seenKey(name), JSON.stringify({ last, unseen: left }));
+    setUnseen(new Set(left));
+  }, []);
+
   const refreshCampaign = useCallback(async (name: string, keepStep?: number) => {
     const c = await api.campaign(name);
     setMeta(c.meta);
@@ -130,14 +155,17 @@ export default function App() {
     setTrash(c.trash);
     const last = c.steps[c.steps.length - 1]?.step_no ?? 0;
     const s = keepStep !== undefined ? Math.min(keepStep, last) : last;
+    navSeq.current++;
+    newest.current = last;
+    target.current = s;
+    noteDays(name, last, s);
     setStep(s);
-    setAnimateMs(0);
     setState(await api.state(name, s));
     api.artifacts(name, 0).then((a) => setBriefing(a.briefing ?? null)).catch(() => setBriefing(null));
     setEdits(await api.edits(name, s));
     setArtifacts(await api.artifacts(name, s));
     if (c.run) setRun(c.run);
-  }, []);
+  }, [noteDays]);
 
   const openCampaign = async (name: string) => {
     setCampaign(name);
@@ -155,11 +183,15 @@ export default function App() {
   // keep the shown day visible in the list (and in the strip of the presentation mode)
   useEffect(() => {
     document.querySelectorAll(".day.current, .tick.current").forEach((el) => el.scrollIntoView({ block: "nearest", inline: "nearest" }));
-  }, [step, steps.length, tab, present]);
+  }, [step, tab, present]);
+
+  timelineShown.current = tab === "timeline" || present;   // the presentation mode has its own strip of days
+  useEffect(() => { if (tab === "timeline") setBlink(false); }, [tab, campaign]);
 
   const createCampaign = async () => {
     try {
       await api.createCampaign(newName.trim(), newCat, newMap);
+      localStorage.removeItem(seenKey(newName.trim()));
       setCampaigns(await api.campaigns());
       await openCampaign(newName.trim());
       notify(`Campaign "${newName.trim()}" created`);
@@ -168,11 +200,20 @@ export default function App() {
     }
   };
 
-  const goStep = async (s: number, animate = 0) => {
+  const goStep = async (s: number) => {
     if (!campaign) return;
+    const seq = ++navSeq.current;
+    target.current = s;
     setHoverEvent(null);
-    const [st, ed, art] = await Promise.all([api.state(campaign, s), api.edits(campaign, s), api.artifacts(campaign, s)]);
-    setAnimateMs(animate);
+    let st, ed, art;
+    try {
+      [st, ed, art] = await Promise.all([api.state(campaign, s), api.edits(campaign, s), api.artifacts(campaign, s)]);
+    } catch (e) {
+      if (seq === navSeq.current) { target.current = step; setPlaying(false); notify(String((e as Error).message), "err"); }
+      return;
+    }
+    if (seq !== navSeq.current) return;
+    noteDays(campaign, newest.current, s);
     setStep(s);
     setState(st);
     setEdits(ed);
@@ -193,33 +234,66 @@ export default function App() {
 
   useEffect(() => {
     if (!campaign || !run?.running) return;
-    let lastSeen = run.last_step;
-    const id = window.setInterval(async () => {
+    let lastSeen = run.last_step, busy = false, live = true;
+    const poll = async () => {
       const s = await api.runStatus(campaign);
-      setRun(s);
+      if (!live) return;
+      if (s.running) setRun(s);   // the end is set last: it stops this polling
       if (s.last_step !== lastSeen || !s.running) {
-        lastSeen = s.last_step;
+        const isNew = s.last_step !== lastSeen, seenBefore = lastSeen;
         const c = await api.campaign(campaign);
+        if (!live) return;
+        lastSeen = s.last_step;
         setSteps(c.steps);
         setTrash(c.trash);
-        // always show the newest day, unless a text or orders of the shown day are being edited
-        if (s.last_step !== null && !document.querySelector("textarea.bigtext, .orders-editor")) {
-          const [st, art] = await Promise.all([api.state(campaign, s.last_step), api.artifacts(campaign, s.last_step)]);
-          setPlaying(false);
-          setAnimateMs(600);
-          setHoverEvent(null);
-          setEdits([]);
-          setStep(s.last_step);
-          setState(st);
-          setArtifacts(art);
+        const before = newest.current;
+        newest.current = c.steps[c.steps.length - 1]?.step_no ?? 0;
+        const made = s.last_step;
+        if (made !== null && isNew) {
+          // go on to the new day only from the newest one with the timeline open; otherwise the user picks the days.
+          // The shown day itself was generated again: load it anew.
+          const again = target.current === made;
+          const follow = (again || (timelineShown.current && target.current === before))
+            && !document.querySelector("textarea.bigtext, .orders-editor");
+          if (follow) {
+            const seq = ++navSeq.current;
+            target.current = made;
+            try {
+              const [st, art, tr] = await Promise.all([api.state(campaign, made), api.artifacts(campaign, made), api.tracks(campaign)]);
+              if (!live) return;
+              if (seq === navSeq.current) {
+                noteDays(campaign, newest.current, made);
+                setTracks(tr);
+                setHoverEvent(null);
+                setEdits([]);
+                setStep(made);
+                setState(st);
+                setArtifacts(art);
+              } else noteDays(campaign, newest.current, target.current, [made]);
+            } catch (e) {
+              if (seq === navSeq.current) target.current = before;
+              newest.current = before;   // the next poll tries again
+              lastSeen = seenBefore;
+              throw e;
+            }
+          } else {
+            noteDays(campaign, newest.current, target.current, [made]);
+            if (!timelineShown.current) setBlink(true);
+          }
         }
       }
       if (!s.running) {
+        setRun(s);
         window.clearInterval(id);
         notify(s.error ? `Run failed: ${s.error}` : `Run ${s.stop_reason}: ${s.done_steps} step(s)`, s.error ? "err" : "ok");
       }
+    };
+    const id = window.setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try { await poll(); } catch { /* the server did not answer: try again next time */ } finally { busy = false; }
     }, 700);
-    return () => window.clearInterval(id);
+    return () => { live = false; window.clearInterval(id); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campaign, run?.running]);
 
@@ -228,8 +302,7 @@ export default function App() {
     if (!playing) return;
     const last = steps[steps.length - 1]?.step_no ?? 0;
     if (step >= last) { setPlaying(false); return; }
-    const ms = Math.max(150, 1600 / speed);
-    const id = window.setTimeout(() => goStep(step + 1, ms * 0.8), ms);
+    const id = window.setTimeout(() => goStep(step + 1), playMs);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, step, speed, steps]);
@@ -418,7 +491,7 @@ export default function App() {
           {!run?.running && <><button className="hide-present" onClick={() => undoRedo("undo")} title="Undo (Ctrl+Z)">↶</button>
           <button className="hide-present" onClick={() => undoRedo("redo")} title="Redo (Ctrl+Y)">↷</button></>}
           {trash.steps > 0 && trash.after_step === (steps[steps.length - 1]?.step_no ?? -1) && !run?.running && <button onClick={async () => {
-            try { await api.restoreTrash(campaign); await refreshCampaign(campaign); notify("Discarded future restored"); }
+            try { await api.restoreTrash(campaign); localStorage.removeItem(seenKey(campaign)); await refreshCampaign(campaign); notify("Discarded future restored"); }
             catch (e) { notify(String((e as Error).message), "err"); }
           }}>Restore discarded future ({trash.steps})</button>}
         </>}
@@ -437,7 +510,7 @@ export default function App() {
               <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} beliefsOf={beliefsOf}
                 layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                 onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} tracks={tracks} trackOpacity={trackOpacity} camera={cam1} onMap={setMap}
+                hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} step={step} dayKey={`${campaign}:${step}`} tracks={tracks} trackOpacity={trackOpacity} camera={cam1} onMap={setMap}
                 onCamera={split ? (c) => setCam2({ ...c, seq: Date.now() }) : undefined} />
               {split && <div className="maplabel">{viewer ? (state.factions[viewer]?.name ?? state.entities[viewer]?.name) : "Truth (God)"}</div>}
             </div>
@@ -446,7 +519,7 @@ export default function App() {
                 <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer2} beliefsOf={null}
                   layers={layers} tool={{ ...tool, mode: "select" }} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                   onOps={() => notify("Edit on the left map", "warn")} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                  hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} tracks={tracks} trackOpacity={trackOpacity} camera={cam2}
+                  hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} step={step} dayKey={`${campaign}:${step}`} tracks={tracks} trackOpacity={trackOpacity} camera={cam2}
                   onCamera={(c) => setCam1({ ...c, seq: Date.now() })} />
                 <div className="maplabel">{viewer2 ? state.factions[viewer2]?.name : "Truth (God)"}</div>
               </div>
@@ -485,7 +558,7 @@ export default function App() {
         {playControls}
         <div className="ticks">
           {steps.map((s) => (
-            <span key={s.step_no} className={"tick" + (s.step_no === step ? " current" : "") + (s.key_moments?.length ? " key" : "")}
+            <span key={s.step_no} className={"tick" + (s.step_no === step ? " current" : "") + (s.key_moments?.length ? " key" : "") + (unseen.has(s.step_no) ? " unseen" : "")}
               onClick={() => { setPlaying(false); goStep(s.step_no); }}
               title={`step ${s.step_no}: ${s.date_from} → ${s.date_to}${s.edits ? `, ${s.edits} edit(s)` : ""}`
                 + (s.key_moments?.length ? "\n◆ " + s.key_moments.join("\n◆ ") : "")}>
@@ -510,12 +583,12 @@ export default function App() {
         )}
         {campaign && <div className="tabs" role="tablist">
           {TABS.map(([t, tip]) => (
-            <button key={t} role="tab" aria-selected={tab === t} title={tip || undefined} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
+            <button key={t} role="tab" aria-selected={tab === t} title={tip || undefined} className={tab === t ? "active" : t === "timeline" && blink ? "blink" : ""} onClick={() => setTab(t)}>{t}</button>
           ))}
         </div>}
         {campaign && <div className="tabbody">
             {tab === "timeline" && state && (
-              <Timeline steps={steps} step={step} events={dayEvents} hover={hoverEvent} onHover={setHoverEvent}
+              <Timeline steps={steps} step={step} unseen={unseen} events={dayEvents} hover={hoverEvent} onHover={setHoverEvent}
                 onPick={(s) => { setPlaying(false); goStep(s); }} onFly={(e) => setFlyTo({ lat: e.lat, lon: e.lon, seq: Date.now() })}>
                 {playControls}
               </Timeline>

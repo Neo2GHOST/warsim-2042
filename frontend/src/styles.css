@@ -73,6 +73,12 @@ tr.undone { color: #aaa; text-decoration: line-through; }
 .days-head { position: sticky; top: -8px; margin: -8px -10px 6px; padding: 8px 10px 6px; background: #faf9f6; border-bottom: 1px solid #e6e3d8; z-index: 1; }
 .day { border-bottom: 1px solid #ebe8de; scroll-margin-top: 48px; }
 .day.current { background: #eaf0f8; border-radius: 4px; padding-bottom: 6px; }
+.day.unseen { background: #fff1c9; }
+.day-new { margin-left: auto; color: #8a5a00; font-size: 11px; font-weight: 600; }
+.tick.unseen small { background: #ffe39a; }
+.tabs button.blink { background: #ffd566; border-color: #c98a00; color: #3d2c00; animation: tab-blink 1s ease-in-out infinite alternate; }
+@keyframes tab-blink { to { background: #fff; } }
+@media (prefers-reduced-motion: reduce) { .tabs button.blink { animation: none; } }
 .day-row { display: flex; gap: 8px; width: 100%; border: 0; background: none; padding: 5px 6px; text-align: left; font-variant-numeric: tabular-nums; }
 .day-key { color: #b3261e; }
 .day-ev { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: calc(100% - 12px); margin: 3px 6px 0;
