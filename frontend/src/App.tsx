@@ -65,7 +65,7 @@ export default function App() {
   // M5: editing texts and orders of a step
   const [editOrders, setEditOrders] = useState<string | null>(null);
   const [editText, setEditText] = useState<{ key: string; text: string } | null>(null);
-  const [rerunAI, setRerunAI] = useState(false);
+  const [rerunAI, setRerunAI] = useState(true);
   const [briefing, setBriefing] = useState<BriefingData | null>(null);
   const [briefingBusy, setBriefingBusy] = useState(false);
   const [present, setPresent] = useState(false);
@@ -612,7 +612,7 @@ export default function App() {
                           if (await saveArtifact("outcomes", outs)) setEditText(null);
                         }}>Save</button><button onClick={() => setEditText(null)}>Cancel</button></span>
                     ) : <>{o.text}{o.edited && <span className="badge">✎</span>}</>}</td>
-                    <td className="muted">{o.p !== undefined ? `p=${o.p}${o.R !== undefined ? ` R=${o.R}` : ""}` : ""}</td>
+                    <td className="muted">{o.p !== undefined ? `p=${o.p}${o.R !== undefined ? ` R=${o.R}` : ""}` : ""}{o.decided_by === "god" && <div title={o.reason}>God{o.against_dice ? " (against the dice)" : ""}: {o.reason}</div>}</td>
                     <td>{editText?.key !== `out:${i}` && <button className="tiny" disabled={run?.running} onClick={() => setEditText({ key: `out:${i}`, text: o.text })}>✎</button>}</td></tr>
                 ))}</tbody>
               </table>
@@ -674,13 +674,22 @@ export default function App() {
               {artifacts.weather && <p><b>Weather:</b> {artifacts.weather.type} ({artifacts.weather.season}), movement ×{artifacts.weather.move}, fire ×{artifacts.weather.fire}</p>}
               {artifacts.events?.length ? (
                 <table className="grid">
-                  <thead><tr><th>event</th><th>text</th><th>roll / p</th></tr></thead>
+                  <thead><tr><th>event</th><th>text</th><th>source</th></tr></thead>
                   <tbody>{artifacts.events.map((ev: any, i: number) => (
                     <tr key={i} className="link" onClick={() => setFlyTo({ lat: ev.lat, lon: ev.lon, seq: Date.now() })}>
-                      <td>{ev.label}</td><td>{ev.text}</td><td className="muted">{ev.roll} / {ev.p}</td></tr>
+                      <td>{ev.label}</td><td>{ev.text}</td><td className="muted">{ev.author === "ai" ? `AI, ${ev.severity}${ev.unit ? `, affects ${state?.entities[ev.unit]?.name ?? ev.unit}` : ""}` : `${ev.roll} / ${ev.p}`}</td></tr>
                   ))}</tbody>
                 </table>
               ) : <p className="muted">No random events in this step.</p>}
+              {Object.keys(artifacts.minor_states ?? {}).length > 0 && <>
+                <h4>States outside the war</h4>
+                {Object.entries(artifacts.minor_states as Record<string, any>).map(([f, d]) => (
+                  <div key={f} className="small">
+                    <p><span className="swatch" style={{ background: state?.factions[f]?.color }} /> <b>{state?.factions[f]?.name ?? f}</b> <span className="muted">({d.author})</span>: {d.intent}</p>
+                    <ul>{d.actions.map((a: any, i: number) => <li key={i}><b>{a.type.replace("_", " ")}</b>{a.toward && ` → ${state?.factions[a.toward]?.name ?? a.toward}`}{a.exposed && " (uncovered)"}: {a.description}</li>)}
+                      {d.public_statements.map((s: any, i: number) => <li key={`s${i}`}>Statement: “{s.text}”</li>)}</ul>
+                  </div>
+                ))}</>}
             </div>
           )}
           {tab === "briefing" && meta && (

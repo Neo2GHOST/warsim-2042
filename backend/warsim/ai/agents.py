@@ -1,22 +1,29 @@
-"""AI agents for one step (M3): faction Leader + Staff (orders), God Adjudicator (per active sector) and
-Chronicler. Every agent falls back to the rule-based stand-in when it fails, so a run never stops on AI errors."""
+"""AI agents for one step: Leader + Staff of each side, the world (events), the minor states, and God (Judge of
+battles, Adjudicator per active sector, intelligence officers, Chronicler). Allowed ids and places are written into
+the JSON schema of every call, so a server that enforces the schema cannot answer with a wrong reference. Every
+agent falls back to the rules when it fails, so a run never stops on AI errors."""
 from __future__ import annotations
 
 import json
-import math
+import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from ..core.schemas import LatLon, Marker, WorldState
+from ..core.schemas import WorldState
 from ..core.world import WorldBase, haversine_km
 from ..engine.factions_rule import faction_orders as rule_orders
-from ..engine.rules import enemies_of, unit_type
+from ..engine.adjudicate import GOD_LOSS, day_factor
+from ..engine.rules import COMBAT_TYPES, FIRE_RANGE, SPEED, enemies_of, unit_type
+from ..engine.world_events import ACTION_TYPES, EFFECTS, EVENT_MARKERS, SEVERITY, THEMES, draw_slots, pick_minors, to_event
 from . import prompts as P
 from .llm import LLMResult, call_json
 
-ORDER_TYPES = ["hold", "defend", "move", "attack", "strike", "resupply"]
+ROLES = ["faction.leader", "faction.staff", "faction.minor", "world.events", "god.judge", "god.adjudicator", "god.intel",
+         "god.chronicler"]
+SUPPLY_CRITICAL = 1.5   # days
+MARCH_KM = 110          # places offered as march targets of a unit
+OFFSET_KM = 15          # largest offset from a named place
 DIRS = ["", "N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-SENSOR_KM = 45          # M3 primitive fog of war: enemies within this distance of own units are known
 MARKER_TYPES_AI = ["fire", "explosion", "refugees", "civilian_casualties", "destroyed_target", "accident", "weather", "other"]
 
 
@@ -24,52 +31,64 @@ def _s(t: str, **kw) -> dict:
     return {"type": "string", **kw}
 
 
-LEADER_SCHEMA = {
-    "type": "object", "additionalProperties": False,
-    "required": ["assessment", "directives", "public_statements", "diplomacy", "notebook_update"],
-    "properties": {
-        "assessment": _s(""),
-        "directives": {"type": "array", "items": _s("")},
-        "public_statements": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                              "required": ["medium", "text"], "properties": {"medium": _s(""), "text": _s("")}}},
-        "diplomacy": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                      "required": ["to", "text"], "properties": {"to": _s(""), "text": _s("")}}},
-        "notebook_update": _s(""),
-    },
-}
+def _enum(*v) -> dict:
+    return {"type": "string", "enum": list(dict.fromkeys(v))}
 
-STAFF_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["orders"],
-    "properties": {"orders": {"type": "array", "items": {
-        "type": "object", "additionalProperties": False,
-        "required": ["unit_id", "type", "objective", "target_anchor", "dir", "km", "target_unit", "conditions"],
-        "properties": {
-            "unit_id": _s(""), "type": {"type": "string", "enum": ORDER_TYPES}, "objective": _s(""),
-            "target_anchor": _s(""), "dir": {"type": "string", "enum": DIRS}, "km": {"type": "number"},
-            "target_unit": _s(""), "conditions": _s(""),
-        }}}},
-}
 
-ADJ_SCHEMA = {
-    "type": "object", "additionalProperties": False,
-    "required": ["engagements", "markers", "unit_effects", "sector_summary", "key_moment", "key_moment_text"],
-    "properties": {
-        "engagements": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                        "required": ["id", "casualty_factor", "narrative"],
-                        "properties": {"id": _s(""), "casualty_factor": {"type": "number"}, "narrative": _s("")}}},
-        "markers": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                    "required": ["type", "anchor", "dir", "km", "label", "description", "civilian_casualties"],
-                    "properties": {"type": {"type": "string", "enum": MARKER_TYPES_AI}, "anchor": _s(""),
-                                   "dir": {"type": "string", "enum": DIRS}, "km": {"type": "number"},
-                                   "label": _s(""), "description": _s(""), "civilian_casualties": {"type": "integer"}}}},
-        "unit_effects": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                         "required": ["unit_id", "morale_delta", "supply_days_delta", "vehicles_lost_pct", "reason"],
-                         "properties": {"unit_id": _s(""), "morale_delta": {"type": "number"},
-                                        "supply_days_delta": {"type": "number"}, "vehicles_lost_pct": {"type": "number"},
-                                        "reason": _s("")}}},
-        "sector_summary": _s(""), "key_moment": {"type": "boolean"}, "key_moment_text": _s(""),
-    },
-}
+def _obj(**props) -> dict:
+    return {"type": "object", "additionalProperties": False, "required": list(props), "properties": props}
+
+
+def _arr(items: dict) -> dict:
+    return {"type": "array", "items": items}
+
+
+NUM, INT = {"type": "number"}, {"type": "integer"}
+
+
+def leader_schema(others: list[str]) -> dict:
+    return _obj(assessment=_s(""), directives=_arr(_s("")), public_statements=_arr(_obj(medium=_s(""), text=_s(""))),
+                diplomacy=_arr(_obj(to=_enum(*others), text=_s(""))), notebook_update=_s(""))
+
+
+def staff_schema(options: dict[str, dict]) -> dict:
+    """One required entry per unit; each unit can only choose what it can really do (see AIAgents._options)."""
+    units = {}
+    for uid, o in options.items():
+        kinds = [_obj(type=_enum(*o["stay"]), objective=_s(""))]
+        if o["move"]:
+            kinds.append(_obj(type=_enum("move"), objective=_s(""), target_anchor=_enum(*o["move"]), dir=_enum(*DIRS), km=NUM))
+        for t in ("attack", "strike"):
+            if o[t]:
+                kinds.append(_obj(type=_enum(t), objective=_s(""), target_unit=_enum(*o[t])))
+        units[uid] = {"anyOf": kinds} if len(kinds) > 1 else kinds[0]
+    return _obj(orders=_obj(**units))
+
+
+def adj_schema(eids: list[str], units: list[str], places: list[str]) -> dict:
+    return _obj(
+        engagements=_obj(**{e: _obj(narrative=_s(""), casualty_factor=NUM) for e in eids}),
+        markers=_arr(_obj(type=_enum(*MARKER_TYPES_AI), anchor=_enum(*places or ["(none)"]), dir=_enum(*DIRS), km=NUM,
+                          label=_s(""), description=_s(""), civilian_casualties=INT)),
+        unit_effects=_arr(_obj(unit_id=_enum(*units), morale_delta=NUM, supply_days_delta=NUM, vehicles_lost_pct=NUM, reason=_s(""))),
+        sector_summary=_s(""), key_moment={"type": "boolean"}, key_moment_text=_s(""))
+
+
+JUDGE_SCHEMA = _obj(reason=_s(""), winner=_enum("attacker", "defender"), attacker_loss_pct=NUM, defender_loss_pct=NUM, retreat_km=NUM)
+
+
+def world_schema(slots: list[dict]) -> dict:
+    return _obj(**{s["id"]: _obj(
+        title=_s(""), description=_s(""), place=_enum(*s["places"]), marker=_enum(*EVENT_MARKERS),
+        affected_unit=_enum(*([] if s["must_affect"] else [""]), *s["units"]),
+        effect=_enum(*(x for x in EFFECTS if not s["must_affect"] or x not in ("none", "objective_damaged"))), severity=_enum(*SEVERITY),
+        affected_objective=_enum("", *s["objectives"]), civilian_casualties=INT) for s in slots})
+
+
+def minor_schema(others: list[str]) -> dict:
+    return _obj(intent=_s(""), actions=_arr(_obj(type=_enum(*ACTION_TYPES), toward=_enum("", *others), description=_s(""))),
+                public_statement=_s(""), notebook_update=_s(""))
+
 
 INTEL_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["report"],
@@ -85,6 +104,11 @@ CHRON_SCHEMA = {
 
 def _table(rows: list[list], header: list[str]) -> str:
     return "\n".join(["|".join(header)] + ["|".join(str(x) for x in r) for r in rows])
+
+
+def _prose(text: str) -> str:
+    """Narrative without schema leftovers such as "Key_moment: false" that small models append."""
+    return re.sub(r"\s*\(?\b(key_moment|casualty_factor)\b.*$", "", text, flags=re.I | re.S).strip()
 
 
 class AIAgents:
@@ -139,7 +163,42 @@ class AIAgents:
                 out[f] = od
         return out
 
-    def _situation(self, world: WorldBase, state: WorldState, f: str, prev_chronicle: str) -> tuple[str, dict, dict]:
+    @staticmethod
+    def _messages(state: WorldState, f: str) -> str:
+        rows = [m for m in state.messages if m.get("to") == f][-6:]
+        return "\n".join(f"- {m['date']} from {m['from']} ({m['channel']}): {m['text']}" for m in rows) or "(none)"
+
+    @staticmethod
+    def _named_places(world: WorldBase, own, known) -> list[dict]:
+        """Places that appear in the locations of units and contacts: the directives refer to them."""
+        texts = [e.near_anchor or "" for e in own] + [world.describe(k.position.lat, k.position.lon) for k in known]
+        names = dict.fromkeys(t.split(" of ")[-1].lower() for t in texts)
+        return [world.by_name[n] for n in names if n in world.by_name]
+
+    @staticmethod
+    def _options(world: WorldBase, state: WorldState, own: dict, known: dict, places: list[str], days: float) -> tuple[dict[str, dict], str]:
+        """What every unit can really do this turn, with distances worked out by code (models guess them badly)."""
+        opts, rows = {}, []
+        named = [p["name"] for p in AIAgents._named_places(world, own.values(), known.values())]
+        for u in own.values():
+            t = unit_type(u, state)
+            if u.kind == "person":
+                opts[u.id] = {"stay": ["hold"], "move": [], "attack": [], "strike": []}
+                continue
+            near = sorted((haversine_km(u.position.lat, u.position.lon, k.position.lat, k.position.lon), k.id) for k in known.values())
+            reach = SPEED.get(t, 25) * max(days, 1) * 1.2 + 10
+            o = {"stay": ["hold", "defend", "resupply"], "move": named + [p["name"] for d, p in sorted(
+                ((haversine_km(u.position.lat, u.position.lon, p["lat"], p["lon"]), p) for p in map(world.place, places)),
+                key=lambda x: x[0]) if d <= max(MARCH_KM, reach)][:45],
+                 "attack": [i for d, i in near if d <= reach][:8] if t in COMBAT_TYPES else [],
+                 "strike": [i for d, i in near if d <= FIRE_RANGE[t]][:8] if t in FIRE_RANGE else []}
+            opts[u.id] = o
+            can = "; ".join(f"{k}: {', '.join(o[k])}" for k in ("attack", "strike") if o[k]) or "no contact close enough to attack or strike"
+            rows.append([u.id, ", ".join(f"{i} {d:.0f} km" for d, i in near[:3]) or "none", can,
+                         "SUPPLY CRITICAL" if u.strength.supply_days < SUPPLY_CRITICAL else "ok"])
+        return opts, _table(rows, ["unit", "nearest contacts", "possible", "supply"])
+
+    def _situation(self, world: WorldBase, state: WorldState, f: str, prev_chronicle: str) -> tuple[str, dict, dict, list[str]]:
         enemies = enemies_of(state, f)
         own = [e for e in state.entities.values() if e.faction == f and e.activity != "destroyed" and not e.off_map_region]
         # only this side's own knowledge (design 2.5): contacts with confidence and age, possibly false
@@ -163,78 +222,61 @@ class AIAgents:
         def held(p: dict) -> str:
             o = state.owner.get(world.cell_of(p["lat"], p["lon"]))
             return state.factions[o].short if o in state.factions else "-"
-        place_rows = [[p["name"], held(p)] for _, p in places[:70]]
+        # places named in unit, contact and objective locations come first: the agents talk about them
+        named = self._named_places(world, own, known)
+        listed = {p["name"]: p for p in named + [p for _, p in places[:70]]}
+        place_rows = [[n, held(p)] for n, p in listed.items()]
         obj_rows = [[o.name, o.kind, o.status, state.owner.get(world.cell_of(o.position.lat, o.position.lon), "-"),
                      world.describe(o.position.lat, o.position.lon)] for o in state.objectives.values()]
         text = (f"DATE: {state.date}\nYOU ARE: {state.factions[f].name} ({f}). ENEMIES: {', '.join(sorted(enemies)) or 'none'}\n"
                 f"YOUR NOTEBOOK (your own plan from earlier turns): {state.notebooks.get(f, '(empty: first turn)')}\n"
                 f"LAST TURN (public chronicle): {prev_chronicle or '(start of the war)'}\n"
+                f"MESSAGES YOU RECEIVED:\n{self._messages(state, f)}\n"
                 f"YOUR INTELLIGENCE REPORT: {state.intel_reports.get(f, '(none)')}\n\n"
                 f"OWN UNITS:\n{_table(own_rows, ['id', 'name', 'type', 'echelon', 'location', 'activity', 'personnel', 'vehicles', 'morale', 'supply_days'])}\n\n"
                 f"KNOWN ENEMY UNITS (your contacts; positions are estimates, old or low-confidence contacts may be wrong or false):\n"
                 f"{_table(foe_rows, ['contact', 'name', 'type', 'location', 'uncertainty', 'estimate', 'confidence', 'last seen', 'source']) if foe_rows else '(none reported)'}\n\n"
                 f"OBJECTIVES:\n{_table(obj_rows, ['name', 'kind', 'status', 'held by', 'location'])}\n\n"
                 f"PLACES (use these names):\n{_table(place_rows, ['name', 'held by'])}")
-        return text, {e.id: e for e in own}, {k.id: k for k in known}
+        return text, {e.id: e for e in own}, {k.id: k for k in known}, [r[0] for r in place_rows]
 
     def _one_faction(self, world: WorldBase, state: WorldState, f: str, days: float, prev_chronicle: str) -> dict | None:
-        situation, own, known = self._situation(world, state, f, prev_chronicle)
+        situation, own, known, places = self._situation(world, state, f, prev_chronicle)
+        options, option_table = self._options(world, state, own, known, places, days)
         static = P.FICTION
         campaign = self._campaign_block(state)
         fname = state.factions[f].name
         card = next((c["text"] for c in self.briefing.get("factions", []) if c["id"] == f), "")
         role = P.LEADER.format(faction_name=fname) + (f"\nYOUR STATE (briefing): {card}" if card else "")
         lead = call_json(self.cfg, "faction.leader", [static, campaign, role],
-                         situation + f"\n\nTASK: Give your directives for the next {days:g} day(s).", LEADER_SCHEMA,
+                         situation + f"\n\nTASK: Give your directives for the next {days:g} day(s).", leader_schema([x for x in state.factions if x != f]),
                          faction=f, log=self._log)
         directives = lead.data if lead.ok else {"assessment": "", "directives": ["Hold the line and keep forces supplied."],
                                                   "public_statements": [], "diplomacy": [], "notebook_update": ""}
-        valid_places = {p["name"].lower() for p in world.gazetteer}
-
-        def check(d: dict) -> list[str]:
-            errs, seen = [], set()
-            for o in d["orders"]:
-                uid = o["unit_id"]
-                if uid not in own:
-                    errs.append(f"unit_id {uid!r} is not one of your units")
-                    continue
-                if uid in seen:
-                    errs.append(f"unit {uid} has more than one order")
-                seen.add(uid)
-                if o["type"] in ("attack", "strike") and o["target_unit"] not in known:
-                    errs.append(f"{uid}: target_unit {o['target_unit']!r} is not in KNOWN ENEMY UNITS")
-                if o["type"] == "move" and o["target_anchor"].lower() not in valid_places:
-                    errs.append(f"{uid}: target_anchor {o['target_anchor']!r} is not a known place name")
-            return errs
-
         staff_task = (situation + "\n\nLEADER'S DIRECTIVES:\n" + json.dumps(
             {k: directives.get(k) for k in ("assessment", "directives")}, ensure_ascii=False)
+            + f"\n\nOPTIONS (computed, reliable):\n{option_table}"
             + f"\n\nTASK: Write one order for each unit in OWN UNITS for the next {days:g} day(s).")
         staff = call_json(self.cfg, "faction.staff", [static, campaign, P.STAFF.format(faction_name=fname)], staff_task,
-                          STAFF_SCHEMA, faction=f, validate=check, log=self._log)
-        if not staff.ok and not staff.data:
+                          staff_schema(options), faction=f, log=self._log)
+        if not staff.ok:
             self.notes.append(f"{f}: staff agent failed: {staff.error}")
             return None
         orders, n = [], 0
-        for o in (staff.data or {}).get("orders", []):
-            if o["unit_id"] not in own:
-                continue
-            if o["type"] in ("attack", "strike") and o["target_unit"] not in known:
-                continue
-            target = None
-            if o["target_unit"] in known:   # a contact: aim at its believed position
-                t = known[o["target_unit"]]
-                target = {"lat": t.position.lat, "lon": t.position.lon}
-            elif o["target_anchor"] and o["target_anchor"].lower() in valid_places:
+        for uid, o in staff.data["orders"].items():
+            target, tid = None, o.get("target_unit")
+            if tid:   # a contact: aim at its believed position
+                target = {"lat": known[tid].position.lat, "lon": known[tid].position.lon}
+            elif o["type"] == "move":
                 target = {"anchor": world.place(o["target_anchor"])["name"]}
-                if o["dir"] and o["km"]:
-                    target.update(dir=o["dir"], km=max(0.0, min(float(o["km"]), 60.0)))
-            if o["type"] == "move" and not target:
-                continue
+                if o["dir"] and o["km"] > 0:
+                    near = {**target, "dir": o["dir"], "km": min(float(o["km"]), OFFSET_KM)}
+                    if world.base_terrain(world.cell_of(*world.resolve(near))) not in ("sea", "lake"):
+                        target = near
             n += 1
-            orders.append({"id": f"{f}-o{n:02d}", "issuer": f"{f}-staff", "recipients": [o["unit_id"]], "type": o["type"],
-                           "objective": o["objective"], "target": target, "target_unit": o["target_unit"] or None,
-                           "timing": "", "means": "", "conditions": o["conditions"], "transmission": "radio_encrypted"})
+            orders.append({"id": f"{f}-o{n:02d}", "issuer": f"{f}-staff", "recipients": [uid], "type": o["type"],
+                           "objective": o["objective"], "target": target, "target_unit": tid or None,
+                           "timing": "", "means": "", "conditions": "", "transmission": "radio_encrypted"})
         if not orders:
             return None
         self.authors[f] = f"{staff.provider}:{staff.model}"
@@ -245,7 +287,85 @@ class AIAgents:
                                       for s in directives.get("public_statements", [])][:2],
                 "directives": directives.get("directives", []), "assessment": directives.get("assessment", ""),
                 "intel_requests": [], "notebook_update": directives.get("notebook_update", "")[:1500],
-                "author": f"ai ({staff.model})" + ("" if staff.ok else " partly repaired")}
+                "author": f"ai ({staff.model})"}
+
+    # ---------------------------------------------------------------- P1 the world and the minor states
+    def world_events(self, world: WorldBase, state: WorldState, days: float, weather: dict, prev_chronicle: str, rng) -> list[dict] | None:
+        """Events nobody controls. Code draws subject and area, the agent invents the event. None = use the event table."""
+        slots = draw_slots(world, state, days, rng)
+        if not slots:
+            return []
+        blocks = []
+        for s in slots:
+            units = "; ".join(f"{u} {state.entities[u].name} ({state.entities[u].faction}, {state.entities[u].activity}, "
+                              f"{state.entities[u].near_anchor})" for u in s["units"]) or "none"
+            objs = "; ".join(f"{o} {state.objectives[o].name} ({state.objectives[o].kind})" for o in s["objectives"]) or "none"
+            held = ", ".join(f"{p} ({state.owner.get(world.cell_of(world.place(p)['lat'], world.place(p)['lon']), 'nobody')})" for p in s["places"])
+            blocks.append(f"{s['id']}: subject = {THEMES[s['theme']]}\n  places (held by): {held}\n  units near: {units}{' (choose one; the event must affect it)' if s['must_affect'] else ''}\n  objectives near: {objs}")
+        recent = "; ".join(e["title"] for e in state.recent_events[-12:]) or "none"
+        user = (f"DATE: {state.date}, next {days:g} day(s). SEASON: {weather['season']}. WEATHER: {weather['type']}.\n"
+                f"LAST TURN: {prev_chronicle or '(start of the war)'}\nRECENT EVENTS (do not repeat): {recent}\n\nSLOTS:\n"
+                + "\n".join(blocks) + "\n\nTASK: write one event for each slot.")
+        r = call_json(self.cfg, "world.events", [P.FICTION, self._campaign_block(state), P.WORLD], user, world_schema(slots), log=self._log)
+        if not r.ok:
+            self.notes.append(f"world agent failed, events come from the table: {r.error[:200]}")
+            return None
+        self.authors["world"] = f"{r.provider}:{r.model}"
+        return [to_event(world, state, s, r.data[s["id"]]) for s in slots]
+
+    def minor_states(self, world: WorldBase, state: WorldState, days: float, prev_chronicle: str, rng) -> dict[str, dict]:
+        """A few states outside the war act each turn: trade, aid, diplomacy, pressure."""
+        campaign = self._campaign_block(state)
+
+        def one(f: str) -> tuple[str, LLMResult]:
+            fac = state.factions[f]
+            user = (f"DATE: {state.date}, next {days:g} day(s).\nLAST TURN (public chronicle): {prev_chronicle or '(start of the war)'}\n"
+                    f"YOUR NOTEBOOK: {state.notebooks.get(f, '(empty: first turn)')}\nMESSAGES YOU RECEIVED:\n{self._messages(state, f)}\n\n"
+                    f"TASK: decide for {fac.name} ({f}).")
+            return f, call_json(self.cfg, "faction.minor", [P.FICTION, campaign, P.MINOR.format(faction_name=fac.name, description=fac.description)],
+                                user, minor_schema([x for x in state.factions if x != f]), faction=f, log=self._log)
+        out = {}
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for f, r in ex.map(one, pick_minors(state, days, rng)):
+                if not r.ok:
+                    self.notes.append(f"{f}: minor state agent failed: {r.error[:200]}")
+                    continue
+                d = r.data
+                out[f] = {"intent": d["intent"], "actions": [a for a in d["actions"] if a["type"] != "nothing" and a["toward"]][:2], "notebook_update": d["notebook_update"][:1200],
+                          "public_statements": [{"by": f, "medium": "statement", "text": d["public_statement"]}] if d["public_statement"] else [],
+                          "author": f"ai ({r.model})"}
+        return out
+
+    # ---------------------------------------------------------------- P3 God decides the battles
+    def judge_battles(self, c, facts: list[dict]) -> dict[str, dict]:
+        """facts: engine.adjudicate._verdicts. The engine checks the limits; a missing answer leaves the dice in charge."""
+        self.phase(f"P3 God decides {len(facts)} battle(s)")
+        dayk = day_factor(c.days)
+        lim = {k: f"{a * dayk:.1f} to {b * dayk:.1f}" for k, (a, b) in GOD_LOSS.items()}
+
+        def row(e) -> list:
+            s = e.strength
+            return [e.name, e.faction, unit_type(e, c.st), e.activity, s.personnel, s.vehicles, round(s.morale, 2), round(s.fatigue, 2), s.supply_days]
+
+        def one(x: dict) -> tuple[str, LLMResult]:
+            d = x["defender"]
+            head = ["name", "side", "type", "activity", "personnel", "vehicles", "morale", "fatigue", "supply_days"]
+            user = (f"DATE: {c.date}. DURATION: {c.days:g} day(s). WEATHER: {c.weather['type']}. "
+                    f"PLACE: {c.world.describe(d.position.lat, d.position.lon)}. TERRAIN: {x['terrain']}.\n"
+                    f"ATTACKER:\n{_table([row(a) for a in x['attackers']], head)}\nDEFENDER:\n{_table([row(d)], head)}\n"
+                    f"DEFENDER'S SUPPORT WITHIN 12 KM: {', '.join(e.name for e in x['support']) or 'none'}\n"
+                    f"CHANCE OF THE ATTACKER: {x['p']:.0%}. DICE ROLL: {x['roll']:.0%} (the dice favour the "
+                    f"{'attacker' if x['roll'] < x['p'] else 'defender'}).\n"
+                    f"LIMITS: loss of the winner {lim['winner']} percent, loss of the loser {lim['loser']} percent.\nTASK: decide this battle.")
+            return x["id"], call_json(self.cfg, "god.judge", [P.FICTION, P.JUDGE], user, JUDGE_SCHEMA, log=self._log)
+        out = {}
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for tid, r in ex.map(one, facts):
+                if r.ok:
+                    out[tid] = r.data
+                else:
+                    self.notes.append(f"God could not decide the battle of {tid}, the dice decided: {r.error[:200]}")
+        return out
 
     # ---------------------------------------------------------------- P3 adjudication per sector
     def adjudicate(self, c) -> None:
@@ -276,7 +396,11 @@ class AIAgents:
             o["eid"] = f"E{i + 1}"
             units = ", ".join(f"{uid} {c.st.entities[uid].name} ({c.st.entities[uid].faction}) lost {n}"
                               for uid, n in o.get("unit_losses", {}).items() if uid in c.st.entities)
-            lines.append(f"{o['eid']}: {o['type']} near {o.get('place', '')}; result {o['result']} (p={o.get('p')}, roll={o.get('roll')}); "
+            ids = [u for u in o["units"] if u in c.st.entities]
+            sides = [f"{c.st.entities[u].name} ({c.st.entities[u].faction})" for u in ids]
+            lines.append(f"{o['eid']}: {o['type']} near {o.get('place', '')}; {'attacker' if o['type'] == 'battle' else 'firing unit'}: "
+                         f"{', '.join(sides[:-1])}; {'defender' if o['type'] == 'battle' else 'hit unit'}: {sides[-1]}; result {o['result']}"
+                         + (f" because: {o['reason']}" if o.get("reason") else "") + "; "
                          f"engine text: {o['text']} Units and casualties: {units or 'none'}")
         uid_all = {u for o in sec for u in o.get("unit_losses", {})}
         unit_rows = [[u, c.st.entities[u].name, c.st.entities[u].faction, unit_type(c.st.entities[u], c.st),
@@ -292,31 +416,15 @@ class AIAgents:
                 + "\n\nPLACES NEAR THE SECTOR (for markers): " + ", ".join(p["name"] for p in near_places)
                 + "\n\nTASK: adjudicate this sector. Use the engagement ids E1, E2, ... and unit ids from the table.")
 
-        def check(d: dict) -> list[str]:
-            errs = []
-            ids = {o["eid"] for o in sec}
-            for e in d["engagements"]:
-                if e["id"] not in ids:
-                    errs.append(f"unknown engagement id {e['id']}")
-            for u in d["unit_effects"]:
-                if u["unit_id"] not in uid_all:
-                    errs.append(f"unit_effects: {u['unit_id']} is not in this sector")
-            names = {p["name"].lower() for p in near_places}
-            for m in d["markers"]:
-                if m["anchor"].lower() not in names:
-                    errs.append(f"marker anchor {m['anchor']!r} is not in PLACES NEAR THE SECTOR")
-            return errs
-
-        return call_json(self.cfg, "god.adjudicator", [static, campaign, P.ADJUDICATOR], user, ADJ_SCHEMA,
-                         validate=check, log=self._log)
+        return call_json(self.cfg, "god.adjudicator", [static, campaign, P.ADJUDICATOR], user,
+                         adj_schema([o["eid"] for o in sec], sorted(uid_all), [p["name"] for p in near_places]), log=self._log)
 
     def _apply_adjudication(self, c, sec: list[dict], d: dict) -> None:
         by_id = {o["eid"]: o for o in sec}
-        for e in d["engagements"]:
-            o = by_id.get(e["id"])
-            if not o:
-                continue
-            f = max(0.7, min(1.3, float(e["casualty_factor"])))
+        for eid, e in d["engagements"].items():
+            o = by_id[eid]
+            # God has already set the losses of a battle he decided
+            f = 1.0 if o.get("decided_by") == "god" else max(0.7, min(1.3, float(e["casualty_factor"])))
             for uid, lost in list(o.get("unit_losses", {}).items()):
                 ent = c.st.entities.get(uid)
                 if not ent or not lost:
@@ -325,7 +433,7 @@ class AIAgents:
                 ent.strength.personnel = max(0, ent.strength.personnel - delta)
                 o["unit_losses"][uid] = lost + delta
             o["mechanics"] = o["text"]
-            o["text"] = e["narrative"][:600]
+            o["text"] = _prose(e["narrative"])[:600] or o["text"]
             o["casualty_factor"] = f
             m = c.st.markers.get(o.get("marker", ""))
             if m:
@@ -388,7 +496,8 @@ class AIAgents:
     # ---------------------------------------------------------------- P8 chronicle
     def chronicle(self, c, events: list[dict], orders: dict) -> dict | None:
         self.phase("P8 chronicler")
-        outs = [f"- {o['type']}: {o['text']}" for o in c.outcomes if o["type"] in ("battle", "strike", "sector", "friction", "skirmish")]
+        outs = [f"- {o['type']}: {o['text']}" for o in c.outcomes if o["type"] in ("battle", "strike", "sector", "friction", "skirmish", "diplomacy")
+                and o["result"] != "secret"]
         evs = [f"- {e.get('text', e['label'])}" for e in events]
         stmts = [f"- {od['faction']} ({s['medium']}): {s['text']}" for od in orders.values() for s in od.get("public_statements", [])]
         user = (f"DATE: {c.date}. WEATHER: {c.weather['type']} ({c.weather['season']}).\nRESULTS:\n" + ("\n".join(outs) or "- no fighting")

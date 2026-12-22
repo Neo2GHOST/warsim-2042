@@ -144,6 +144,8 @@ class WorldState(Strict):
     knowledge: dict[str, dict[str, KnowledgeItem]] = {}   # observer (faction or entity id) -> contacts
     known_markers: dict[str, list[str]] = {}               # faction -> marker ids it knows about
     intel_reports: dict[str, str] = {}                     # faction -> latest intelligence summary
+    messages: list[dict] = []                              # diplomatic messages: date, from, to, channel, text
+    recent_events: list[dict] = []                         # memory of the world agent: date, theme, title
     entities: dict[str, Entity] = {}
     markers: dict[str, Marker] = {}
     objectives: dict[str, Objective] = {}

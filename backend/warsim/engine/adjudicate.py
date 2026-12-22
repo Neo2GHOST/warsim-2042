@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
+from typing import Callable
 
 import h3
 
@@ -33,6 +34,7 @@ class Ctx:
     mk_n: int = 0
     move_factor: dict[str, float] = field(default_factory=dict)
     cancelled: set[str] = field(default_factory=set)
+    judge: Callable[[list[dict]], dict[str, dict]] | None = None   # God decides battles (ai.agents.judge_battles)
 
     def roll(self, what: str, p: float | None = None) -> float:
         r = self.rng.random()
@@ -233,30 +235,77 @@ def execute_attacks(c: Ctx, attacks: list[dict]) -> None:
     by_target: dict[str, list[str]] = {}
     for a in attacks:
         by_target.setdefault(a["target"], []).append(a["attacker"])
+    verdicts = _verdicts(c, by_target) if c.judge and by_target else {}
     for tid, att_ids in by_target.items():
         d = c.st.entities.get(tid)
         atts = [c.st.entities[i] for i in att_ids if c.st.entities[i].activity != "destroyed"]
         if not d or d.activity == "destroyed" or not atts:
             continue
-        _battle(c, atts, d)
+        _battle(c, atts, d, verdicts.get(tid))
 
 
-def _battle(c: Ctx, atts: list[Entity], d: Entity) -> None:
+# God decides who wins and how much it costs, inside these limits (design 4.2)
+GOD_MIN_P = 0.08                    # no side wins below this chance, whatever God says
+GOD_LOSS = {"winner": (0.3, 6.0), "loser": (1.0, 14.0)}   # percent of personnel per day of fighting
+GOD_RETREAT_KM = (2.0, 15.0)
+
+
+def day_factor(days: float) -> float:
+    return min(days, 4) ** 0.6
+
+
+def _verdicts(c: Ctx, by_target: dict[str, list[str]]) -> dict[str, dict]:
+    """Odds and dice for every battle first, then all battles go to God at the same time."""
+    facts = []
+    for tid, att_ids in by_target.items():
+        d = c.st.entities.get(tid)
+        atts = [c.st.entities[i] for i in att_ids if c.st.entities[i].activity != "destroyed"]
+        if not d or d.activity == "destroyed" or not atts:
+            continue
+        o = _odds(c, atts, d)
+        roll = c.roll(f"battle {'+'.join(a.id for a in atts)} vs {d.id}", o["p"])
+        facts.append({"id": tid, "attackers": atts, "defender": d, "roll": roll, **o})
+    decided = c.judge(facts) if facts else {}
+    return {f["id"]: {**(decided.get(f["id"]) or {}), "p": f["p"], "roll": f["roll"]} for f in facts}
+
+
+def _odds(c: Ctx, atts: list[Entity], d: Entity) -> dict:
     att_cp = sum(combat_power(a, c.st) for a in atts)
     cell = c.world.cell_of(d.position.lat, d.position.lon)
     terr = c.world.terrain_at(cell, c.st.terrain) or "plains"
     mult = DEFENSE.get(terr, 1.0) * (1.2 if d.activity in ("defending", "holding") else 1.0)
     mult *= 1.1 if c.st.control.get(cell) else 1.0
-    support = sum(0.4 * combat_power(f, c.st) for f in c.st.entities.values()
-                  if f.faction == d.faction and f.id != d.id and f.kind != "person" and _dist(f, d) <= 12)
+    helpers = [f for f in c.st.entities.values()
+               if f.faction == d.faction and f.id != d.id and f.kind != "person" and _dist(f, d) <= 12]
+    support = sum(0.4 * combat_power(f, c.st) for f in helpers)
     def_cp = (combat_power(d, c.st) + support) * mult
     R = att_cp / max(def_cp, 0.05)
-    p = R * R / (R * R + 1.3)
-    roll = c.roll(f"battle {'+'.join(a.id for a in atts)} vs {d.id}", p)
+    return {"R": R, "p": R * R / (R * R + 1.3), "terrain": terr, "support": [f for f in helpers if combat_power(f, c.st) > 0]}
+
+
+def _battle(c: Ctx, atts: list[Entity], d: Entity, v: dict | None = None) -> None:
+    """v: odds and dice drawn earlier plus God's decision, if there is one; without it the dice decide."""
+    odds = _odds(c, atts, d)
+    R, p = odds["R"], (v or odds)["p"]
+    roll = v["roll"] if v else c.roll(f"battle {'+'.join(a.id for a in atts)} vs {d.id}", p)
     win = roll < p
-    dayk = min(c.days, 4) ** 0.6
+    dayk = day_factor(c.days)
+    god = v if v and v.get("winner") else None
+    if god:
+        want = god["winner"] == "attacker"
+        overruled = (p if want else 1 - p) < GOD_MIN_P
+        win = not want if overruled else want
     att_pct = c.rng.uniform(1.5, 4.0) * dayk * (0.8 if win else 1.3) / max(R, 0.5) ** 0.3
     def_pct = c.rng.uniform(1.5, 4.0) * dayk * (1.4 if win else 0.7) * min(R, 2.0) ** 0.3
+    if god and not overruled:
+        lim = {side: [x * dayk for x in GOD_LOSS[side]] for side in GOD_LOSS}
+        aw, dw = ("winner", "loser") if win else ("loser", "winner")
+        att_pct = max(lim[aw][0], min(lim[aw][1], float(god["attacker_loss_pct"])))
+        def_pct = max(lim[dw][0], min(lim[dw][1], float(god["defender_loss_pct"])))
+        if win:   # the winner never loses the larger share
+            att_pct = min(att_pct, def_pct)
+        else:
+            def_pct = min(def_pct, att_pct)
     unit_losses = {a.id: _losses(a, min(att_pct, 25), min(att_pct * 1.2, 30)) for a in atts}
     att_lost = sum(unit_losses.values())
     def_lost = _losses(d, min(def_pct, 25), min(def_pct * 1.2, 30))
@@ -267,6 +316,8 @@ def _battle(c: Ctx, atts: list[Entity], d: Entity) -> None:
     if win:
         brg = _bearing(lead.position.lat, lead.position.lon, *old)
         back = c.rng.uniform(6, 12)
+        if god and not overruled:
+            back = max(GOD_RETREAT_KM[0], min(GOD_RETREAT_KM[1], float(god["retreat_km"])))
         goal = destination(old[0], old[1], brg, back)
         pos, path, _ = advance(c.world, c.st.terrain, old, goal, unit_type(d, c.st), back * 2)
         if pos == old:  # cannot withdraw: heavier losses
@@ -298,7 +349,9 @@ def _battle(c: Ctx, atts: list[Entity], d: Entity) -> None:
     for e in [*atts, d]:
         e.strength.fatigue = min(1.0, e.strength.fatigue + 0.15 * min(c.days, 3))
         _check_destroyed(c, e)
-    c.outcomes.append({"type": "battle", "result": "attacker_won" if win else "defender_held", "R": round(R, 2), "p": round(p, 2),
+    decided = {"decided_by": "god", "reason": god["reason"][:300], "against_dice": win != (roll < p)} if god and not overruled else {
+        "decided_by": "dice"}
+    c.outcomes.append({"type": "battle", **decided, "result": "attacker_won" if win else "defender_held", "R": round(R, 2), "p": round(p, 2),
                        "roll": roll, "unit_losses": unit_losses, "pos": [round(mid[0], 4), round(mid[1], 4)],
                        "place": place, "marker": bm.id,
                        "units": [a.id for a in atts] + [d.id], "losses": {"attacker": att_lost, "defender": def_lost}, "text": text})
@@ -381,6 +434,8 @@ def apply_events(c: Ctx, events: list[dict], phase: str) -> list[dict]:
                     and haversine_km(e.position.lat, e.position.lon, ev["lat"], ev["lon"]) < 30]
             for e in near:
                 e.strength.supply_days = max(0.0, e.strength.supply_days + eff["supply_days"])
+        if u and eff.get("unit_supply_days"):
+            u.strength.supply_days = round(min(15.0, max(0.0, u.strength.supply_days + eff["unit_supply_days"])), 2)
         if eff.get("faction_supply_days") and ev.get("faction"):
             for e in c.st.entities.values():
                 if e.faction == ev["faction"] and e.kind != "person":
@@ -388,7 +443,8 @@ def apply_events(c: Ctx, events: list[dict], phase: str) -> list[dict]:
         if eff.get("objective_status") and ev.get("objective") in c.st.objectives:
             c.st.objectives[ev["objective"]].status = eff["objective_status"]
         c.marker(ev["marker"], ev["label"], ev["lat"], ev["lon"], faction=ev.get("faction"), significance=0.3,
-                 description=ev.get("text", ""), visible_to_public=ev["marker"] in ("political", "fire"))
+                 description=ev.get("text", ""), casualties=ev.get("casualties", {}),
+                 visible_to_public=ev["marker"] in ("political", "fire") or ev.get("author") == "ai")
         applied.append(ev)
     return applied
 

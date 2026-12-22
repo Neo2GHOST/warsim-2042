@@ -1,9 +1,13 @@
 import random
 
+import jsonschema
+import pytest
+
 import warsim.ai.agents as agents_mod
 from warsim.ai.config import load_config, route, validate_config
-from warsim.ai.llm import LLMResult, _fill_defaults
-from warsim.core.world import get_world
+from warsim.ai.llm import LLMResult, _fill_defaults, check_providers
+from warsim.core.world import get_world, haversine_km
+from warsim.engine import adjudicate as A
 from warsim.engine.step import run_step
 from warsim.scenario import build_initial_state, load_yaml
 
@@ -19,43 +23,139 @@ def test_routing_and_config():
 
 
 def test_fill_defaults_only_simple_fields():
-    d = _fill_defaults({"engagements": [{"id": "E1"}]}, agents_mod.ADJ_SCHEMA)
+    d = _fill_defaults({"engagements": {"E1": {}}}, agents_mod.adj_schema(["E1"], ["U1"], ["Izium"]))
     assert d["key_moment"] is False and d["markers"] == [] and d["sector_summary"] == ""
-    assert d["engagements"][0]["narrative"] == "" and d["engagements"][0]["casualty_factor"] == 0
+    assert d["engagements"]["E1"] == {"narrative": "", "casualty_factor": 0}
 
 
-def test_agents_orders_conversion_and_fallback(monkeypatch):
+@pytest.fixture()
+def start():
     world = get_world()
-    st = build_initial_state(world, load_yaml("start_dnieper_line.yaml"), load_yaml("catastrophe_F.yaml"))
+    return world, build_initial_state(world, load_yaml("start_dnieper_line.yaml"), load_yaml("catastrophe_F.yaml"))
+
+
+def fake_agents(monkeypatch, answer):
+    """AIAgents whose model is `answer(role, faction, schema)`; None means that the model is down."""
+    calls = []
 
     def fake_call(cfg, role, system, user, schema, *, faction=None, validate=None, log=None, max_tokens=None):
-        if role == "faction.leader":
-            data = {"assessment": "calm", "directives": ["hold"], "public_statements": [{"medium": "radio", "text": "Calm."}],
-                    "diplomacy": [], "notebook_update": f"plan of {faction}"}
-        elif role == "faction.staff" and faction == "DNU":
-            data = {"orders": [
-                {"unit_id": "DNU-72MB", "type": "move", "objective": "advance", "target_anchor": "Chuhuiv", "dir": "NE",
-                 "km": 5, "target_unit": "", "conditions": ""},
-                {"unit_id": "EDR-4TB", "type": "hold", "objective": "not ours", "target_anchor": "", "dir": "", "km": 0,
-                 "target_unit": "", "conditions": ""},
-            ]}
-            assert validate(data)  # the foreign unit is reported as an error
-        elif role == "faction.staff":
-            return LLMResult(ok=False, role=role, provider="fake", model="m", error="down")
-        else:
-            data = {"chronicle": "A quiet day.", "public_news": ["Nothing new."], "key_moments": []}
-        r = LLMResult(ok=True, role=role, provider="fake", model="m", data=data)
-        log(r)
+        data = answer(role, faction, schema)
+        if data is not None:
+            jsonschema.validate(data, schema)
+        r = LLMResult(ok=data is not None, role=role, provider="fake", model="m", data=data, error="" if data else "down", prompt=user)
+        calls.append(r)
         return r
-
     monkeypatch.setattr(agents_mod, "call_json", fake_call)
-    logged = []
-    ag = agents_mod.AIAgents(load_config(), {}, logged.append)
+    return agents_mod.AIAgents(load_config(), {}, lambda r: None), calls
+
+
+def hold_all(schema):
+    return {"orders": {u: {"type": "hold", "objective": "wait"} for u in schema["properties"]["orders"]["required"]}}
+
+
+def test_agents_orders_world_minor_states_and_fallback(monkeypatch, start):
+    world, st = start
+
+    def answer(role, faction, schema):
+        if role == "faction.leader":
+            return {"assessment": "calm", "directives": ["hold"], "public_statements": [{"medium": "radio", "text": "Calm."}],
+                    "diplomacy": [{"to": "BSP", "text": "Sell us fuel."}], "notebook_update": f"plan of {faction}"}
+        if role == "faction.staff":
+            if faction != "DNU":
+                return None
+            d = hold_all(schema)
+            d["orders"]["DNU-72MB"] = {"type": "move", "objective": "advance", "target_anchor": "Chuhuiv", "dir": "NE", "km": 5}
+            return d
+        if role == "world.events":
+            return {k: {"title": "Wolves", "description": "Wolves near the camp.", "place": s["properties"]["place"]["enum"][0],
+                        "marker": "other", "affected_unit": s["properties"]["affected_unit"]["enum"][-1], "effect": "morale_drop",
+                        "severity": "high", "affected_objective": "", "civilian_casualties": 5000} for k, s in schema["properties"].items()}
+        if role == "faction.minor":
+            return {"intent": "profit", "actions": [{"type": "aid", "toward": "DNU", "description": "Medicine."}],
+                    "public_statement": "We are neutral.", "notebook_update": f"plan of {faction}"}
+        if role == "god.chronicler":
+            return {"chronicle": "A quiet day.", "public_news": ["Nothing new."], "key_moments": []}
+        return None
+
+    ag, calls = fake_agents(monkeypatch, answer)
     res = run_step(world, st, 1, 1.0, 3, agents=ag)
     dnu = res.artifacts["orders"]["DNU"]
-    assert [o["recipients"][0] for o in dnu["orders"]] == ["DNU-72MB"]
-    assert dnu["orders"][0]["target"] == {"anchor": "Chuhuiv", "dir": "NE", "km": 5.0}
+    by = {o["recipients"][0]: o for o in dnu["orders"]}
+    assert set(by) == {e.id for e in st.entities.values() if e.faction == "DNU"}          # one order for every unit
+    assert by["DNU-72MB"]["target"] == {"anchor": "Chuhuiv", "dir": "NE", "km": 5.0}
     assert res.artifacts["orders"]["EDR"]["author"].startswith("rules")       # failed staff -> rules
     assert res.state.notebooks["DNU"] == "plan of DNU"
     assert res.artifacts["chronicle"] == "A quiet day." and res.artifacts["public_news"] == ["Nothing new."]
-    assert logged
+    # world: bounded effects, remembered in the state
+    events = res.artifacts["events"]
+    assert events and all(e["casualties"]["civilian"] <= 120 for e in events)
+    assert [e["title"] for e in res.state.recent_events] == [e["label"] for e in events]
+    # minor states: notebook, message to the side, limited supply effect
+    assert res.artifacts["minor_states"] and all(res.state.notebooks[f] == f"plan of {f}" for f in res.artifacts["minor_states"])
+    assert any(m["to"] == "DNU" and "Medicine" in m["text"] for m in res.state.messages)
+    # the message to the Free Ports makes them act next turn, and they can read it
+    calls.clear()
+    run_step(world, res.state, 2, 1.0, 4, agents=ag)
+    bsp = [c for c in calls if c.role == "faction.minor" and "decide for Black Sea Free Ports" in c.prompt]
+    assert bsp and "Sell us fuel." in bsp[0].prompt
+
+
+def test_world_agent_failure_uses_event_table(monkeypatch, start):
+    world, st = start
+    ag, _ = fake_agents(monkeypatch, lambda *a: None)
+    res = run_step(world, st, 1, 3.0, 5, agents=ag)
+    assert res.artifacts["minor_states"] == {}
+    assert all("roll" in e for e in res.artifacts["events"])
+    assert any("world agent failed" in w for w in res.warnings) and res.artifacts["chronicle"]
+
+
+def test_staff_options_respect_range(start):
+    world, st = start
+    ag = agents_mod.AIAgents(load_config(), {}, lambda r: None)
+    _, own, known, places = ag._situation(world, st, "EDR", "")
+    options, _ = ag._options(world, st, own, known, places, 1.0)
+    assert own["EDR-7AB"].near_anchor.split(" of ")[-1] in options["EDR-7AB"]["move"]   # the place it stands at is offered
+    guns = options["EDR-7AB"]
+    km = {i: haversine_km(own["EDR-7AB"].position.lat, own["EDR-7AB"].position.lon, k.position.lat, k.position.lon) for i, k in known.items()}
+    assert set(guns["strike"]) == {i for i, d in km.items() if d <= 70} and not guns["attack"]
+    assert options["EDR-DIR"]["stay"] == ["hold"] and not options["EDR-DIR"]["move"]
+    schema = agents_mod.staff_schema(options)
+    d = hold_all(schema)
+    jsonschema.validate(d, schema)
+    d["orders"]["EDR-7AB"] = {"type": "strike", "objective": "", "target_unit": "C-0000"}
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(d, schema)
+
+
+def battle(world, st, judge, power=(3000, 3000)):
+    st = st.model_copy(deep=True)
+    a, d = st.entities["DNU-72MB"], st.entities["EDR-11MB"]
+    a.strength.personnel, d.strength.personnel = power
+    c = A.Ctx(world=world, st=st, rng=random.Random(1), days=1.0, step_no=1, date="2042-06-15",
+              weather={"type": "clear", "move": 1.0, "fire": 1.0}, judge=judge)
+    A.execute_attacks(c, [{"attacker": a.id, "target": d.id}])
+    return next(o for o in c.outcomes if o["type"] == "battle")
+
+
+def test_god_decides_battles_within_limits(start):
+    world, st = start
+
+    def verdict(winner):
+        return lambda facts: {f["id"]: {"reason": "x", "winner": winner, "attacker_loss_pct": 0, "defender_loss_pct": 90, "retreat_km": 99}
+                              for f in facts}
+    won, held = battle(world, st, verdict("attacker")), battle(world, st, verdict("defender"))
+    assert won["result"] == "attacker_won" and held["result"] == "defender_held" and won["decided_by"] == held["decided_by"] == "god"
+    assert won["losses"]["defender"] == 420 and won["losses"]["attacker"] == 9          # 14 % and 0.3 %
+    # an impossible victory is overruled by the engine
+    impossible = battle(world, st, verdict("attacker"), power=(300, 9000))
+    assert impossible["result"] == "defender_held" and impossible["decided_by"] == "dice"
+    # no answer: the dice decide, exactly as without God
+    a, b = battle(world, st, lambda facts: {}), battle(world, st, None)
+    assert a == b
+
+
+def test_run_stops_when_models_are_unavailable(monkeypatch, tmp_path):
+    cfg = load_config()
+    cfg["providers"]["lmstudio"]["base_url"] = "http://127.0.0.1:9/v1"
+    problems = check_providers(cfg, agents_mod.ROLES)
+    assert problems and "lmstudio" in problems[0]

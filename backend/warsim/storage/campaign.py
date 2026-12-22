@@ -159,7 +159,7 @@ class Campaign:
         return int(hashlib.sha256(f"{base}:{step_no}".encode()).hexdigest()[:8], 16)
 
     # ------------------------------------------------ artifacts (design 3.4)
-    PHASE_OF = {"orders": "P1", "weather": "P2", "events": "P2", "dice": "P2", "outcomes": "P5", "ops": "P5",
+    PHASE_OF = {"orders": "P1", "minor_states": "P1", "weather": "P2", "events": "P2", "dice": "P2", "outcomes": "P5", "ops": "P5",
                 "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "agents": "P9", "observations": "P6", "intel": "P7", "briefing": "P0"}
 
     def put_artifacts(self, step_no: int, artifacts: dict, author: str = "rules") -> None:
