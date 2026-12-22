@@ -38,7 +38,7 @@ flowchart TD
 
     R -->|"what A knows"| A
     R -->|"what B knows"| B
-    R -->|"the true state"| W
+    R --> W
     A -->|"plans"| G
     B -->|"plans"| G
     W -->|"events"| G
