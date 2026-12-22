@@ -10,6 +10,45 @@ whenever you like.
 
 > WARSIM 2042 is an AI-generated work of fiction. All states, leaders, armed forces and events are invented; only the geography is real.
 
+## The idea
+
+Every side is played by its own AI, and none of them knows the whole truth. Above them stands God, another AI, who knows
+what is true and decides what really happens. The war goes round in a loop, and each turn is one step of the game, for example a day or a week:
+
+1. **God tells each side what it can know.** Every side gets its own picture of the world: its own forces, reports about the enemy (late,
+   imprecise or wrong), messages from other states and the public chronicle of the last turn. The program works out what could be seen; the AI writes the report.
+2. **Each side writes down what it wants to do.** Its AI leader sets the strategy and its AI staff turns it into orders for the units. The
+   sides decide at the same time and do not see each other's plans.
+3. **The world adds what nobody planned.** Meanwhile another AI invents accidents, outbreaks, bad weather or unrest, and states outside the war
+   trade, negotiate, impose sanctions or spy.
+4. **God decides what really happened.** Plans meet reality: units move, clash and run out of supplies. The program works out the odds and
+   rolls the dice, and God decides who wins each battle and at what cost, within limits.
+5. **God writes it down.** The chronicle tells the story of the turn, and new reports go to the sides. The next turn starts from there.
+
+```mermaid
+flowchart TD
+    R["<b>1. God reports</b><br/>each side learns only what it could find out"]
+    A["<b>2. Side A</b> (AI)<br/>strategy and orders"]
+    B["<b>2. Side B</b> (AI)<br/>strategy and orders"]
+    W["<b>3. The world</b> (AI)<br/>unexpected events, other states"]
+    P["<b>4. The program</b><br/>movement, supplies, odds, dice"]
+    G["<b>4. God decides</b> (AI)<br/>battles, losses, consequences"]
+    T[("<b>What really happened</b><br/>the true state of the world")]
+    C["<b>5. God writes the chronicle</b> (AI)<br/>the story of this turn"]
+    U(["<b>You</b><br/>watch, or change anything and let the war go on"])
+
+    R -->|"A's view"| A
+    R -->|"B's view"| B
+    A --> P
+    B --> P
+    W --> P
+    P <--> G
+    G --> T
+    T --> C
+    C -->|"next turn"| R
+    U -.-> T
+```
+
 ## The story
 
 In the 2030s a global catastrophe broke the old order. States fell apart, borders moved, food and fuel ran short. In 2042 new powers
