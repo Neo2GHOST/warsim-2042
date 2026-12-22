@@ -319,6 +319,13 @@ Nastavení (ověřit proti dokumentaci SDK při implementaci):
 - server-side `fallbacks` při `stop_reason: "refusal"`; odmítnutí se logují (10);
 - souběh omezený semaforem, rozpočet (5.2).
 
+#### Doplněno v M8 (platí před starším textem)
+- **Svět** (`world.events`): kód vylosuje téma a oblast, AI vymyslí událost a zvolí dopad z omezeného seznamu.
+- **Vedlejší státy** (`faction.minor`): v denním kroku jednají tři; přednost mají ty, které dostaly zprávu.
+- **Bůh rozhoduje bitvy** (`god.judge`): dostane šanci a hod kostkou jako vodítko, kód hlídá meze ztrát a ústupu.
+- **Štáb** vybírá jen z možností, které kód spočítal pro danou jednotku (cíle v dosahu, místa pochodu).
+- Všechny role běží na Gemmě 4 26B v LM Studiu bez přemýšlení; denní krok trvá zhruba 30–50 s.
+
 ### 4.3 Agenti stran na lokálních GPU
 
 #### Ověření Strata a Qwen3.8-Flash-Next

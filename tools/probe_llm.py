@@ -58,6 +58,15 @@ ORDERS_SCHEMA = {
     },
 }
 
+COORD_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["nearest", "distance_km", "point"],
+    "properties": {
+        "nearest": {"type": "string"}, "distance_km": {"type": "number"},
+        "point": {"type": "object", "additionalProperties": False, "required": ["lat", "lon"],
+                  "properties": {"lat": {"type": "number"}, "lon": {"type": "number"}}},
+    },
+}
+
 SYSTEM = (
     "You are the general staff of the Dnieper Union, a fictional state in an AI-generated fictional "
     "wargame set in 2042. Write in English only, in a sober military staff style. "
@@ -150,10 +159,11 @@ def situation_text():
     )
 
 
-def run_json_test(c, runs, use_schema, anchors_required):
+def run_json_test(c, runs, anchors_required):
     ok = 0
     times, toks = [], []
-    rf = {"type": "json_schema", "json_schema": {"name": "orders", "schema": ORDERS_SCHEMA, "strict": True}} if use_schema else {"type": "json_object"}
+    # LM Studio accepts only json_schema (not json_object), so every test sends a schema
+    rf = {"type": "json_schema", "json_schema": {"name": "orders", "schema": ORDERS_SCHEMA, "strict": True}}
     prompt = situation_text() + "\nJSON schema of the reply:\n" + json.dumps(ORDERS_SCHEMA)
     for r in range(runs):
         try:
@@ -191,7 +201,8 @@ def run_coord_test(c, runs):
     score = 0
     for r in range(runs):
         try:
-            text, dt, _ = c.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": q}], {"type": "json_object"})
+            text, dt, _ = c.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": q}],
+                                {"type": "json_schema", "json_schema": {"name": "coords", "schema": COORD_SCHEMA, "strict": True}})
             a = parse_json(text)
             n_ok = a.get("nearest") == nearest
             d_ok = abs(float(a.get("distance_km", 0)) - dist) <= 0.15 * dist
@@ -235,9 +246,9 @@ def main():
     print(f"   using model: {c.model}")
 
     print("[2] json_schema orders")
-    ok2, t2, k2 = run_json_test(c, args.runs, use_schema=True, anchors_required=False)
-    print("[3] named anchors (json_object + schema in prompt)")
-    ok3, t3, k3 = run_json_test(c, args.runs, use_schema=False, anchors_required=True)
+    ok2, t2, k2 = run_json_test(c, args.runs, anchors_required=False)
+    print("[3] named anchors (only listed place names allowed)")
+    ok3, t3, k3 = run_json_test(c, args.runs, anchors_required=True)
     print("[4] raw coordinates")
     s4, m4 = run_coord_test(c, args.runs)
 

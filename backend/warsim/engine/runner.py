@@ -70,8 +70,17 @@ class Runner:
             scenario_id = (meta.get("catastrophe") or {}).get("id", "F")
             cfg = None
             if use_ai:
+                from ..ai.agents import ROLES
                 from ..ai.config import load_config
+                from ..ai.llm import check_providers
                 cfg = load_config()
+                s.phase = "connecting to the AI models"
+                problems = check_providers(cfg, ROLES)
+                if problems:   # do not silently play a whole run by the rules
+                    s.error = "AI models are not available: " + "; ".join(problems) + \
+                              ". Start the server or change the routing in AI settings, or run without AI agents."
+                    s.stop_reason = "error"
+                    return
             budget = (cfg or {}).get("budget", {})
             for i in range(n):
                 if self._stop.is_set():

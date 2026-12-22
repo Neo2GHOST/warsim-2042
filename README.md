@@ -45,8 +45,21 @@ catastrophe scenarios: F "The Cascade", A "The Grey Decade" (pandemic: illness a
 B "The Year Without Summer" (volcanic winter: cold summers, frost, crop failures), chosen when a campaign
 is created.
 
-`tools/ai_step_smoke.py` runs one AI step from the command line (`--god-local` routes the adjudicator to
-the local model, `--rules-orders` forces fighting).
+M8: AI decides everything, code sets the limits. The Run dialog uses AI agents by default. New agents: the world
+(`world.events`; code draws the subject and area, the agent invents the event and picks a bounded effect), the
+states outside the war (`faction.minor`; three act per day-long step: trade, aid, diplomacy, sanctions, espionage)
+and a God who decides every battle (`god.judge`; the engine supplies odds and dice, limits losses and retreat, and
+overrules a victory with less than 8 % chance). States exchange messages that they read next turn. Every unit only
+gets orders it can carry out: code computes distances, contacts in range and march targets and puts them into the
+JSON schema. If one agent fails the rules replace it; if the model server is not reachable the run stops with a
+message instead of silently playing by the rules.
+
+All roles use Gemma 4 26B (`google/gemma-4-26b-a4b-qat`) in LM Studio at `http://localhost:1235/v1`. Start the
+LM Studio server; the game loads the model itself with a 40 960-token context (about 18 GB of GPU memory) and leaves
+it loaded after the run. For less memory set the model to `google/gemma-4-12b-qat` in ⚙ AI.
+
+`tools/ai_step_smoke.py` plays AI steps from the command line (`--steps 7 --ai-steps 2`; `--rules-orders` takes the
+orders from the rules). `tools/bench_roles.py` measures a model on every role.
 
 ## Setup (Windows, PowerShell)
 

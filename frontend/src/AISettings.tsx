@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
-const ROLES = ["faction.leader", "faction.staff", "god.adjudicator", "god.intel", "god.chronicler", "god.briefer", "default"];
+const ROLES = ["faction.leader", "faction.staff", "faction.minor", "world.events", "god.judge", "god.adjudicator", "god.intel", "god.chronicler", "god.briefer", "default"];
 const ROLE_HELP: Record<string, string> = {
   "faction.leader": "Head of state of each side: strategy, statements, notebook",
   "faction.staff": "General staff of each side: one order per unit",
-  "god.adjudicator": "God: adjudicates each active sector within the dice",
+  "faction.minor": "States outside the war: trade, aid, diplomacy, pressure",
+  "world.events": "The world: nature, civilians, accidents, chance",
+  "god.judge": "God: decides who wins each battle, within limits set by the engine",
+  "god.adjudicator": "God: friction, damage and narrative for each active sector",
   "god.intel": "God: intelligence report for each side from its observations",
   "god.chronicler": "God: chronicle and public news of the step",
   "god.briefer": "God: opening briefing for the player",

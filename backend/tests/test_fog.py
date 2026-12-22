@@ -39,7 +39,7 @@ def test_knowledge_after_steps_has_decay_and_no_own_units():
 def test_agent_situation_uses_contacts_not_truth():
     w, st = _state()
     ag = AIAgents(load_config(), {}, lambda r: None)
-    text, own, known = ag._situation(w, st, "DNU", "")
+    text, own, known, _ = ag._situation(w, st, "DNU", "")
     assert set(known) == {k.id for k in st.knowledge["DNU"].values() if k.confidence >= 0.15 and k.faction == "EDR"}
     edr_ids = [e for e in st.entities if e.startswith("EDR-")]
     assert not any(eid in text for eid in edr_ids), "true enemy ids must not reach the agent"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import random
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from ..core.ops import apply_ops
@@ -14,6 +15,7 @@ from . import adjudicate as A
 from .events import draw_events, draw_weather, load_table
 from .factions_rule import faction_orders
 from .observe import engaged_pairs, observe
+from .world_events import apply_minors
 
 
 def rule_intel_report(world: WorldBase, st: WorldState, faction: str, log: list[dict]) -> str:
@@ -65,6 +67,13 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     c = A.Ctx(world=world, st=st, rng=rng, days=days, step_no=step_no, date=fmt_date(end), weather=weather)
 
     # P1: faction orders (rule-based stand-in for the faction agents)
+    # The world and the minor states decide at the same time from the same starting state (AI only).
+    extra = ThreadPoolExecutor(max_workers=2)
+    f_world = f_minor = None
+    if hasattr(agents, "world_events"):
+        f_world = extra.submit(agents.world_events, world, state, days, weather, prev_chronicle, random.Random(seed ^ 0x5A17))
+        f_minor = extra.submit(agents.minor_states, world, state, days, prev_chronicle, random.Random(seed ^ 0x33C1))
+        c.judge = lambda facts: agents.judge_battles(c, facts)
     playable = sorted(f.id for f in st.factions.values() if f.playable)
     fixed = {f: od for f, od in (fixed_orders or {}).items() if f in playable}
     if agents is not None and len(fixed) < len(playable):
@@ -76,8 +85,13 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     orders = {f: orders[f] for f in playable if f in orders}
     all_orders = [o for f in playable for o in orders[f]["orders"]]
 
-    # P2: dice for random events, then effects that act before orders
-    events = draw_events(table, world, state, days, rng)
+    # P2: events of the world agent, or random events from the table; then effects that act before orders
+    events = _result(f_world, c, "world agent")
+    if events is None:
+        events = draw_events(table, world, state, days, rng)
+    minors = _result(f_minor, c, "minor states") or {}
+    extra.shutdown()
+    messages = apply_minors(c, minors)
     A.apply_events(c, events, "before")
 
     # P3-P5: movement, fires, attacks, skirmishes, events, upkeep
@@ -114,6 +128,13 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     for f, od in orders.items():
         if od.get("notebook_update"):
             res_state.notebooks[f] = od["notebook_update"]
+        messages += od.get("communications", [])
+    for f, d in minors.items():
+        if d.get("notebook_update"):
+            res_state.notebooks[f] = d["notebook_update"]
+    res_state.messages = (state.messages + [{**m, "date": res_state.date} for m in messages])[-60:]
+    res_state.recent_events = (state.recent_events + [{"date": res_state.date, "theme": e["theme"], "title": e["label"]}
+                                                      for e in applied_events if e.get("theme")])[-20:]
 
     # P6 observations and knowledge, P7 intelligence reports
     obs_log = observe(world, res_state, res_state.date, days, weather["type"], random.Random(seed ^ 0x9E3779),
@@ -126,7 +147,8 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     chronicle = write_chronicle(world, state, res_state, c, applied_events, orders)
     public_news: list[str] = []
     if agents is not None:
-        ai = agents.chronicle(c, applied_events, orders)
+        ai = agents.chronicle(c, applied_events, {**orders, **{
+            f: {"faction": f, "public_statements": d["public_statements"]} for f, d in minors.items()}})
         if ai:
             chronicle = ai["chronicle"]
             public_news = ai["public_news"][:3]
@@ -135,12 +157,23 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
                     c.key_moments.append(k)
         warnings.extend(agents.notes)
     artifacts = {
-        "orders": orders, "weather": weather, "events": applied_events, "outcomes": c.outcomes, "dice": c.dice,
+        "orders": orders, "minor_states": minors, "weather": weather, "events": applied_events, "outcomes": c.outcomes, "dice": c.dice,
         "chronicle": chronicle, "public_news": public_news, "key_moments": c.key_moments, "warnings": warnings,
         "observations": obs_log, "intel": dict(res_state.intel_reports),
         "ops": [o.model_dump(mode="json") for o in ops],
     }
     return StepResult(state=res_state, artifacts=artifacts, key_moments=c.key_moments, warnings=warnings)
+
+
+def _result(future, c: A.Ctx, who: str):
+    """Answer of a parallel agent; a crash is reported and the rules take over."""
+    if future is None:
+        return None
+    try:
+        return future.result()
+    except Exception as e:  # noqa: BLE001
+        c.warnings.append(f"{who}: agent crashed: {type(e).__name__}: {e}")
+        return None
 
 
 def _objective_changes(c: A.Ctx, before: WorldState) -> None:

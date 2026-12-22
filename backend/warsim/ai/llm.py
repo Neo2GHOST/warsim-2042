@@ -140,9 +140,61 @@ def _model_id(pname: str, p: dict, key: str | None) -> str:
     return ids[0]
 
 
+_load_lock = threading.Lock()
+_loaded_at: dict[str, float] = {}
+
+
+def ensure_loaded(pname: str, p: dict, key: str | None = None, max_age_s: float = 60) -> None:
+    """LM Studio: load the configured model with the configured context if it is not in memory. Loading on demand
+    by the server would use its default context, which may not fit on the GPU. Raises LLMError."""
+    if p.get("engine") != "lmstudio" or p.get("model", "auto") == "auto":
+        return
+    with _load_lock:
+        if time.time() - _loaded_at.get(pname, 0) < max_age_s:
+            return
+        root = p["base_url"].rstrip("/").removesuffix("/v1") + "/api/v1/models"
+        h = {"Authorization": f"Bearer {key}"} if key else {}
+        try:
+            res = httpx.get(root, headers=h, timeout=10)
+            res.raise_for_status()
+            m = next((x for x in res.json().get("models", []) if x.get("key") == p["model"]), None)
+            if m is None:
+                raise LLMError(f"{pname}: LM Studio has no model {p['model']!r}")
+            if not m.get("loaded_instances"):
+                body = {"model": p["model"], "context_length": p.get("context_length", 40960), "parallel": p.get("max_concurrency", 4)}
+                res = httpx.post(root + "/load", json=body, headers=h, timeout=300)
+                if res.status_code >= 400:
+                    raise LLMError(f"{pname}: LM Studio could not load {p['model']} (not enough free GPU memory?): {res.text[:300]}")
+        except httpx.HTTPError as e:
+            raise LLMError(f"{pname}: cannot reach LM Studio at {p['base_url']}: {type(e).__name__}") from e
+        _loaded_at[pname] = time.time()
+
+
+def check_providers(cfg: dict, roles: list[str]) -> list[str]:
+    """Problems with the local servers used by these roles; also loads the model on LM Studio."""
+    problems = []
+    names = {route(cfg, r)[0] for r in roles}
+    names |= {r["provider"] for k, r in (cfg.get("routing") or {}).items() if k.count(".") == 2}   # per-side routes
+    for name in sorted(names):
+        p = cfg["providers"][name]
+        if p["type"] == "anthropic":
+            continue
+        key = api_key_for(name, p)
+        try:
+            ensure_loaded(name, p, key, max_age_s=0)
+            httpx.get(p["base_url"].rstrip("/") + "/models", timeout=10,
+                      headers={"Authorization": f"Bearer {key}"} if key else {}).raise_for_status()
+        except LLMError as e:
+            problems.append(str(e))
+        except httpx.HTTPError as e:
+            problems.append(f"{name}: no answer from {p['base_url']} ({type(e).__name__})")
+    return problems
+
+
 def _call_openai_compatible(pname: str, p: dict, r: dict, system_blocks: list[str], user: str, schema: dict,
                             max_tokens: int) -> tuple[str, dict, str, str]:
     key = api_key_for(pname, p)
+    ensure_loaded(pname, p, key)
     try:
         model = r.get("model") or _model_id(pname, p, key)
     except httpx.HTTPError as e:
