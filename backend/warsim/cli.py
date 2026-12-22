@@ -2,7 +2,21 @@
 from __future__ import annotations
 
 import argparse
+import socket
+import threading
+import time
 import webbrowser
+
+
+def _open_when_ready(host: str, port: int) -> None:
+    for _ in range(120):
+        try:
+            socket.create_connection((host, port), timeout=1).close()
+        except OSError:
+            time.sleep(0.25)
+        else:
+            webbrowser.open(f"http://{host}:{port}/")
+            return
 
 
 def main() -> None:
@@ -20,7 +34,7 @@ def main() -> None:
         for name in install_samples():
             print(f"Sample campaign {name!r} unpacked")
         if a.open:
-            webbrowser.open(f"http://{a.host}:{a.port}/")
+            threading.Thread(target=_open_when_ready, args=(a.host, a.port), daemon=True).start()
         uvicorn.run("warsim.api.app:app", host=a.host, port=a.port, log_level="info")
 
 

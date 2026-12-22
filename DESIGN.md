@@ -445,7 +445,7 @@ providers:
 
 Klíče se nikdy neukládají do konfigurace ani do databáze, jen název proměnné prostředí nebo profilu. Podle `engine` se volí, jaké parametry se posílají (`reasoning_effort`, `chat_template_kwargs`, `response_format`).
 
-**Velikost modelu a zkouška:** doporučeno je nejméně 14B parametrů, ideálně přes 25B. Tlačítko **Can it play?** v ⚙ AI (`backend/warsim/ai/exam.py`) nechá model odehrát všechny role se skutečnými prompty hry a kód zkontroluje odpovědi proti známým pravidlům a faktům, bez Claude. Verdikt je „Suitable“, „Usable with limits“, nebo „Not suitable“; rozhodují hlavně velení armád a rozhodování bitev. Úkol je dobrý od 85 % správných odpovědí, slabý od 65 %. Styl a chytrost strategie kód neposoudí, proto výsledek obsahuje ukázky textu. Během simulace zkouška nejde spustit.
+**Velikost modelu a zkouška:** doporučeno je nejméně 14B parametrů, ideálně přes 25B. Tlačítko **Can it play?** v ⚙ AI (`backend/warsim/ai/exam.py`) nechá model odehrát všechny role se skutečnými prompty hry a kód zkontroluje odpovědi proti známým pravidlům a faktům, bez Claude. Verdikt je „Suitable“, „Usable with limits“, nebo „Not suitable“; rozhodují hlavně velení armád a rozhodování bitev. Úkol je dobrý od 85 % správných odpovědí, slabý od 65 %; jeden slabý vedlejší úkol verdikt nezhorší. Styl a chytrost strategie kód neposoudí, proto výsledek obsahuje ukázky textu. Během simulace zkouška nejde spustit.
 
 ### 5.2 Směrování rolí
 

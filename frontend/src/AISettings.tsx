@@ -66,8 +66,10 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
         <h3>AI settings <button className="close" onClick={onClose}>×</button></h3>
         <div className="ai-size">
           <b>Which model is enough?</b> At least 14B (billion parameters), ideally more than 25B. Smaller models often give orders
-          that make no sense or answers the game cannot use. A 26B model needs about 18 GB of GPU memory.
-          Test only checks the connection; <b>Can it play?</b> tries the model on every task of the game (one to several minutes).
+          that make no sense or answers the game cannot use.
+          <p><b>Bigger is also slower.</b> On a local GPU, large models can slow the game down considerably, so the speed of the GPU and the size of its
+            memory (VRAM) matter too. The whole model has to fit into VRAM; if it does not, the game will be very slow. A 26B model needs about 18 GB.</p>
+          Test only checks the connection; <b>Can it play?</b> tries the model on every task of the game (one to several minutes) and estimates how long one step will take.
         </div>
         <h4>Providers</h4>
         <table className="grid">

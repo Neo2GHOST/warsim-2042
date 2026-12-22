@@ -1,93 +1,151 @@
 # WARSIM 2042
 
-An AI-generated fictional wargame: AI agents run the factions, a group of "God" agents decides what
-really happened, and a large vector map shows it all. Design: [DESIGN.md](DESIGN.md).
+**A war simulation that plays itself.** AI commands the armies, plays the neighbouring states, invents what goes wrong, decides the
+battles and writes the chronicle. You choose the world, watch the map day by day and may rewrite history whenever you like.
 
-> All states, leaders, armed forces and events are invented; only the geography is real.
+![The map and the timeline with the events of one day](docs/images/timeline.jpg)
 
-## Status
+> WARSIM 2042 is an AI-generated work of fiction. All states, leaders, armed forces and events are invented; only the geography is real.
 
-M0–M2 done: world base (hex grid, terrain, gazetteer), data model, map operations with validation,
-campaign storage (one timeline, undo/redo, discarded-future trash), start map "Dnieper Line" with
-scenario F, the GUI with map, layers, inspector and God-mode editor, and the step loop with
-rule-based stand-ins for all agents (orders, A* movement, combat, artillery, random events, weather,
-chronicle), the Run dialog (advance by / step size / pause on), playback and "regenerate from here".
-M3: AI agents. Each side has a Leader (strategy, statements, notebook) and a Staff (one order per unit)
-on a local OpenAI-compatible server (Strata); the God roles are an Adjudicator per active sector (Claude,
-bounded by the dice) and a Chronicler. Providers, role routing and budget are set in the GUI (⚙ AI) or in
-`config/ai.yaml`; every call is logged (tab "agents"). Any agent that fails falls back to the rules.
+## The story
 
-Claude needs credentials on the machine that runs the server: `ant auth login` (Anthropic CLI, browser
-sign-in to the Claude Console) or the environment variable `ANTHROPIC_API_KEY`; restart the server
-afterwards. A key for a local server can be set in ⚙ AI; it is stored in `config/secrets.local.yaml`
-(not in git).
+In the 2030s a global catastrophe broke the old order. States fell apart, borders moved, food and fuel ran short. In 2042 new powers
+fight over what is left. Three catastrophes are available, and each leads to a different world:
 
-M4: fog of war. Code computes observations (sensor ranges by unit type, terrain, weather, activity, size,
-long-range reports, combat contact, delivery to headquarters) into each side's knowledge: contacts with
-an estimated position, uncertainty, strength estimate, confidence that decays, and occasional false
-contacts. Orders target contacts, so attacks and strikes can hit empty ground. Agents receive only their
-side's knowledge and an intelligence report (IntelOfficer agent). The GUI shows the world as seen by a
-side or a significant unit (contacts, uncertainty circles, grey hexes out of sight), an overlay of a
-side's beliefs over the truth, a synchronized split view and an intel tab. All agent roles currently run
-on the local model (`config/ai.yaml`).
+| Scenario | What happened |
+|---|---|
+| **The Cascade** | A pandemic, then a solar storm that destroyed the power grid |
+| **The Grey Decade** | A long pandemic; illness and outbreaks never quite end |
+| **The Year Without Summer** | A volcanic winter with frost, failed crops and hunger |
 
-M5: editing the past. Any step's chronicle, outcome texts, faction orders, intelligence reports and faction
-notebooks can be edited in the GUI; edits are logged (undo/redo) and marked ✎, and the steps generated from
-the old text are discarded (restorable once). Edited orders are kept when the step is re-run (⟳ Re-run step),
-the other sides are generated again (rules or AI). Edited chronicles, reports and notebooks feed the agents
-of the next step. The Prompts button shows every agent call with the full prompt and answer.
+## Quick start (Windows)
 
-M6–M7: every campaign starts with a briefing (the world in 2042, a card per side, why war now), composed
-from the scenario and rewritable by the Briefer agent or by hand; the faction agents read it. 🎥 Present
-switches to a presentation mode for screen recording with OBS (full map, large date, caption of the key
-moment or chronicle, legend, playback controls; Esc leaves it); the game itself does not record. Three
-catastrophe scenarios: F "The Cascade", A "The Grey Decade" (pandemic: illness and outbreaks) and
-B "The Year Without Summer" (volcanic winter: cold summers, frost, crop failures), chosen when a campaign
-is created.
+1. Install [Python 3.12 or newer](https://www.python.org/downloads/) and tick *Add python.exe to PATH*.
+2. Download **WARSIM-2042.zip** from the [Releases](../../releases) page and unpack it.
+3. Double-click **`start_warsim.bat`**.
 
-M8: AI decides everything, code sets the limits. The Run dialog uses AI agents by default. New agents: the world
-(`world.events`; code draws the subject and area, the agent invents the event and picks a bounded effect), the
-states outside the war (`faction.minor`; three act per day-long step: trade, aid, diplomacy, sanctions, espionage)
-and a God who decides every battle (`god.judge`; the engine supplies odds and dice, limits losses and retreat, and
-overrules a victory with less than 8 % chance). States exchange messages that they read next turn. Every unit only
-gets orders it can carry out: code computes distances, contacts in range and march targets and puts them into the
-JSON schema. If one agent fails the rules replace it; if the model server is not reachable the run stops with a
-message instead of silently playing by the rules.
+The first start installs the Python packages (about a minute). Then the game opens in your browser at `http://127.0.0.1:8765/`. Later starts
+take a few seconds. Closing the black window stops the game.
 
-All roles use Gemma 4 26B (`google/gemma-4-26b-a4b-qat`) in LM Studio at `http://localhost:1235/v1`. Start the
-LM Studio server; the game loads the model itself with a 40 960-token context (about 18 GB of GPU memory) and leaves
-it loaded after the run. A model should have at least 14B parameters,
-ideally more than 25B; **Can it play?** in ⚙ AI tries a model on every task of the game and evaluates it.
+A short intro shows you around, using **Campaign 6**, a sample of 102 steps played by AI. You can explore it, replay it and read every prompt
+**without any AI installed**.
 
-`tools/ai_step_smoke.py` plays AI steps from the command line (`--steps 7 --ai-steps 2`; `--rules-orders` takes the
-orders from the rules). `tools/bench_roles.py` runs the same exam with a detailed print.
+<details>
+<summary>Starting from the source code instead</summary>
 
-A short intro opens at every start until you tick "don't show at start" (Skip or Esc closes it, **?** opens it again). It uses the sample `Campaign 6`, 102 steps
-(June 2042 to July 2043) played by Gemma 4 26B, shipped in `samples/` and unpacked into `campaigns/` when the server starts and no campaign of that
-name exists. `python tools/export_sample.py "Campaign 6"` packs a campaign again, including all prompts and answers.
+Clone or download this repository and double-click `start_warsim.bat`. You also need [Node.js](https://nodejs.org/) 20.19 or newer. The first
+start downloads about 80 MB of public map data and builds the map and the GUI, which takes a few minutes. Manual steps are in
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+</details>
 
-## Setup (Windows, PowerShell)
+<details>
+<summary>If it does not start</summary>
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e "backend[dev]"
-.\.venv\Scripts\python.exe tools\build_world.py --fetch
-cd frontend; npm install; npx vite build; cd ..
-.\.venv\Scripts\warsim.exe serve --open
-```
+- The window stays open and says what is missing.
+- Windows may warn about a file downloaded from the internet. The script is plain text; you can read it in Notepad first.
+- If port 8765 is taken, run `start_warsim.bat 8800` in a command prompt.
+- If the installation was interrupted, delete the folder `.venv` and start again.
+</details>
 
-The GUI runs at http://127.0.0.1:8765/. For frontend development run `npx vite` in `frontend/`
-(port 5173, proxies `/api` to 8765).
+## Connect an AI
 
-Tests: `cd backend; ..\.venv\Scripts\python.exe -m pytest -q`
+To generate new days as intended, the game needs a language model. Without one, simple rules decide: fast, but with little story.
 
-## Layout
+### Local model, free
 
-- `backend/warsim/core` schemas, world base and anchor resolution, map operations
-- `backend/warsim/storage` campaign SQLite storage
-- `backend/warsim/api` FastAPI app; `scenario.py` loads start maps
-- `frontend/` React + MapLibre GUI
-- `scenarios/` catastrophe and start-map YAML
-- `tools/` `build_world.py` (geodata), `probe_llm.py` (local LLM check)
-- `world/` generated geodata (not in git, see `world/PROVENANCE.md`)
-- `campaigns/` saved campaigns (not in git)
+1. Install [LM Studio](https://lmstudio.ai/) and download a model. The game is tuned for `google/gemma-4-26b-a4b-qat`.
+2. Start the LM Studio server. The game expects port **1235**; either set that port in LM Studio or change the address in **⚙ AI**.
+3. In **⚙ AI** press **Can it play?** The game tries the model on every task and tells you whether it is good enough.
+
+![AI settings with the result of the exam](docs/images/ai.jpg)
+
+| Model size | What to expect |
+|---|---|
+| under 14B | not recommended: orders and battle results often make no sense |
+| 14B to 25B | the minimum |
+| over 25B | recommended; Gemma 26B needs about 18 GB of GPU memory and takes about a minute per step on an RTX 4090 |
+
+A larger model is also slower. The whole model has to fit into the memory of your GPU (VRAM); if it does not, the game will be very slow.
+The exam estimates how long one step will take.
+
+Other servers with an OpenAI-compatible API can be added as well.
+
+### Claude, paid
+
+Sign in with `ant auth login` or set `ANTHROPIC_API_KEY`, restart the game and choose the provider `anthropic` for the roles you want in **⚙ AI**.
+Every call costs money; a limit per step and per run can be set on the same page.
+
+## Playing
+
+### Create a campaign and run it
+
+Choose the catastrophe and the start map, create the campaign and press **Run**. Set how many days to play, or let it run until you stop it.
+One step can cover hours, a day or a week. The run can pause by itself at a key moment.
+
+![The Run window](docs/images/run.jpg)
+
+### Follow the war
+
+- **Timeline** lists the days. The chosen day shows its main events, with lines to the places on the map.
+- **Units** leave trails in the colour of their side, which fade with age. Fires, battles and refugees stay on the map for a while.
+- **Borders** move as the war goes on.
+- **Chronicle** tells the day as a news report; **Orders** and **Outcomes** show what was planned and what came of it.
+
+![The chronicle of a day](docs/images/chronicle.jpg)
+
+### See what each side sees
+
+No side knows everything. Each one gets reports about its enemy that are late, imprecise or simply wrong, and its AI decides from
+those alone. Put two views next to each other and compare them.
+
+![The same day as seen by both sides](docs/images/fog.jpg)
+
+### Change history
+
+Move units, redraw borders, change the terrain, add events, or rewrite orders and reports. Then let the war continue from that day.
+Changes can be undone.
+
+![Editing a unit on the map](docs/images/inspect.jpg)
+
+### Look behind the scenes
+
+**Prompts** shows every question sent to the AI and its full answer.
+
+![Prompts and answers of the AI](docs/images/prompts.jpg)
+
+### Record it
+
+**Present** hides the panels and leaves a full-screen map with captions, ready for OBS or another screen recorder.
+
+![Presentation mode](docs/images/present.jpg)
+
+## How it works
+
+| Who | What the AI decides |
+|---|---|
+| Leader and staff of each side | strategy, public statements, one order for every unit |
+| Other states | trade, aid, diplomacy, sanctions, espionage |
+| The world | accidents, weather trouble, outbreaks, unrest |
+| God | who wins each battle, what was destroyed, what each side learns, the chronicle |
+
+The program keeps the AI within limits. It knows where every unit is, how far it can move, what it can see and how strong it is, and it rolls
+the dice. The AI only gets options that are possible, and an answer that breaks the rules is rejected. If one AI role fails, simple rules
+take over for that task.
+
+Everything runs on your computer. Nothing is sent anywhere unless you connect a remote AI. Campaigns are saved in the folder `campaigns/`, keys
+entered in the settings in `config/secrets.local.yaml`; neither is part of the repository.
+
+## Limits
+
+- The interface and all texts are in English.
+- The start script is for Windows. The game itself is Python and a web page; other systems are untested.
+- The AI can still be wrong or repeat itself, and small models more so.
+- There is one start map so far, with fronts along the Dnieper.
+
+## Credits
+
+Map data: [Natural Earth](https://www.naturalearthdata.com/) (public domain), [GeoNames](https://www.geonames.org/) (CC BY 4.0),
+NOAA ETOPO1 (public domain); details in [world/PROVENANCE.md](world/PROVENANCE.md). Fonts: [PROVENANCE.md](frontend/public/fonts/PROVENANCE.md).
+Built with FastAPI, React, MapLibre, H3 and milsymbol.
+
+For developers: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and the design document [DESIGN.md](DESIGN.md) (in Czech).
