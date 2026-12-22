@@ -65,6 +65,9 @@ To generate new days as intended, the game needs a language model. Without one, 
 | 14B to 25B | the minimum |
 | over 25B | recommended; Gemma 26B needs about 18 GB of GPU memory and takes about a minute per step on an RTX 4090 |
 
+A larger model is also slower. The whole model has to fit into the memory of your GPU (VRAM); if it does not, the game will be very slow.
+The exam estimates how long one step will take.
+
 Other servers with an OpenAI-compatible API can be added as well.
 
 ### Claude, paid

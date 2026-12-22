@@ -189,3 +189,4 @@ textarea.bigtext { width: 100%; min-height: 90px; font: inherit; }
 .exam.verdict-good { border-left-color: #2f7d4f; } .exam.verdict-limited { border-left-color: #c98a00; } .exam.verdict-bad { border-left-color: #b3261e; }
 .grade-good { color: #22683f; font-weight: 600; } .grade-weak { color: #8a5a00; font-weight: 600; } .grade-bad { color: #b3261e; font-weight: 600; }
 .modal.settings .exam-problems { white-space: normal; min-width: 260px; font-size: 11px; color: #666; }
+.ai-size p { margin: 6px 0; }
