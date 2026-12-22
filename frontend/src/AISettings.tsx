@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, type ExamStatus } from "./api";
+import ModelExam from "./ModelExam";
 
 const ROLES = ["faction.leader", "faction.staff", "faction.minor", "world.events", "god.judge", "god.adjudicator", "god.intel", "god.chronicler", "god.briefer", "default"];
 const ROLE_HELP: Record<string, string> = {
@@ -21,6 +22,18 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [tests, setTests] = useState<Record<string, any>>({});
   const [newProv, setNewProv] = useState("");
+  const [exam, setExam] = useState<ExamStatus | null>(null);
+  useEffect(() => {   // an exam goes on when this window is closed
+    api.aiExam().then(setExam).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!exam?.running) return;
+    const id = window.setInterval(() => api.aiExam().then(setExam).catch(() => undefined), 1000);
+    return () => window.clearInterval(id);
+  }, [exam?.running]);
+  const startExam = async (n: string) => {
+    try { setExam(await api.aiExamStart(n, cfg)); } catch (e) { notify(String((e as Error).message), "err"); }
+  };
 
   useEffect(() => { api.aiConfig().then((r) => { setCfg(r.config); setHasKey(r.has_key); }); }, []);
   if (!cfg) return null;
@@ -43,7 +56,7 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
   };
   const test = async (n: string) => {
     setTests({ ...tests, [n]: { running: true } });
-    try { setTests({ ...tests, [n]: await api.aiTest(n) }); }
+    try { setTests({ ...tests, [n]: await api.aiTest(n, cfg) }); }
     catch (e) { setTests({ ...tests, [n]: { ok: false, error: String((e as Error).message) } }); }
   };
 
@@ -51,6 +64,11 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
     <div className="modal-bg" onClick={onClose}>
       <div className="modal settings" onClick={(e) => e.stopPropagation()}>
         <h3>AI settings <button className="close" onClick={onClose}>×</button></h3>
+        <div className="ai-size">
+          <b>Which model is enough?</b> At least 14B (billion parameters), ideally more than 25B. Smaller models often give orders
+          that make no sense or answers the game cannot use. A 26B model needs about 18 GB of GPU memory.
+          Test only checks the connection; <b>Can it play?</b> tries the model on every task of the game (one to several minutes).
+        </div>
         <h4>Providers</h4>
         <table className="grid">
           <thead><tr><th>name</th><th>type</th><th>base URL</th><th>model</th><th>key env</th><th>JSON</th><th>effort</th><th>parallel</th><th>key</th><th></th></tr></thead>
@@ -70,7 +88,8 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
               <td>{p.type === "anthropic" ? <span className="muted small">env / ant login</span> : <span className="nowrap">
                 <input type="password" placeholder={hasKey[n] ? "•••• set" : "none"} value={keys[n] ?? ""} onChange={(e) => setKeys({ ...keys, [n]: e.target.value })} style={{ width: 80 }} />
                 <button onClick={() => saveKey(n)}>set</button></span>}</td>
-              <td className="nowrap" data-tour="ai-test"><button onClick={() => test(n)}>Test</button> {tests[n] && (tests[n].running ? "…" :
+              <td className="nowrap" data-tour="ai-test"><button onClick={() => test(n)} title="Is the server there and does it answer?">Test</button> {p.type !== "anthropic" &&
+                <button disabled={exam?.running} data-tour="ai-exam" onClick={() => startExam(n)} title="Try the model on every task of the game and evaluate it">Can it play?</button>} {tests[n] && (tests[n].running ? "…" :
                 <span className={tests[n].ok ? "ok" : "bad"} title={tests[n].error ?? JSON.stringify(tests[n].answer)}>
                   {tests[n].ok ? `ok ${tests[n].latency_s}s ${tests[n].model}` : `failed: ${String(tests[n].error).slice(0, 80)}`}</span>)}</td>
             </tr>
@@ -83,6 +102,7 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
             setNewProv("");
           }}>Add provider</button>
         </div>
+        {exam && <ModelExam exam={exam} onStop={() => api.aiExamStop().then(setExam)} />}
         <h4>Roles</h4>
         <table className="grid">
           <thead><tr><th>role</th><th>provider</th><th>model</th><th>effort</th><th>max tokens</th><th></th></tr></thead>

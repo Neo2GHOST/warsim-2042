@@ -1,5 +1,14 @@
 import type { Op, Place, StepInfo, Tracks, WorldBase, WorldState } from "./types";
 
+export type ExamResult = {
+  verdict: "good" | "limited" | "bad"; model: string; size_b: number | null; seconds: number; calls: number; step_seconds: number | null;
+  samples: Record<string, string>;
+  tasks: { key: string; label: string; grade: "good" | "weak" | "bad"; important: boolean; answers: [number, number]; checks: [number, number];
+    seconds: number | null; problems: string[] }[];
+};
+export type ExamStatus = { running: boolean; provider?: string; done?: number; total?: number; stopping?: boolean; error?: string;
+  result?: ExamResult | null; min_b: number; good_b: number };
+
 export type RunStatus = {
   running: boolean; phase: string; done_steps: number; total_steps: number; last_step: number | null;
   message: string; stop_reason: string; error: string; started: number; log: string[]; use_ai?: boolean; cost_usd?: number;
@@ -55,7 +64,10 @@ export const api = {
   aiConfig: () => req<{ config: any; has_key: Record<string, boolean> }>("/api/ai/config"),
   aiSave: (config: any) => req<{ config: any; has_key: Record<string, boolean> }>("/api/ai/config", { method: "PUT", body: JSON.stringify({ config }) }),
   aiSecret: (provider: string, key: string | null) => req<{ ok: boolean }>("/api/ai/secret", { method: "POST", body: JSON.stringify({ provider, key }) }),
-  aiTest: (provider: string) => req<any>("/api/ai/test", { method: "POST", body: JSON.stringify({ provider }) }),
+  aiTest: (provider: string, config: any) => req<any>("/api/ai/test", { method: "POST", body: JSON.stringify({ provider, config }) }),
+  aiExam: () => req<ExamStatus>("/api/ai/exam"),
+  aiExamStart: (provider: string, config: any) => req<ExamStatus>("/api/ai/exam", { method: "POST", body: JSON.stringify({ provider, config }) }),
+  aiExamStop: () => req<ExamStatus>("/api/ai/exam/stop", { method: "POST" }),
   calls: (name: string, step: number) => req<any[]>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/calls`),
   callsAll: (name: string, f: { step?: number; role?: string; ok?: boolean; limit?: number } = {}) => {
     const q = new URLSearchParams();

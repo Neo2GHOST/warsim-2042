@@ -128,15 +128,16 @@ def _call_anthropic(pname: str, p: dict, r: dict, system_blocks: list[str], user
 def _model_id(pname: str, p: dict, key: str | None) -> str:
     if p.get("model") and p["model"] != "auto":
         return p["model"]
-    if pname in _models:
-        return _models[pname]
+    seen = f"{pname} {p['base_url']}"
+    if seen in _models:
+        return _models[seen]
     h = {"Authorization": f"Bearer {key}"} if key else {}
     res = httpx.get(p["base_url"].rstrip("/") + "/models", headers=h, timeout=20)
     res.raise_for_status()
     ids = [m["id"] for m in res.json().get("data", [])]
     if not ids:
         raise LLMError(f"{pname}: the server has no model loaded")
-    _models[pname] = ids[0]
+    _models[seen] = ids[0]
     return ids[0]
 
 
@@ -149,8 +150,9 @@ def ensure_loaded(pname: str, p: dict, key: str | None = None, max_age_s: float 
     by the server would use its default context, which may not fit on the GPU. Raises LLMError."""
     if p.get("engine") != "lmstudio" or p.get("model", "auto") == "auto":
         return
+    seen = f"{pname} {p['base_url']} {p['model']}"
     with _load_lock:
-        if time.time() - _loaded_at.get(pname, 0) < max_age_s:
+        if time.time() - _loaded_at.get(seen, 0) < max_age_s:
             return
         root = p["base_url"].rstrip("/").removesuffix("/v1") + "/api/v1/models"
         h = {"Authorization": f"Bearer {key}"} if key else {}
@@ -167,7 +169,7 @@ def ensure_loaded(pname: str, p: dict, key: str | None = None, max_age_s: float 
                     raise LLMError(f"{pname}: LM Studio could not load {p['model']} (not enough free GPU memory?): {res.text[:300]}")
         except httpx.HTTPError as e:
             raise LLMError(f"{pname}: cannot reach LM Studio at {p['base_url']}: {type(e).__name__}") from e
-        _loaded_at[pname] = time.time()
+        _loaded_at[seen] = time.time()
 
 
 def check_providers(cfg: dict, roles: list[str]) -> list[str]:

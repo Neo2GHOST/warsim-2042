@@ -56,10 +56,11 @@ message instead of silently playing by the rules.
 
 All roles use Gemma 4 26B (`google/gemma-4-26b-a4b-qat`) in LM Studio at `http://localhost:1235/v1`. Start the
 LM Studio server; the game loads the model itself with a 40 960-token context (about 18 GB of GPU memory) and leaves
-it loaded after the run. For less memory set the model to `google/gemma-4-12b-qat` in ⚙ AI.
+it loaded after the run. A model should have at least 14B parameters,
+ideally more than 25B; **Can it play?** in ⚙ AI tries a model on every task of the game and evaluates it.
 
 `tools/ai_step_smoke.py` plays AI steps from the command line (`--steps 7 --ai-steps 2`; `--rules-orders` takes the
-orders from the rules). `tools/bench_roles.py` measures a model on every role.
+orders from the rules). `tools/bench_roles.py` runs the same exam with a detailed print.
 
 A short intro opens at the start (Skip or Esc closes it, **?** opens it again). It uses the sample `Campaign 6`, 102 steps
 (June 2042 to July 2043) played by Gemma 4 26B, shipped in `samples/` and unpacked into `campaigns/` when the server starts and no campaign of that
