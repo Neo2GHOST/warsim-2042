@@ -7,6 +7,7 @@ import OrdersEditor from "./OrdersEditor";
 import Briefing, { type BriefingData } from "./Briefing";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
 import Timeline, { EventLines, significantEvents } from "./Timeline";
+import Intro, { INTRO, SAMPLE } from "./Intro";
 import type maplibregl from "maplibre-gl";
 import Inspector from "./Inspector";
 import ToolsPanel from "./ToolsPanel";
@@ -93,6 +94,10 @@ export default function App() {
     else setTracks(null);
     return () => { live = false; };
   }, [campaign, steps]);
+  const [intro, setIntro] = useState<number | null>(null);
+  const [introAtStart, setIntroAtStart] = useState(() => localStorage.getItem("warsim.intro") !== "off");
+  const introFrom = useRef<string | null>(null);
+  const introOpen = useRef<{ name: string; done: Promise<void> } | null>(null);
   const [hoverEvent, setHoverEvent] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promptsOpen, setPromptsOpen] = useState(false);
@@ -127,6 +132,7 @@ export default function App() {
         setLoaded({ base, places, geo: { land, lakes, rivers }, info });
         setCampaigns(await api.campaigns());
         setScenarios(await api.scenarios());
+        if (localStorage.getItem("warsim.intro") !== "off" && !sessionStorage.getItem("warsim.intro.shown")) setIntro(0);   // not again on a reload
       } catch (e) {
         setError(`Cannot reach the WARSIM server: ${e}`);
       }
@@ -167,11 +173,50 @@ export default function App() {
     if (c.run) setRun(c.run);
   }, [noteDays]);
 
+  const closeCampaign = () => {
+    navSeq.current++;
+    introOpen.current = null;
+    setCampaign(null); setState(null); setSteps([]); setMeta(null); setPresent(false); setPlaying(false); setRun(null);
+  };
+
   const openCampaign = async (name: string) => {
     setCampaign(name);
     setSelection(null);
     await refreshCampaign(name);
     setTab((await api.campaign(name)).steps.length > 1 ? "timeline" : "briefing");
+  };
+
+  // ------------------------------------------------------------ intro: each step shows its part of the real GUI
+  const openIntro = () => { introFrom.current = campaign; setPlaying(false); setPresent(false); setIntro(0); };
+  useEffect(() => {
+    if (intro === null) return;
+    sessionStorage.setItem("warsim.intro.shown", "1");
+    const s = INTRO[intro];
+    const sample = campaigns.includes(SAMPLE) ? SAMPLE : campaigns[0];
+    let live = true;
+    setSettingsOpen(s.dialog === "ai");
+    setRunOpen(s.dialog === "run");
+    (async () => {
+      if (!s.campaign) {
+        await introOpen.current?.done.catch(() => undefined);
+        if (live) closeCampaign();
+        return;
+      }
+      if (sample && introOpen.current?.name !== sample) introOpen.current = { name: sample, done: openCampaign(sample) };
+      await introOpen.current?.done.catch((e) => notify(String((e as Error).message), "err"));   // it ends by choosing a tab
+      if (live && s.tab) setTab(s.tab as Tab);
+    })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intro]);
+  const closeIntro = async () => {
+    setIntro(null);
+    setSettingsOpen(false);
+    setRunOpen(false);
+    await introOpen.current?.done.catch(() => undefined);
+    introOpen.current = null;
+    if (introFrom.current) openCampaign(introFrom.current);   // back to the campaign the intro was opened from
+    introFrom.current = null;
   };
 
   // A click on the map shows the inspector, unless a text or orders are being edited in the panel.
@@ -467,21 +512,21 @@ export default function App() {
     <div className={"app" + (present ? " present" : "")}>
       <header className="topbar">
         <span className="brand">WARSIM 2042</span>
-        <select className="hide-present" value={campaign ?? ""} onChange={(e) => {
+        <select className="hide-present" data-tour="campaign" value={campaign ?? ""} onChange={(e) => {
           if (e.target.value) openCampaign(e.target.value);
-          else { setCampaign(null); setState(null); setSteps([]); setMeta(null); setPresent(false); }
+          else closeCampaign();
         }}>
           <option value="">{campaign ? "+ new campaign…" : "— campaign —"}</option>
           {campaigns.map((c) => <option key={c}>{c}</option>)}
         </select>
         {campaign && <>
           <button disabled={step <= 0} onClick={() => goStep(step - 1)}>◀</button>
-          <span className="date">{state?.date?.replace("T", " ")} · step {step}</span>
+          <span className="date" data-tour="date">{state?.date?.replace("T", " ")} · step {step}</span>
           <button disabled={step >= steps.length - 1} onClick={() => goStep(step + 1)}>▶</button>
           {run?.running ? (
             <>
               <RunProgress run={run} />
-              <button disabled={run.stopping} title="Finish the current step and stop" onClick={() => api.runStop(campaign).then(setRun)}>{run.stopping ? "Stopping…" : "■ Stop"}</button>
+              <button data-tour="stop" disabled={run.stopping} title="Finish the current step and stop" onClick={() => api.runStop(campaign).then(setRun)}>{run.stopping ? "Stopping…" : "■ Stop"}</button>
             </>
           ) : step < (steps[steps.length - 1]?.step_no ?? 0) ? (
             <button onClick={regenerateFromHere} title="Discard later steps and run again from this step">⟳ Regenerate from here…</button>
@@ -497,9 +542,10 @@ export default function App() {
         </>}
         <span className="spacer" />
         {run?.use_ai && (run.cost_usd ?? 0) > 0 && <span className="runinfo" title="AI cost of the current run">${(run.cost_usd ?? 0).toFixed(2)}</span>}
-        <button disabled={!state} onClick={() => setPresent(!present)} title="Presentation mode for screen recording (OBS): full map, captions, playback only. Esc to leave.">{present ? "✕ Exit presentation" : "🎥 Present"}</button>
-        <button className="hide-present" onClick={() => setSettingsOpen(true)} title="AI providers, roles and budget">⚙ AI</button>
-        <button className="hide-present" disabled={!campaign} onClick={() => setPromptsOpen(true)} title="History of agent calls: full prompts and answers">Prompts</button>
+        <button data-tour="present" disabled={!state} onClick={() => setPresent(!present)} title="Presentation mode for screen recording (OBS): full map, captions, playback only. Esc to leave.">{present ? "✕ Exit presentation" : "🎥 Present"}</button>
+        <button className="hide-present" data-tour="ai" onClick={() => setSettingsOpen(true)} title="AI providers, roles and budget">⚙ AI</button>
+        <button className="hide-present" data-tour="prompts" disabled={!campaign} onClick={() => setPromptsOpen(true)} title="History of agent calls: full prompts and answers">Prompts</button>
+        <button className="hide-present" data-tour="intro" onClick={openIntro} title="Short intro to the game" aria-label="Intro">?</button>
         <span className="fiction" title={loaded.info.fiction_notice}>AI-generated fiction</span>
       </header>
 
@@ -571,19 +617,19 @@ export default function App() {
         {!campaign && (
           <section>
             <h3>New campaign</h3>
-            <label>Name <input value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
-            <label>Catastrophe <select value={newCat} onChange={(e) => setNewCat(e.target.value)}>
+            <label data-tour="name">Name <input value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
+            <label data-tour="catastrophe">Catastrophe <select value={newCat} onChange={(e) => setNewCat(e.target.value)}>
               {scenarios.catastrophes.map((s: any) => <option key={s.file} value={s.file}>{s.id}: {s.name}</option>)}
             </select></label>
-            <label>Start map <select value={newMap} onChange={(e) => setNewMap(e.target.value)}>
+            <label data-tour="start-map">Start map <select value={newMap} onChange={(e) => setNewMap(e.target.value)}>
               {scenarios.start_maps.map((s: any) => <option key={s.file} value={s.file}>{s.name}</option>)}
             </select></label>
-            <button onClick={createCampaign}>Create</button>
+            <button data-tour="create" onClick={createCampaign}>Create</button>
           </section>
         )}
         {campaign && <div className="tabs" role="tablist">
           {TABS.map(([t, tip]) => (
-            <button key={t} role="tab" aria-selected={tab === t} title={tip || undefined} className={tab === t ? "active" : t === "timeline" && blink ? "blink" : ""} onClick={() => setTab(t)}>{t}</button>
+            <button key={t} data-tab={t} role="tab" aria-selected={tab === t} title={tip || undefined} className={tab === t ? "active" : t === "timeline" && blink ? "blink" : ""} onClick={() => setTab(t)}>{t}</button>
           ))}
         </div>}
         {campaign && <div className="tabbody">
@@ -856,6 +902,8 @@ export default function App() {
       </aside>
 
       {tab === "timeline" && !present && state && <EventLines map={map} events={dayEvents} hover={hoverEvent} />}
+      {intro !== null && <Intro index={intro} atStart={introAtStart} onGo={setIntro} onClose={closeIntro}
+        onAtStart={(v) => { setIntroAtStart(v); localStorage.setItem("warsim.intro", v ? "on" : "off"); }} />}
       {settingsOpen && <AISettings onClose={() => setSettingsOpen(false)} notify={notify} />}
       {promptsOpen && campaign && <PromptsView campaign={campaign} running={!!run?.running} onClose={() => setPromptsOpen(false)} />}
       {callDetail && (

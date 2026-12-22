@@ -60,3 +60,27 @@ def test_api_flow(tmp_campaigns):
     res = cl.post("/api/resolve", json={"spec": {"anchor": "Izium", "dir": "S", "km": 10}}).json()
     assert "Izium" in res["describe"]
     assert cl.get("/api/layers/rivers").status_code == 200
+
+
+def test_shipped_sample_unpacks_and_never_overwrites(tmp_path):
+    from warsim.storage.campaign import Campaign
+    from warsim.storage.sample import export_sample, install_samples
+    base = tmp_path / "campaigns"
+    assert install_samples(base_dir=base) == ["Campaign 6"]
+    assert [p.name for p in base.iterdir()] == ["Campaign 6"]      # no temporary files left
+    c = Campaign.open("Campaign 6", base)
+    last = c.last_step()
+    assert last >= 100 and c.state(last).entities and c.artifacts(last)["chronicle"] and c.tracks()["units"]
+    c.close()
+    db = base / "Campaign 6" / "campaign.db"
+    before = db.read_bytes()
+    assert install_samples(base_dir=base) == [] and db.read_bytes() == before
+    # packing it again gives the same campaign
+    export_sample(db, tmp_path / "s" / "Again.warsim.xz")
+    assert install_samples(tmp_path / "s", base) == ["Again"]
+    a = Campaign.open("Again", base)
+    assert a.last_step() == last and a.state(last) == Campaign.open("Campaign 6", base).state(last)
+    # a damaged file is reported, not installed
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "bad" / "Broken.warsim.xz").write_bytes(b"nonsense")
+    assert install_samples(tmp_path / "bad", base) == [] and not (base / "Broken").exists()

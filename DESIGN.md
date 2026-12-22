@@ -521,6 +521,10 @@ V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connect
 
 - **Trasy (vrstva trails):** každá zobrazená jednotka má čáru, kudy přišla, v barvě své strany; čím starší úsek, tím průhlednější. Nejvyšší stáří se nastavuje v záložce View (výchozí 14 dní). V pohledu strany mají nepřátelské kontakty jen trasu podle hlášení, ne skutečnou.
 
+### 6.3a Intro
+
+Po spuštění se zobrazí krátké intro (`frontend/src/Intro.tsx`): karta s pár větami a očíslovanými šipkami ke skutečným prvkům GUI, zbytek je ztmavený a zamčený. Postup: úvod do děje a volba scénáře, vytvoření nebo otevření kampaně, mapa, připojení AI, generování dní, záložky po jedné. Ukazuje se na kampani „Campaign 6“, která je součástí repozitáře (`samples/*.warsim.xz`) a při startu serveru se rozbalí, pokud ještě neexistuje. Skip nebo Esc intro zavře, tlačítko **?** ho otevře znovu, „show at start“ ho vypne.
+
 ### 6.4 Časová osa a přehrávání
 
 - Posuvník přes všechny kroky, ←/→ krok po kroku, přehrávání s rychlostí ×1–×16 a plynulou interpolací pohybu i drah značek uvnitř kroku.

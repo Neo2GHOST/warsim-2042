@@ -61,6 +61,10 @@ it loaded after the run. For less memory set the model to `google/gemma-4-12b-qa
 `tools/ai_step_smoke.py` plays AI steps from the command line (`--steps 7 --ai-steps 2`; `--rules-orders` takes the
 orders from the rules). `tools/bench_roles.py` measures a model on every role.
 
+A short intro opens at the start (Skip or Esc closes it, **?** opens it again). It uses the sample `Campaign 6`, 102 steps
+(June 2042 to July 2043) played by Gemma 4 26B, shipped in `samples/` and unpacked into `campaigns/` when the server starts and no campaign of that
+name exists. `python tools/export_sample.py "Campaign 6"` packs a campaign again, including all prompts and answers.
+
 ## Setup (Windows, PowerShell)
 
 ```powershell

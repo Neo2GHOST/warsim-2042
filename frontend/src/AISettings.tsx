@@ -59,8 +59,8 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
               <td><b>{n}</b></td>
               <td><select value={p.type} onChange={(e) => setProv(n, "type", e.target.value)}>
                 <option value="anthropic">anthropic</option><option value="openai_compatible">openai_compatible</option></select></td>
-              <td>{p.type !== "anthropic" && <input value={p.base_url ?? ""} onChange={(e) => setProv(n, "base_url", e.target.value)} style={{ width: 210 }} />}</td>
-              <td><input value={p.model ?? ""} placeholder={p.type === "anthropic" ? "per role" : "auto"} onChange={(e) => setProv(n, "model", e.target.value)} style={{ width: 110 }} /></td>
+              <td data-tour="ai-url">{p.type !== "anthropic" && <input value={p.base_url ?? ""} onChange={(e) => setProv(n, "base_url", e.target.value)} style={{ width: 210 }} />}</td>
+              <td data-tour="ai-model"><input value={p.model ?? ""} placeholder={p.type === "anthropic" ? "per role" : "auto"} onChange={(e) => setProv(n, "model", e.target.value)} style={{ width: 110 }} /></td>
               <td><input value={p.api_key_env ?? ""} placeholder={p.type === "anthropic" ? "ANTHROPIC_API_KEY" : ""} onChange={(e) => setProv(n, "api_key_env", e.target.value)} style={{ width: 120 }} /></td>
               <td>{p.type !== "anthropic" && <select value={p.json_mode ?? "json_schema"} onChange={(e) => setProv(n, "json_mode", e.target.value)}>
                 <option>json_schema</option><option>json_object</option><option>none</option></select>}</td>
@@ -70,7 +70,7 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
               <td>{p.type === "anthropic" ? <span className="muted small">env / ant login</span> : <span className="nowrap">
                 <input type="password" placeholder={hasKey[n] ? "•••• set" : "none"} value={keys[n] ?? ""} onChange={(e) => setKeys({ ...keys, [n]: e.target.value })} style={{ width: 80 }} />
                 <button onClick={() => saveKey(n)}>set</button></span>}</td>
-              <td className="nowrap"><button onClick={() => test(n)}>Test</button> {tests[n] && (tests[n].running ? "…" :
+              <td className="nowrap" data-tour="ai-test"><button onClick={() => test(n)}>Test</button> {tests[n] && (tests[n].running ? "…" :
                 <span className={tests[n].ok ? "ok" : "bad"} title={tests[n].error ?? JSON.stringify(tests[n].answer)}>
                   {tests[n].ok ? `ok ${tests[n].latency_s}s ${tests[n].model}` : `failed: ${String(tests[n].error).slice(0, 80)}`}</span>)}</td>
             </tr>
