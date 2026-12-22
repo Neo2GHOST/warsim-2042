@@ -26,27 +26,25 @@ what is true and decides what really happens. The war goes round in a loop, and 
 5. **God writes it down.** The chronicle tells the story of the turn, and new reports go to the sides. The next turn starts from there.
 
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 420, "rankSpacing": 40}}}%%
 flowchart TD
     R["<b>1. God reports</b><br/>each side learns only what it could find out"]
-    A["<b>2. Side A</b> (AI)<br/>strategy and orders"]
-    B["<b>2. Side B</b> (AI)<br/>strategy and orders"]
-    W["<b>3. The world</b> (AI)<br/>unexpected events, other states"]
-    P["<b>4. The program</b><br/>movement, supplies, odds, dice"]
-    G["<b>4. God decides</b> (AI)<br/>battles, losses, consequences"]
-    T[("<b>What really happened</b><br/>the true state of the world")]
-    C["<b>5. God writes the chronicle</b> (AI)<br/>the story of this turn"]
-    U(["<b>You</b><br/>watch, or change anything and let the war go on"])
+    A["<b>2. Side A</b><br/>strategy and orders"]
+    B["<b>2. Side B</b><br/>strategy and orders"]
+    W["<b>3. The world</b><br/>unexpected events, other states"]
+    G["<b>4. God decides what really happened</b><br/>the program moves units and rolls the dice,<br/>God decides the battles"]
+    C["<b>5. God writes the chronicle</b><br/>the story of this turn"]
+    U(["<b>You</b><br/>watch, or change anything"])
 
-    R -->|"A's view"| A
-    R -->|"B's view"| B
-    A --> P
-    B --> P
-    W --> P
-    P <--> G
-    G --> T
-    T --> C
-    C -->|"next turn"| R
-    U -.-> T
+    R -->|"what A knows"| A
+    R -->|"what B knows"| B
+    R -->|"the true state"| W
+    A -->|"plans"| G
+    B -->|"plans"| G
+    W -->|"events"| G
+    G --> C
+    C ==>|"next turn"| R
+    C -.- U
 ```
 
 ## The story
