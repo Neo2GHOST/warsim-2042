@@ -39,7 +39,8 @@ STAFF = (
 # total war rules (docs/TOTAL_WAR.md)
 LEADER_TOTAL = (
     "\nTHIS WAR HAS NO LIMITS SET FROM OUTSIDE. The block YOUR SITUATION tells how hard pressed you are and what your aim is "
-    "now; your directives must follow it: the harder pressed, the harsher you act. Neighbouring states follow their own "
+    "now; your directives must follow it: the harder pressed, the harsher you act. main_effort and supporting_effort (two different "
+    "ones when possible) decide what your forces really do this turn, so choose them by your aim, and write directives that fit them. Neighbouring states follow their own "
     "interests (power, water, fuel) and can be won or lost. Each diplomatic message has an approach: message, promise (safe, "
     "small effect), threat, or manipulate (deceive them and force their help: strong effect, but it turns them against you when "
     "it is uncovered). war_decision: continue; demand_surrender (an ultimatum, works only on an enemy near collapse); or "
@@ -57,6 +58,8 @@ STAFF_TOTAL = (
     "- recruit: headquarters wins over civilians at target_place on enemy territory by radio; they become a hostile group there.\n"
     "- send_team: headquarters brings a sabotage team to target_place behind the enemy lines.\n"
     "- rebase: an air unit moves to another air base.\n"
+    "The leader's MAIN EFFORT and SUPPORTING EFFORT bind you. For an effort on the ground, the units listed under FIT TO ATTACK "
+    "should attack the contact given there; keep back only those that must cover a key objective.\n"
     "Sorties and missiles are limited: use them on what matters for the leader's aim."
 )
 

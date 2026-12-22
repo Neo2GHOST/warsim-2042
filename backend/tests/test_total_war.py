@@ -200,3 +200,31 @@ def test_capitulation_ends_the_war(world, state):
     assert not state.wars
     r = run_step(world, state, 2, 1.0, 5)
     assert not [o for o in r.artifacts["outcomes"] if o["type"] == "battle"]
+
+
+def test_efforts_follow_the_pressure_and_bind_the_staff(monkeypatch, world, state):
+    from test_ai import fake_agents
+    state.pressure["DNU"]["level"] = 3
+    seen = {}
+
+    def answer(role, faction, schema):
+        if faction != "DNU":
+            return None
+        if role == "faction.leader":
+            p = schema["properties"]
+            assert "eliminate_command" in p["main_effort"]["enum"] and "capitulate" in p["war_decision"]["enum"]
+            return {"assessment": "", "main_effort": "eliminate_command", "supporting_effort": "sabotage_and_recruit", "directives": ["strike"],
+                    "public_statements": [], "diplomacy": [{"to": "CRL", "approach": "promise", "text": "Help us."}],
+                    "war_decision": "continue", "release_warheads": "none", "notebook_update": ""}
+        orders = {}
+        for uid, s in schema["properties"]["orders"]["properties"].items():
+            kind = (s.get("anyOf") or [s])[0]["properties"]
+            orders[uid] = {k: v["enum"][0] if "enum" in v else 0 if v["type"] == "number" else "x" for k, v in kind.items()}
+        seen.update(orders)
+        return {"orders": orders}
+    ag, _ = fake_agents(monkeypatch, answer)
+    od = ag._one_faction(world, state, "DNU", 1.0, "")
+    assert seen["DNU-M2"]["type"] == "strike" and seen["DNU-GS"]["type"] in ("recruit", "send_team")
+    assert "DNU-AB1" not in seen   # a base has nothing to decide
+    assert {o["recipients"][0] for o in od["orders"]} >= {"DNU-AB1", "DNU-M2"} and od["communications"][0]["approach"] == "promise"
+    assert T.efforts(state, "EDR") == ["seize_ground", "strike_rear"]

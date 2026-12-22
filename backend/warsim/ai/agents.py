@@ -47,10 +47,11 @@ def _arr(items: dict) -> dict:
 NUM, INT = {"type": "number"}, {"type": "integer"}
 
 
-def leader_schema(others: list[str], warheads: list[str] | None = None, desperate: bool = False) -> dict:
+def leader_schema(others: list[str], warheads: list[str] | None = None, desperate: bool = False, efforts: list[str] | None = None) -> dict:
     """warheads: total war rules, None on classic maps."""
     if warheads is not None:
-        return _obj(assessment=_s(""), directives=_arr(_s("")), public_statements=_arr(_obj(medium=_s(""), text=_s(""))),
+        return _obj(assessment=_s(""), main_effort=_enum(*efforts), supporting_effort=_enum(*efforts), directives=_arr(_s("")),
+                    public_statements=_arr(_obj(medium=_s(""), text=_s(""))),
                     diplomacy=_arr(_obj(to=_enum(*others), approach=_enum("message", "promise", "threat", "manipulate"), text=_s(""))),
                     war_decision=_enum("continue", "demand_surrender", *(["capitulate"] if desperate else [])),
                     release_warheads=_enum("none", *warheads), notebook_update=_s(""))
@@ -62,7 +63,7 @@ def staff_schema(options: dict[str, dict]) -> dict:
     """One required entry per unit; each unit can only choose what it can really do (see AIAgents._options)."""
     units = {}
     for uid, o in options.items():
-        kinds = [_obj(type=_enum(*o["stay"]), objective=_s(""))]
+        kinds = [_obj(type=_enum(*o["stay"]), objective=_s(""))] if o["stay"] else []
         if o["move"]:
             kinds.append(_obj(type=_enum("move"), objective=_s(""), target_anchor=_enum(*o["move"]), dir=_enum(*DIRS), km=NUM))
         for t in ("attack", "strike"):
@@ -210,7 +211,7 @@ class AIAgents:
 
     @staticmethod
     def _options(world: WorldBase, state: WorldState, own: dict, known: dict, places: list[str], days: float,
-                 warhead: str | None = None) -> tuple[dict[str, dict], str]:
+                 warhead: str | None = None, efforts: set[str] = frozenset()) -> tuple[dict[str, dict], str]:
         """What every unit can really do this turn, with distances worked out by code (models guess them badly)."""
         opts, rows = {}, []
         named = [p["name"] for p in AIAgents._named_places(world, own.values(), known.values())]
@@ -221,6 +222,7 @@ class AIAgents:
             if x is not None:
                 x["move"] = named[:25] if x["march"] else []
                 x["attack"] = []
+                T.narrow(state, u, x, known, efforts)
                 x["warhead"] = warhead
                 x["area"] = T.area_targets(state, f, warhead, x["strike"], known) if warhead and unit_type(u, state) in (
                     "missile_medium", "missile_long") else []
@@ -280,7 +282,7 @@ class AIAgents:
         text = (f"DATE: {state.date}\nYOU ARE: {state.factions[f].name} ({f}). ENEMIES: {', '.join(sorted(enemies)) or 'none'}\n"
                 f"YOUR NOTEBOOK (your own plan from earlier turns): {state.notebooks.get(f, '(empty: first turn)')}\n"
                 f"LAST TURN (public chronicle): {prev_chronicle or '(start of the war)'}\n"
-                f"MESSAGES YOU RECEIVED:\n{self._messages(state, f)}\n{T.briefing_block(world, state, f)}"
+                f"MESSAGES YOU RECEIVED:\n{self._messages(state, f)}\n"
                 f"YOUR INTELLIGENCE REPORT: {state.intel_reports.get(f, '(none)')}\n\n"
                 f"OWN UNITS:\n{_table(own_rows, ['id', 'name', 'type', 'echelon', 'location', 'activity', 'personnel', 'vehicles', 'morale', 'supply_days'])}\n\n"
                 f"KNOWN ENEMY UNITS (your contacts; positions are estimates, old or low-confidence contacts may be wrong or false):\n"
@@ -296,15 +298,26 @@ class AIAgents:
         fname = state.factions[f].name
         card = next((c["text"] for c in self.briefing.get("factions", []) if c["id"] == f), "")
         total = state.extended
+        stand = "\n\n" + T.briefing_block(world, state, f) + "EFFORTS YOU CAN CHOOSE:\n" + "\n".join(
+            f"- {e}: {T.EFFORTS[e]}" for e in T.efforts(state, f)) if total else ""
         role = P.LEADER.format(faction_name=fname) + (P.LEADER_TOTAL if total else "") + (f"\nYOUR STATE (briefing): {card}" if card else "")
         lead = call_json(self.cfg, "faction.leader", [static, campaign, role],
-                         situation + f"\n\nTASK: Give your directives for the next {days:g} day(s).", leader_schema(
-                             [x for x in state.factions if x != f], T.may_use(state, f) if total else None, T.level(state, f) >= 3),
+                         situation + stand + f"\n\nTASK: Give your directives for the next {days:g} day(s).", leader_schema(
+                             [x for x in state.factions if x != f], T.may_use(state, f) if total else None, T.level(state, f) >= 3, T.efforts(state, f)),
                          faction=f, log=self._log)
         directives = lead.data if lead.ok else {"assessment": "", "directives": ["Hold the line and keep forces supplied."],
                                                   "public_statements": [], "diplomacy": [], "notebook_update": ""}
         warhead = directives.get("release_warheads", "none")
-        options, option_table = self._options(world, state, own, known, places, days, warhead if warhead != "none" else None)
+        chosen = {directives.get(k) or T.efforts(state, f)[0] for k in ("main_effort", "supporting_effort")} if total else set()
+        options, option_table = self._options(world, state, own, known, places, days, warhead if warhead != "none" else None, chosen)
+        fit = [i for i, u in own.items() if options[i]["attack"] and u.strength.morale > 0.45 and u.strength.fatigue < 0.6
+               and u.strength.supply_days >= SUPPLY_CRITICAL] if chosen & T.GROUND_EFFORTS else []
+        for i in fit:   # an offensive is not a march: these units attack, or defend where the leader is less resolute
+            options[i].update(move=[], stay=[] if "general_offensive" in chosen else ["defend"])
+        ground = [f"{i} -> {options[i]['attack'][0]}" for i in fit]
+        if total:
+            option_table += (f"\n\nMAIN EFFORT: {directives.get('main_effort')}. SUPPORTING EFFORT: {directives.get('supporting_effort')}."
+                             + (f"\nFIT TO ATTACK (unit -> nearest contact): {'; '.join(ground)}" if ground else ""))
         # units with nothing to decide (bases, leaders) get their order without asking
         idle = {i: o["stay"][0] for i, o in options.items() if total and len(o["stay"]) == 1 and not any(
             o.get(k) for k in ("move", "attack", "strike", "strike_objective", "recon", "sabotage", "sabotage_objective", "recruit", "send_team", "rebase"))}
@@ -347,6 +360,7 @@ class AIAgents:
                 "public_statements": [{"by": f, "medium": s["medium"], "text": s["text"]}
                                       for s in directives.get("public_statements", [])][:2],
                 "directives": directives.get("directives", []), "assessment": directives.get("assessment", ""),
+                **({k: directives.get(k) for k in ("main_effort", "supporting_effort")} if total else {}),
                 "intel_requests": [], "notebook_update": directives.get("notebook_update", "")[:1500],
                 "author": f"ai ({staff.model})"}
 
@@ -463,7 +477,7 @@ class AIAgents:
                               for uid, n in o.get("unit_losses", {}).items() if uid in c.st.entities)
             ids = [u for u in o["units"] if u in c.st.entities]
             sides = [f"{c.st.entities[u].name} ({c.st.entities[u].faction})" for u in ids]
-            lines.append(f"{o['eid']}: {o['type']} near {o.get('place', '')}; {'attacker' if o['type'] == 'battle' else 'firing unit'}: "
+            lines.append(f"{o['eid']}: {o['type']}{' by ' + o['kind'].replace('_', ' ') if o.get('kind') else ''} near {o.get('place', '')}; {'attacker' if o['type'] == 'battle' else 'firing unit'}: "
                          f"{', '.join(sides[:-1])}; {'defender' if o['type'] == 'battle' else 'hit unit'}: {sides[-1]}; result {o['result']}"
                          + (f" because: {o['reason']}" if o.get("reason") else "") + "; "
                          f"engine text: {o['text']} Units and casualties: {units or 'none'}")

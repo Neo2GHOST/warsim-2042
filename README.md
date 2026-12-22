@@ -164,6 +164,12 @@ Changes can be undone.
 A soundtrack plays in a loop. The speaker button in the top bar turns it off, the slider next to it sets the volume, and the game
 remembers both. Browsers allow sound only after the first click or key press on the page.
 
+## Extended version: Total War
+
+The start map **Dnieper Line: Total War** adds air bases, strike aircraft, spy planes, UAV units, missiles, nuclear and biological
+weapons, saboteurs and collaborators. Neighbouring states have their own troops and interests and can be drawn into the war. The harder a
+side is pressed, the harsher it fights, until one of them capitulates. See [the rules](docs/TOTAL_WAR.md).
+
 ## How it works
 
 | Who | What the AI decides |

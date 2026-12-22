@@ -42,9 +42,63 @@ STANCE = {
 }
 
 
+EFFORTS = {
+    "hold_the_line": "defend the present line and save strength",
+    "counterattack": "ground units attack the enemy units in reach",
+    "seize_ground": "ground units attack step by step to take the next objective",
+    "general_offensive": "every fit ground unit attacks along the whole front",
+    "strike_rear": "aircraft, missiles and UAVs hit bases, power, fuel and railways behind the front",
+    "sabotage_and_recruit": "headquarters sends sabotage teams or wins over civilians on enemy territory; covert groups act",
+    "eliminate_command": "missiles, aircraft and covert groups hit the enemy high command and head of state",
+}
+EFFORTS_BY_LEVEL = {
+    "defender": [["hold_the_line", "counterattack", "strike_rear"],
+                 ["hold_the_line", "counterattack", "strike_rear", "sabotage_and_recruit"],
+                 ["counterattack", "sabotage_and_recruit", "eliminate_command"],
+                 ["counterattack", "sabotage_and_recruit", "eliminate_command"]],
+    "attacker": [["seize_ground", "strike_rear"],
+                 ["seize_ground", "general_offensive", "strike_rear", "sabotage_and_recruit"],
+                 ["general_offensive", "strike_rear", "sabotage_and_recruit", "eliminate_command"],
+                 ["general_offensive", "sabotage_and_recruit", "eliminate_command"]],
+    "ally": [["hold_the_line", "counterattack", "seize_ground"]] * 4,
+}
+GROUND_EFFORTS = {"counterattack", "seize_ground", "general_offensive"}
+
+
+def efforts(st: WorldState, f: str) -> list[str]:
+    """What the leader can choose as main and supporting effort. The harder pressed, the harsher."""
+    if not enemies_of(st, f):
+        return ["hold_the_line"]
+    return EFFORTS_BY_LEVEL[st.factions[f].war_role or "ally"][level(st, f)]
+
+
+def narrow(st: WorldState, u: Entity, o: dict, known: dict, chosen: set[str]) -> None:
+    """The efforts of the leader bind the special units: who can serve one does not stay idle."""
+    if "eliminate_command" in chosen:
+        top = [i for i in o["strike"] if known[i].kind == "person" or known[i].echelon == "command"]
+        if top:
+            o.update(stay=[], strike=top, strike_objective=[], move=[])
+        top = [i for i in o["sabotage"] if known[i].kind == "person" or known[i].echelon == "command"]
+        if top:
+            o.update(stay=["hide"], sabotage=top, sabotage_objective=[])
+    if "sabotage_and_recruit" in chosen:
+        if o["recruit"] or o["send_team"]:
+            o.update(stay=[], march=False, move=[])
+        elif o["sabotage"] or o["sabotage_objective"]:
+            o["stay"] = ["hide"] if u.strength.personnel < 15 else []
+    if "strike_rear" in chosen and (o["strike"] or o["strike_objective"]):
+        o["stay"] = []
+
+
 def head_of_state(st: WorldState, f: str) -> Entity | None:
     return next((e for e in st.entities.values() if e.faction == f and e.kind == "person" and e.activity != "destroyed"
                  and e.role in HEAD_ROLES), None)
+
+
+def is_head(st: WorldState, k) -> bool:
+    """Contact k is a head of state (their names are public)."""
+    e = st.entities.get(k.about or "")
+    return bool(e and e.role in HEAD_ROLES)
 
 
 def is_command(e: Entity, st: WorldState) -> bool:
@@ -153,8 +207,8 @@ def options(world: WorldBase, st: WorldState, f: str, u: Entity, known: dict, pl
         rows = []
         for k in known.values():
             d = _km(u, k)
-            person, hq = k.kind == "person", k.unit_type == "hq" or k.echelon == "command"
-            if d > rng_km or (person and lv < DECAPITATE_LEVEL) or k.confidence < 0.2:
+            person, hq = k.kind == "person" and is_head(st, k), k.unit_type == "hq" or k.echelon == "command"
+            if d > rng_km or (k.kind == "person" and not person) or (person and lv < DECAPITATE_LEVEL) or k.confidence < 0.2:
                 continue
             first = 0 if (person or k.echelon == "command") and lv >= DECAPITATE_LEVEL else 1 if k.unit_type in BASES else 2 if hq else 3
             rows.append((first, d, k.id))
