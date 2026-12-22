@@ -235,3 +235,8 @@ def test_no_warhead_on_own_territory(world, state):
     assert T.area_targets(world, state, "DNU", "nuclear", [intruder.id], {intruder.id: intruder}) == [intruder.id]
     intruder.position = state.objectives["obj-dniester-water"].position   # far from any own unit, but on own ground
     assert T.area_targets(world, state, "DNU", "nuclear", [intruder.id], {intruder.id: intruder}) == []
+
+
+def test_judge_schema_without_units():
+    from warsim.ai.agents import adj_schema   # a sector with only a strike on an installation; servers refuse an empty enum
+    assert adj_schema(["E1"], [], [])["properties"]["unit_effects"]["items"]["properties"]["unit_id"]["enum"]

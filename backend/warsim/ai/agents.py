@@ -97,7 +97,7 @@ def adj_schema(eids: list[str], units: list[str], places: list[str]) -> dict:
         engagements=_obj(**{e: _obj(narrative=_s(""), casualty_factor=NUM) for e in eids}),
         markers=_arr(_obj(type=_enum(*MARKER_TYPES_AI), anchor=_enum(*places or ["(none)"]), dir=_enum(*DIRS), km=NUM,
                           label=_s(""), description=_s(""), civilian_casualties=INT)),
-        unit_effects=_arr(_obj(unit_id=_enum(*units), morale_delta=NUM, supply_days_delta=NUM, vehicles_lost_pct=NUM, reason=_s(""))),
+        unit_effects=_arr(_obj(unit_id=_enum(*units or ["(none)"]), morale_delta=NUM, supply_days_delta=NUM, vehicles_lost_pct=NUM, reason=_s(""))),
         sector_summary=_s(""), key_moment={"type": "boolean"}, key_moment_text=_s(""))
 
 
