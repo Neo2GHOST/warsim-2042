@@ -20,6 +20,7 @@ h4 { margin: 4px 0; }
 .brand { font-weight: 700; letter-spacing: .08em; margin-right: 8px; }
 .date { font-variant-numeric: tabular-nums; min-width: 150px; text-align: center; }
 .spacer { flex: 1; }
+.sound { display: inline-flex; align-items: center; gap: 4px; } .sound input { width: 70px; padding: 0; accent-color: #8fb3dd; }
 .fiction { background: #8a6d1d; color: #fff; padding: 2px 8px; border-radius: 3px; font-weight: 600; font-size: 12px; }
 
 .panel { grid-area: panel; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #faf9f6; border-left: 1px solid #ccc8bb; }
