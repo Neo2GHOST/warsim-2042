@@ -144,6 +144,13 @@ def step_state(name: str, step: int):
         return c.state(step).model_dump(mode="json")
 
 
+@app.get("/api/campaigns/{name}/tracks")
+def campaign_tracks(name: str):
+    c = campaign(name)
+    with c.lock:
+        return c.tracks()
+
+
 @app.get("/api/campaigns/{name}/steps/{step}/edits")
 def step_edits(name: str, step: int):
     c = campaign(name)

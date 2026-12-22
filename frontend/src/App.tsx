@@ -10,14 +10,14 @@ import Timeline, { EventLines, significantEvents } from "./Timeline";
 import type maplibregl from "maplibre-gl";
 import Inspector from "./Inspector";
 import ToolsPanel from "./ToolsPanel";
-import { MARKER_GROUPS, type Marker, type Op, type Place, type StepInfo, type WorldBase, type WorldState } from "./types";
+import { MARKER_GROUPS, type Marker, type Op, type Place, type StepInfo, type Tracks, type WorldBase, type WorldState } from "./types";
 import type { IconStyle } from "./icons";
 
 type Loaded = { base: WorldBase; places: Place[]; geo: Record<string, GeoJSON.FeatureCollection>; info: any };
 
 const DEFAULT_LAYERS: Layers = {
   terrain: true, owners: true, borders: true, grey: true, grid: false, rivers: true, labels: true,
-  units: true, objectives: true, markers: true, trajectories: true,
+  units: true, objectives: true, markers: true, trajectories: true, trails: true,
 };
 
 const DEFAULT_TOOL: Tool = {
@@ -69,6 +69,15 @@ export default function App() {
   const [cam1, setCam1] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
   const [cam2, setCam2] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
+  const [tracks, setTracks] = useState<Tracks | null>(null);
+  const [trailDays, setTrailDays] = useState(() => Number(localStorage.getItem("warsim.trailDays")) || 14);
+  useEffect(() => { localStorage.setItem("warsim.trailDays", String(trailDays)); }, [trailDays]);
+  useEffect(() => {   // the steps change after every generated day and every edit
+    let live = true;
+    if (campaign) api.tracks(campaign).then((t) => live && setTracks(t)).catch(() => live && setTracks(null));
+    else setTracks(null);
+    return () => { live = false; };
+  }, [campaign, steps]);
   const [hoverEvent, setHoverEvent] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promptsOpen, setPromptsOpen] = useState(false);
@@ -337,6 +346,17 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const trackOpacity = useMemo(() => {
+    const dates = new Map(steps.map((s) => [s.step_no, s.date_to]));
+    const now = state?.date ?? "";
+    return (n: number) => {
+      const d = dates.get(n);
+      if (n > step || !d || !now) return 0;
+      const age = daysBetween(d, now);
+      return age >= trailDays ? 0 : 1 - 0.88 * (age / trailDays);
+    };
+  }, [steps, step, state?.date, trailDays]);
+
   const dayEvents = useMemo(() => significantEvents(artifacts, state, loaded?.places ?? []), [artifacts, state, loaded]);
 
   // ------------------------------------------------------------ marker fading (design 2.3)
@@ -417,7 +437,7 @@ export default function App() {
               <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} beliefsOf={beliefsOf}
                 layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                 onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} camera={cam1} onMap={setMap}
+                hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} tracks={tracks} trackOpacity={trackOpacity} camera={cam1} onMap={setMap}
                 onCamera={split ? (c) => setCam2({ ...c, seq: Date.now() }) : undefined} />
               {split && <div className="maplabel">{viewer ? (state.factions[viewer]?.name ?? state.entities[viewer]?.name) : "Truth (God)"}</div>}
             </div>
@@ -426,7 +446,7 @@ export default function App() {
                 <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer2} beliefsOf={null}
                   layers={layers} tool={{ ...tool, mode: "select" }} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                   onOps={() => notify("Edit on the left map", "warn")} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                  hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} camera={cam2}
+                  hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} tracks={tracks} trackOpacity={trackOpacity} camera={cam2}
                   onCamera={(c) => setCam1({ ...c, seq: Date.now() })} />
                 <div className="maplabel">{viewer2 ? state.factions[viewer2]?.name : "Truth (God)"}</div>
               </div>
@@ -528,8 +548,12 @@ export default function App() {
               <h3>Layers</h3>
               {(Object.keys(layers) as (keyof Layers)[]).map((k) => (
                 <label key={k} className="check"><input type="checkbox" checked={layers[k]}
-                  onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} /> {k}</label>
+                  onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} /> {k === "trails" ? "trails (how units came)" : k}</label>
               ))}
+              <label className="trail-age">Oldest trail <input type="range" min={1} max={90} value={Math.min(90, trailDays)} disabled={!layers.trails}
+              aria-label="Maximum age of trails in days" onChange={(e) => setTrailDays(Number(e.target.value))} />
+              <input type="number" min={1} max={3650} value={trailDays} disabled={!layers.trails}
+                onChange={(e) => setTrailDays(Math.max(1, Math.min(3650, Math.round(Number(e.target.value)) || 1)))} /> days</label>
               <label>Unit icons <select value={iconStyle} onChange={(e) => setIconStyle(e.target.value as IconStyle)}>
                 <option value="pictorial">pictorial</option><option value="app6">military (APP-6)</option></select></label>
               <label className="check"><input type="checkbox" checked={showAllMarkers} onChange={(e) => setShowAllMarkers(e.target.checked)} /> show faded markers</label>

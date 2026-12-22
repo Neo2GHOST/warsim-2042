@@ -67,6 +67,8 @@ tr.undone { color: #aaa; text-decoration: line-through; }
 .mk-count { position: absolute; left: 16px; top: -6px; background: #fff; color: #222; border: 1px solid #555; border-radius: 6px; font-size: 9px; line-height: 12px; padding: 0 3px; }
 .maplibregl-popup.tip .maplibregl-popup-content { padding: 6px 8px; font-size: 12px; max-width: 280px; }
 
+.trail-age { display: flex; align-items: center; gap: 6px; margin: 4px 0; } .trail-age input[type=number] { width: 60px; } .trail-age input[type=range] { flex: 0 1 180px; min-width: 80px; }
+
 /* Timeline tab */
 .days-head { position: sticky; top: -8px; margin: -8px -10px 6px; padding: 8px 10px 6px; background: #faf9f6; border-bottom: 1px solid #e6e3d8; z-index: 1; }
 .day { border-bottom: 1px solid #ebe8de; scroll-margin-top: 48px; }

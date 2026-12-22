@@ -190,6 +190,23 @@ def test_unlimited_run_goes_on_until_stopped(monkeypatch, tmp_path, start):
         r.start(0, "1d", [])
 
 
+def test_tracks_follow_the_real_way(tmp_path, start):
+    from warsim.storage.campaign import Campaign
+    world, st = start
+    c = Campaign.create("tracks", st, {}, base_dir=tmp_path)
+    for n in range(1, 4):
+        res = run_step(world, c.state(n - 1), n, 1.0, n)
+        c.append_step(res.state, res.state.date, 1.0, 1, res.artifacts)
+    t = c.tracks()
+    assert t["units"] and t == c.tracks()
+    for uid, segs in t["units"].items():
+        pos = lambda n: (c.state(n).entities[uid].position.lat, c.state(n).entities[uid].position.lon)   # noqa: E731
+        for n, pts in segs:
+            assert tuple(pts[0]) == pos(n - 1) and tuple(pts[-1]) == pos(n) and len(pts) > 1
+        moved = {n for n in range(1, 4) if pos(n) != pos(n - 1)}
+        assert moved <= {n for n, _ in segs}
+
+
 def test_run_stops_when_models_are_unavailable(monkeypatch, tmp_path):
     cfg = load_config()
     cfg["providers"]["lmstudio"]["base_url"] = "http://127.0.0.1:9/v1"

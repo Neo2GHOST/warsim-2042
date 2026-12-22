@@ -34,6 +34,7 @@ class Ctx:
     mk_n: int = 0
     move_factor: dict[str, float] = field(default_factory=dict)
     cancelled: set[str] = field(default_factory=set)
+    tracks: dict[str, list[tuple[float, float]]] = field(default_factory=dict)   # whole way of a unit in this step (attack + retreat...)
     judge: Callable[[list[dict]], dict[str, dict]] | None = None   # God decides battles (ai.agents.judge_battles)
 
     def roll(self, what: str, p: float | None = None) -> float:
@@ -60,6 +61,7 @@ def _bearing(lat1, lon1, lat2, lon2) -> float:
 def _set_pos(c: Ctx, e: Entity, lat: float, lon: float, path: list[tuple[float, float]]) -> None:
     e.position = LatLon(lat=round(lat, 4), lon=round(lon, 4))
     e.path = path[-12:]
+    c.tracks.setdefault(e.id, []).extend([*(tuple(p) for p in path), (e.position.lat, e.position.lon)])
     e.near_anchor = c.world.describe(lat, lon)
 
 

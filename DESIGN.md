@@ -519,6 +519,8 @@ V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connect
 - Přepínač pohledu filtruje i panely a tooltipy.
 - **Vrstvy značek** jdou zapínat po typech (rakety, dělostřelectvo, letectvo, drony, námořnictvo, požáry, zničené cíle, ztráty vojenské, ztráty civilní, uprchlíci, epidemie, počasí). Posuvník „show markers older than…“ a přepínač „fade by significance“. Ztráty se ukazují neutrální ikonou s číslem; zoomem se slučují do souhrnu za oblast.
 
+- **Trasy (vrstva trails):** každá zobrazená jednotka má čáru, kudy přišla, v barvě své strany; čím starší úsek, tím průhlednější. Nejvyšší stáří se nastavuje v záložce View (výchozí 14 dní). V pohledu strany mají nepřátelské kontakty jen trasu podle hlášení, ne skutečnou.
+
 ### 6.4 Časová osa a přehrávání
 
 - Posuvník přes všechny kroky, ←/→ krok po kroku, přehrávání s rychlostí ×1–×16 a plynulou interpolací pohybu i drah značek uvnitř kroku.

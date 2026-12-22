@@ -4,11 +4,11 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { cellToBoundary, cellsToMultiPolygon, gridDisk, latLngToCell } from "h3-js";
 import { entityIcon, markerColor, markerIcon, objectiveIcon, type IconStyle } from "./icons";
 import { contactSvg } from "./unitIcons";
-import { TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type KnowledgeItem, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
+import { type Track, type Tracks, TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type KnowledgeItem, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
 
 export type Layers = {
   terrain: boolean; owners: boolean; borders: boolean; grey: boolean; grid: boolean; rivers: boolean;
-  labels: boolean; units: boolean; objectives: boolean; markers: boolean; trajectories: boolean;
+  labels: boolean; units: boolean; objectives: boolean; markers: boolean; trajectories: boolean; trails: boolean;
 };
 
 export type Tool = {
@@ -43,6 +43,8 @@ type Props = {
   iconStyle: IconStyle;
   hiddenMarkerTypes: Set<string>;
   animateMs: number;
+  tracks: Tracks | null;
+  trackOpacity: (step: number) => number;   // 0 = not shown (later than the shown day, or too old)
 };
 
 const PAINT_MODES = new Set(["owner", "terrain", "control"]);
@@ -109,6 +111,7 @@ export default function MapView(p: Props) {
           borders: { type: "geojson", data: emptyFC() },
           brush: { type: "geojson", data: emptyFC() },
           traj: { type: "geojson", data: emptyFC() },
+          trails: { type: "geojson", data: emptyFC() },
           uncert: { type: "geojson", data: emptyFC() },
           pending: { type: "geojson", data: emptyFC() },
           places: { type: "geojson", data: placeFC },
@@ -129,6 +132,8 @@ export default function MapView(p: Props) {
           { id: "extent", type: "line", source: "extent", paint: { "line-color": "#333", "line-dasharray": [4, 3], "line-width": 1 } },
           { id: "uncert-fill", type: "fill", source: "uncert", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.08 } },
           { id: "uncert-line", type: "line", source: "uncert", paint: { "line-color": ["get", "color"], "line-width": 1.2, "line-dasharray": [2, 2], "line-opacity": 0.7 } },
+          { id: "trails-casing", type: "line", source: "trails", layout: { "line-join": "round" }, paint: { "line-color": "#fff", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 3.6, 8, 7], "line-opacity": ["*", 0.75, ["get", "opacity"]] } },
+          { id: "trails", type: "line", source: "trails", layout: { "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 4, 2, 8, 4], "line-opacity": ["get", "opacity"] } },
           { id: "traj", type: "line", source: "traj", paint: { "line-color": ["get", "color"], "line-width": 2, "line-dasharray": [2, 1.5], "line-opacity": ["get", "opacity"] } },
           { id: "pending", type: "line", source: "pending", paint: { "line-color": "#b3261e", "line-width": 2, "line-dasharray": [1, 1] } },
           { id: "brush", type: "fill", source: "brush", paint: { "fill-color": "#ff0", "fill-opacity": 0.45 } },
@@ -236,6 +241,8 @@ export default function MapView(p: Props) {
     vis("rivers", L.rivers);
     vis("lakes", L.rivers);
     vis("traj", L.trajectories && L.markers);
+    vis("trails-casing", L.trails && L.units);
+    vis("trails", L.trails && L.units);
     for (let i = 0; i < 4; i++) { vis(`places-${i}`, L.labels); vis(`place-dots-${i}`, L.labels); }
   }
 
@@ -433,13 +440,36 @@ export default function MapView(p: Props) {
     }
   }
 
+  /** The way every shown unit (and contact) came, in the colour of its side, fading with age. */
+  function refreshTrails() {
+    const map = mapRef.current;
+    if (!map || !ready.current) return;
+    const { state, tracks, trackOpacity, viewer, beliefsOf } = props.current;
+    const feats: GeoJSON.Feature[] = [];
+    const add = (segs: Track[] | undefined, faction: string | null | undefined) => {
+      for (const [step, pts] of segs ?? []) {
+        const opacity = trackOpacity(step);
+        if (opacity > 0) feats.push({ type: "Feature", properties: { color: state.factions[faction ?? ""]?.color ?? "#777", opacity, step },
+          geometry: { type: "LineString", coordinates: pts.map(([la, lo]) => [lo, la]) } });
+      }
+    };
+    if (tracks) {
+      for (const e of Object.values(state.entities)) if (visibleEntity(e) && !e.off_map_region) add(tracks.units[e.id], e.faction);
+      const known = shownKnowledge();
+      const observer = viewer ? (state.knowledge?.[viewer] ? viewer : state.entities[viewer]?.faction) : beliefsOf;
+      for (const k of Object.values(known)) if (observer && k.confidence >= 0.05) add(tracks.contacts[observer]?.[k.id], k.faction);
+    }
+    feats.sort((a, b) => a.properties!.step - b.properties!.step);   // newest on top
+    (map.getSource("trails") as GeoJSONSource).setData({ type: "FeatureCollection", features: feats });
+  }
+
   function iconSize(): number {
     const z = mapRef.current?.getZoom() ?? 5;
     return Math.round(Math.max(13, Math.min(34, 13 + (z - 4.5) * 4)));
   }
 
   function refreshAll() {
-    for (const f of [refreshHexes, applyLayerVisibility, refreshHtml]) {
+    for (const f of [refreshHexes, applyLayerVisibility, refreshHtml, refreshTrails]) {
       try { f(); } catch (e) { console.error(`${f.name} failed`, e); }
     }
   }
@@ -546,6 +576,7 @@ export default function MapView(p: Props) {
   // ------------------------------------------------------------ react to prop changes
   useEffect(() => { refreshHexes(); }, [p.state.owner, p.state.terrain, p.state.control, p.state.factions, p.viewer, p.state.entities]);
   useEffect(() => { applyLayerVisibility(); }, [p.layers]);
+  useEffect(() => { refreshTrails(); }, [p.tracks, p.trackOpacity, p.state.entities, p.state.knowledge, p.state.factions, p.viewer, p.beliefsOf]);
   useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity, p.iconStyle, p.hiddenMarkerTypes, p.beliefsOf]);
   useEffect(() => {
     if (!PAINT_MODES.has(p.tool.mode) && mapRef.current && ready.current) showBrush([]);

@@ -1,4 +1,4 @@
-import type { Op, Place, StepInfo, WorldBase, WorldState } from "./types";
+import type { Op, Place, StepInfo, Tracks, WorldBase, WorldState } from "./types";
 
 export type RunStatus = {
   running: boolean; phase: string; done_steps: number; total_steps: number; last_step: number | null;
@@ -33,6 +33,7 @@ export const api = {
     req<{ name: string; meta: any; steps: StepInfo[]; trash: { steps: number; after_step: number | null }; run?: RunStatus }>(
       `/api/campaigns/${encodeURIComponent(name)}`),
   state: (name: string, step: number) => req<WorldState>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/state`),
+  tracks: (name: string) => req<Tracks>(`/api/campaigns/${encodeURIComponent(name)}/tracks`),
   edits: (name: string, step: number) => req<any[]>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/edits`),
   ops: (name: string, step: number, ops: Op[], confirm_discard = false, note = "") =>
     req<{ ok: boolean; warnings: string[] }>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/ops`, {
