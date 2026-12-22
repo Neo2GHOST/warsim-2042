@@ -89,7 +89,7 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
             memory (VRAM) matter too. The whole model has to fit into VRAM; if it does not, the game will be very slow. A 26B model with the settings below needs a GPU with 24 GB.</p>
           Test only checks the connection; <b>Can it play?</b> tries the model on every task of the game (one to several minutes) and estimates how long one step will take.
           <details>
-            <summary><b>Recommended settings for a GPU with 24 GB:</b> 4 parallel tasks, context 60k tokens in total (15k per task)</summary>
+            <summary data-tour="ai-recommended"><b>Recommended settings for a GPU with 24 GB:</b> 4 parallel tasks, context 60k tokens in total (15k per task)</summary>
             <table className="grid">
               <tbody>{RECOMMENDED.map(([k, v, note]) => <tr key={k}><td>{k}</td><td><b>{v}</b></td><td className="muted small">{note}</td></tr>)}</tbody>
             </table>

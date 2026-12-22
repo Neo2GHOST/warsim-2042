@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { pictorialSvg, UNIT_TYPE_LABEL } from "./unitIcons";
 
 export const SAMPLE = "Campaign 6";   // shipped with the game (samples/)
 
@@ -8,6 +9,7 @@ export type IntroStep = {
   campaign: boolean;                          // the sample campaign is open, or the start page is shown
   tab?: string; dialog?: "ai" | "run";
   light?: string;                             // area left bright without an arrow
+  icons?: string[];                           // unit types shown with their names
 };
 
 const TAB = (tab: string, text: string, more: Point[] = []): IntroStep => ({
@@ -23,7 +25,16 @@ export const INTRO: IntroStep[] = [
       + "The map is not fixed: borders move as the story unfolds, and you can change the terrain too.\n"
       + "To play fully you need an AI: a local one on your graphics card, or a paid one such as Claude. Without it, only simple rules decide.",
     points: [{ at: '[data-tour="catastrophe"] select', text: "Choose the catastrophe the world went through." },
-      { at: '[data-tour="start-map"] select', text: "Choose the borders and forces at the start." }] },
+      { at: '[data-tour="start-map"] select', text: "Choose the borders and forces at the start: Total War with all weapons, or the simpler classic war." }] },
+  { title: "Total War: the forces", campaign: false,
+    text: "On this map the sides also fight from the air, with missiles and behind the front line. Units waiting in a base have no icon of their own: point at the base to see them.",
+    icons: ["air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike", "missile_medium", "missile_long", "saboteur", "collaborator"],
+    points: [{ at: '[data-tour="start-map"] select', text: "Choose “Dnieper Line: Total War” here." }] },
+  { title: "Total War: how it escalates", campaign: false,
+    text: "The harder a side is pressed, the harsher it fights. The defender goes from holding the line to hunting the enemy command and head of state, the attacker from "
+      + "step-by-step conquest to a general offensive. In hard times both send saboteurs and win over civilians on enemy ground. Nuclear and biological weapons are few and a last resort.\n"
+      + "The neighbours have their own troops and interests. They guard the power plants, dams and refineries they depend on, and can be persuaded, threatened or manipulated into helping.\n"
+      + "The war ends when one side capitulates." },
   { title: "Create or open a campaign", campaign: false,
     points: [{ at: '[data-tour="create"]', text: "Name your campaign and create it." },
       { at: '[data-tour="campaign"]', text: `Or open an existing one. Next, we open ${SAMPLE}, a sample already played by AI.` }] },
@@ -33,6 +44,7 @@ export const INTRO: IntroStep[] = [
       { at: '[data-tour="present"]', text: "Full map without panels, for watching or recording." }] },
   { title: "Connect the AI", campaign: true, dialog: "ai", light: ".modal.settings",
     points: [{ at: '[data-tour="ai"]', text: "Opens these settings. Do this once before the first run." },
+      { at: '[data-tour="ai-recommended"]', text: "Recommended settings of the model for a GPU with 24 GB." },
       { at: AI_ROW + '[data-tour="ai-url"] input', text: "Address of your local AI server, for example LM Studio." },
       { at: AI_ROW + '[data-tour="ai-model"] input', text: "The model it should use: at least 14B, ideally over 25B." },
       { at: AI_ROW + '[data-tour="ai-exam"]', text: "Finds out whether the model manages the game. Then press Save at the bottom." }] },
@@ -43,12 +55,12 @@ export const INTRO: IntroStep[] = [
       { at: '[data-tour="use-ai"]', text: "On: AI decides. Off: simple rules, fast and without AI." },
       { at: '[data-tour="go"]', text: "Starts the simulation." }] },
   TAB("timeline", "All days, newest first. Under the chosen day are its main events, with lines to the map. The tab blinks when new days are ready."),
-  TAB("view", "See the map as God or as one side knows it, and switch map layers on and off."),
+  TAB("view", "See the map as God or as one side knows it, and switch map layers on and off. It also has a legend of the unit icons and, on the Total War map, shows how hard pressed each side is and where the neighbours stand."),
   TAB("inspect", "Details of whatever you click on the map, and tools to change the world."),
   TAB("briefing", "The story so far: the world, the sides and why they fight."),
   TAB("chronicle", "What happened on the shown day, told as a news report. You can rewrite it."),
   TAB("orders", "What each side ordered its units to do. You can change the orders and play the day again."),
-  TAB("outcomes", "Results of battles, strikes and diplomacy, with the dice behind them."),
+  TAB("outcomes", "Results of battles, strikes, covert actions and diplomacy, with the dice behind them."),
   TAB("events", "Weather, accidents and other events of the day. Click one to see it on the map."),
   TAB("intel", "What each side knows, or wrongly believes, about its enemy."),
   TAB("entities", "List of all units and people. Click one to find it on the map."),
@@ -171,6 +183,8 @@ export default function Intro({ index, atStart, onAtStart, onGo, onClose }: {
         <button className="intro-skip" onClick={onClose} title="Close the intro (Esc)">Skip ✕</button>
         <h2 id="intro-title">{s.title}</h2>
         {s.text?.split("\n").map((t) => <p key={t}>{t}</p>)}
+        {s.icons && <div className="intro-icons">{s.icons.map((t) => <span key={t}>
+          <i dangerouslySetInnerHTML={{ __html: pictorialSvg({ id: t, faction: "", kind: "unit", name: "", unit_type: t, echelon: "none", activity: "holding" } as any, { "": { color: "#2f6fb5" } } as any, 46, null) }} />{UNIT_TYPE_LABEL[t as keyof typeof UNIT_TYPE_LABEL]}</span>)}</div>}
         {s.points && (s.points.length > 1
           ? <ol>{s.points.map((p) => <li key={p.at}>{p.text}</li>)}</ol>
           : <p>{s.points[0].text}</p>)}

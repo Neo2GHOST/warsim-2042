@@ -168,7 +168,7 @@ textarea.bigtext { width: 100%; min-height: 90px; font: inherit; }
 
 /* Intro */
 .intro { position: fixed; inset: 0; z-index: 40; }
-.intro svg { position: absolute; inset: 0; }
+.intro > svg { position: absolute; inset: 0; }
 .intro-card { position: absolute; width: 380px; max-width: calc(100vw - 28px); max-height: calc(100vh - 28px); overflow: auto; background: #fff; border-radius: 10px;
   padding: 16px 18px 14px; box-shadow: 0 10px 40px #0009; font-size: 14px; line-height: 1.45; }
 .intro-card h2 { margin: 0 80px 8px 0; font-size: 18px; }
@@ -191,3 +191,4 @@ textarea.bigtext { width: 100%; min-height: 90px; font: inherit; }
 .grade-good { color: #22683f; font-weight: 600; } .grade-weak { color: #8a5a00; font-weight: 600; } .grade-bad { color: #b3261e; font-weight: 600; }
 .modal.settings .exam-problems { white-space: normal; min-width: 260px; font-size: 11px; color: #666; }
 .ai-size p { margin: 6px 0; }
+.intro-icons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; margin: 8px 0; font-size: 12px; } .intro-icons span { display: flex; align-items: center; gap: 6px; } .intro-icons i { flex: none; line-height: 0; }
