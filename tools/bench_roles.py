@@ -13,6 +13,7 @@ import argparse
 import copy
 import json
 import re
+import threading
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -98,6 +99,26 @@ def with_enums(role: str, user: str, schema: dict) -> dict:
     return s
 
 
+_local = threading.local()
+
+
+def staff_hints(st, own: dict, known: dict) -> str:
+    """Distances, fire range and supply worked out by code, so the staff agent does not have to guess them."""
+    rows = []
+    for u in own.values():
+        t = unit_type(u, st)
+        if u.kind == "person" or t == "hq":
+            continue
+        ds = sorted((haversine_km(u.position.lat, u.position.lon, k.position.lat, k.position.lon), k.id) for k in known.values())
+        reach = FIRE_RANGE.get(t)
+        near = ", ".join(f"{i} {d:.0f} km" for d, i in ds[:3]) or "none"
+        can = [i for d, i in ds if d <= (reach or 40)]
+        what = "strike" if reach else "attack"
+        note = "SUPPLY CRITICAL: resupply" if u.strength.supply_days < 1.5 else f"can {what}: {', '.join(can)}" if can else f"no contact close enough to {what}"
+        rows.append(f"{u.id}|{near}|{note}")
+    return ("\n\nDISTANCES AND OPTIONS (computed, reliable):\nunit|nearest contacts|options\n" + "\n".join(rows))
+
+
 class Capture:
     """Plays a step with the rules and keeps what the God agents would have received."""
     notes: list = []
@@ -138,13 +159,20 @@ def main() -> None:
     ap.add_argument("--parallel", type=int, default=4)
     ap.add_argument("--situations", type=int, default=3)
     ap.add_argument("--only", default=",".join(GROUPS), help="comma list of " + ",".join(GROUPS))
+    ap.add_argument("--reasoning-effort", help="none|low|medium|high, if the server supports it for this model")
+    ap.add_argument("--max-tokens", type=int, help="same answer limit for every role (thinking models need more)")
     ap.add_argument("--enums", action="store_true", help="restrict ids and place names in the schema to listed values")
+    ap.add_argument("--hints", action="store_true", help="give the staff agent computed distances, ranges and supply warnings")
     ap.add_argument("--out", help="write every prompt check and answer to this JSON file")
     a = ap.parse_args()
     only = set(a.only.split(","))
-    if a.enums:
-        agents_mod.call_json = lambda cfg, role, system, user, schema, **kw: call_json(
-            cfg, role, system, user, with_enums(role, user, schema), **kw)
+
+    def patched(cfg, role, system, user, schema, **kw):
+        s = with_enums(role, user, schema) if a.enums else schema
+        if a.hints and role == "faction.staff":
+            user = user.replace("\n\nLEADER'S DIRECTIVES:", _local.hints + "\n\nLEADER'S DIRECTIVES:")
+        return call_json(cfg, role, system, user, s, **kw)
+    agents_mod.call_json = patched
 
     cfg = load_config()
     name = a.provider or "bench"
@@ -154,6 +182,11 @@ def main() -> None:
     cfg["providers"][name]["max_concurrency"] = max(8, a.parallel)
     cfg["routing"] = {r: {**{k: v for k, v in x.items() if k == "max_tokens"}, "provider": name} for r, x in cfg["routing"].items()}
     cfg["routing"]["default"] = {"provider": name, "max_tokens": 6000}
+    for x in cfg["routing"].values():
+        if a.reasoning_effort:
+            x["reasoning_effort"] = a.reasoning_effort
+        if a.max_tokens:
+            x["max_tokens"] = a.max_tokens
 
     world, cat, start = get_world(), load_yaml("catastrophe_F.yaml"), load_yaml("start_dnieper_line.yaml")
     init = build_initial_state(world, load_yaml("start_dnieper_line.yaml"), cat)
@@ -175,6 +208,7 @@ def main() -> None:
         ag = AIAgents(cfg, {"catastrophe": cat}, logger(f"s{n}"), briefing=brief)
         st = res.state
         _, own, known = ag._situation(world, st, f, "")
+        _local.hints = staff_hints(st, own, known)
         od = ag._one_faction(world, st, f, 1, res.artifacts["chronicle"])
         score("orders: usable (no fallback to rules)", od is not None, f"s{n} {f}")
         if not od:
