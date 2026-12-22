@@ -6,16 +6,19 @@ import PromptsView from "./PromptsView";
 import OrdersEditor from "./OrdersEditor";
 import Briefing, { type BriefingData } from "./Briefing";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
+import Timeline, { EventLines, significantEvents } from "./Timeline";
+import Intro, { INTRO, SAMPLE } from "./Intro";
+import type maplibregl from "maplibre-gl";
 import Inspector from "./Inspector";
 import ToolsPanel from "./ToolsPanel";
-import { MARKER_GROUPS, type Marker, type Op, type Place, type StepInfo, type WorldBase, type WorldState } from "./types";
+import { MARKER_GROUPS, type Marker, type Op, type Place, type StepInfo, type Tracks, type WorldBase, type WorldState } from "./types";
 import type { IconStyle } from "./icons";
 
 type Loaded = { base: WorldBase; places: Place[]; geo: Record<string, GeoJSON.FeatureCollection>; info: any };
 
 const DEFAULT_LAYERS: Layers = {
   terrain: true, owners: true, borders: true, grey: true, grid: false, rivers: true, labels: true,
-  units: true, objectives: true, markers: true, trajectories: true,
+  units: true, objectives: true, markers: true, trajectories: true, trails: true,
 };
 
 const DEFAULT_TOOL: Tool = {
@@ -23,7 +26,22 @@ const DEFAULT_TOOL: Tool = {
   entity: { faction: "DNU", kind: "unit", name: "", echelon: "brigade", symbol: "SFGPUCI----H---", unit_type: "infantry" },
 };
 
-type Tab = "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "intel" | "agents" | "edits" | "entities" | "factions";
+const MOVE_MS = 1200;   // movement of the icons within the shown day; repeated after a pause (MapView)
+
+/** Days the user has not shown yet, kept per campaign: `last` = newest day known here, later ones are new. */
+const seenKey = (campaign: string) => `warsim.days.${campaign}`;
+function readDays(campaign: string): { last: number; unseen: number[] } | null {
+  try { return JSON.parse(localStorage.getItem(seenKey(campaign)) ?? "null"); } catch { return null; }
+}
+
+type Tab = "timeline" | "view" | "inspect" | "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "intel" | "agents" | "edits" | "entities" | "factions";
+
+const TABS: [Tab, string][] = [
+  ["timeline", "Generated days with their significant events"],
+  ["view", "Who sees what, map layers, legend"], ["inspect", "Edit tools and the selected unit, marker or hex"],
+  ["briefing", ""], ["chronicle", ""], ["orders", ""], ["outcomes", ""], ["events", ""], ["intel", ""],
+  ["entities", ""], ["factions", ""], ["agents", "Calls of AI agents in this step"], ["edits", "Changes made by hand"],
+];
 
 function daysBetween(a: string, b: string): number {
   return (Date.parse(b) - Date.parse(a)) / 86400000;
@@ -52,14 +70,35 @@ export default function App() {
   const [run, setRun] = useState<RunStatus | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [animateMs, setAnimateMs] = useState(0);
+  const playMs = Math.max(300, 3200 / speed);   // one day of the playback
+  const animateMs = playing ? playMs * 0.8 : MOVE_MS;
+  const [unseen, setUnseen] = useState<Set<number>>(new Set());
+  const [blink, setBlink] = useState(false);
+  const target = useRef(0);      // day shown or being loaded
+  const newest = useRef(0);
+  const navSeq = useRef(0);      // a later choice of a day wins over one still loading
+  const timelineShown = useRef(false);
   const [hiddenMarkers, setHiddenMarkers] = useState<Set<string>>(new Set());
-  const follow = useRef(true);
   const [beliefsOf, setBeliefsOf] = useState<string | null>(null);
   const [split, setSplit] = useState(false);
   const [viewer2, setViewer2] = useState<string | null>("DNU");
   const [cam1, setCam1] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
   const [cam2, setCam2] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(null);
+  const [map, setMap] = useState<maplibregl.Map | null>(null);
+  const [tracks, setTracks] = useState<Tracks | null>(null);
+  const [trailDays, setTrailDays] = useState(() => Number(localStorage.getItem("warsim.trailDays")) || 14);
+  useEffect(() => { localStorage.setItem("warsim.trailDays", String(trailDays)); }, [trailDays]);
+  useEffect(() => {   // the steps change after every generated day and every edit
+    let live = true;
+    if (campaign) api.tracks(campaign).then((t) => live && setTracks(t)).catch(() => live && setTracks(null));
+    else setTracks(null);
+    return () => { live = false; };
+  }, [campaign, steps]);
+  const [intro, setIntro] = useState<number | null>(null);
+  const [introAtStart, setIntroAtStart] = useState(() => localStorage.getItem("warsim.intro") !== "off");
+  const introFrom = useRef<string | null>(null);
+  const introOpen = useRef<{ name: string; done: Promise<void> } | null>(null);
+  const [hoverEvent, setHoverEvent] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promptsOpen, setPromptsOpen] = useState(false);
   // M5: editing texts and orders of a step
@@ -93,6 +132,7 @@ export default function App() {
         setLoaded({ base, places, geo: { land, lakes, rivers }, info });
         setCampaigns(await api.campaigns());
         setScenarios(await api.scenarios());
+        if (localStorage.getItem("warsim.intro") !== "off") setIntro(0);   // at every start until the user turns it off
       } catch (e) {
         setError(`Cannot reach the WARSIM server: ${e}`);
       }
@@ -104,6 +144,16 @@ export default function App() {
     window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), kind === "err" ? 7000 : 3500);
   };
 
+  /** Remember which days are new; the shown one is not. `fresh` = generated again under a known number. */
+  const noteDays = useCallback((name: string, last: number, shown: number, fresh: number[] = []) => {
+    const old = readDays(name);
+    const list = new Set([...(old?.unseen ?? []), ...fresh]);
+    for (let n = (old?.last ?? last) + 1; n <= last; n++) list.add(n);
+    const left = [...list].filter((n) => n <= last && n !== shown);
+    localStorage.setItem(seenKey(name), JSON.stringify({ last, unseen: left }));
+    setUnseen(new Set(left));
+  }, []);
+
   const refreshCampaign = useCallback(async (name: string, keepStep?: number) => {
     const c = await api.campaign(name);
     setMeta(c.meta);
@@ -111,25 +161,81 @@ export default function App() {
     setTrash(c.trash);
     const last = c.steps[c.steps.length - 1]?.step_no ?? 0;
     const s = keepStep !== undefined ? Math.min(keepStep, last) : last;
+    navSeq.current++;
+    newest.current = last;
+    target.current = s;
+    noteDays(name, last, s);
     setStep(s);
-    setAnimateMs(0);
     setState(await api.state(name, s));
     api.artifacts(name, 0).then((a) => setBriefing(a.briefing ?? null)).catch(() => setBriefing(null));
     setEdits(await api.edits(name, s));
     setArtifacts(await api.artifacts(name, s));
     if (c.run) setRun(c.run);
-  }, []);
+  }, [noteDays]);
+
+  const closeCampaign = () => {
+    navSeq.current++;
+    introOpen.current = null;
+    setCampaign(null); setState(null); setSteps([]); setMeta(null); setPresent(false); setPlaying(false); setRun(null);
+  };
 
   const openCampaign = async (name: string) => {
     setCampaign(name);
     setSelection(null);
     await refreshCampaign(name);
-    setTab("briefing");
+    setTab((await api.campaign(name)).steps.length > 1 ? "timeline" : "briefing");
   };
+
+  // ------------------------------------------------------------ intro: each step shows its part of the real GUI
+  const openIntro = () => { introFrom.current = campaign; setPlaying(false); setPresent(false); setIntro(0); };
+  useEffect(() => {
+    if (intro === null) return;
+    const s = INTRO[intro];
+    const sample = campaigns.includes(SAMPLE) ? SAMPLE : campaigns[0];
+    let live = true;
+    setSettingsOpen(s.dialog === "ai");
+    setRunOpen(s.dialog === "run");
+    (async () => {
+      if (!s.campaign) {
+        await introOpen.current?.done.catch(() => undefined);
+        if (live) closeCampaign();
+        return;
+      }
+      if (sample && introOpen.current?.name !== sample) introOpen.current = { name: sample, done: openCampaign(sample) };
+      await introOpen.current?.done.catch((e) => notify(String((e as Error).message), "err"));   // it ends by choosing a tab
+      if (live && s.tab) setTab(s.tab as Tab);
+    })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intro]);
+  const closeIntro = async () => {
+    setIntro(null);
+    setSettingsOpen(false);
+    setRunOpen(false);
+    await introOpen.current?.done.catch(() => undefined);
+    introOpen.current = null;
+    if (introFrom.current) openCampaign(introFrom.current);   // back to the campaign the intro was opened from
+    introFrom.current = null;
+  };
+
+  // A click on the map shows the inspector, unless a text or orders are being edited in the panel.
+  const selectOnMap = (sel: Selection) => {
+    setSelection(sel);
+    if (sel && !editOrders && !document.querySelector(".tabbody textarea")) setTab("inspect");
+  };
+
+  // keep the shown day visible in the list (and in the strip of the presentation mode)
+  useEffect(() => {
+    document.querySelectorAll(".day.current, .tick.current").forEach((el) => el.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  }, [step, tab, present]);
+
+  timelineShown.current = tab === "timeline" || present;   // the presentation mode has its own strip of days
+  useEffect(() => { if (tab === "timeline") setBlink(false); }, [tab, campaign]);
 
   const createCampaign = async () => {
     try {
       await api.createCampaign(newName.trim(), newCat, newMap);
+      localStorage.removeItem(seenKey(newName.trim()));
       setCampaigns(await api.campaigns());
       await openCampaign(newName.trim());
       notify(`Campaign "${newName.trim()}" created`);
@@ -138,15 +244,24 @@ export default function App() {
     }
   };
 
-  const goStep = async (s: number, animate = 0) => {
+  const goStep = async (s: number) => {
     if (!campaign) return;
-    const [st, ed, art] = await Promise.all([api.state(campaign, s), api.edits(campaign, s), api.artifacts(campaign, s)]);
-    setAnimateMs(animate);
+    const seq = ++navSeq.current;
+    target.current = s;
+    setHoverEvent(null);
+    let st, ed, art;
+    try {
+      [st, ed, art] = await Promise.all([api.state(campaign, s), api.edits(campaign, s), api.artifacts(campaign, s)]);
+    } catch (e) {
+      if (seq === navSeq.current) { target.current = step; setPlaying(false); notify(String((e as Error).message), "err"); }
+      return;
+    }
+    if (seq !== navSeq.current) return;
+    noteDays(campaign, newest.current, s);
     setStep(s);
     setState(st);
     setEdits(ed);
     setArtifacts(art);
-    follow.current = s === steps[steps.length - 1]?.step_no;
   };
 
   // ------------------------------------------------------------ runs (design 3.3)
@@ -154,8 +269,8 @@ export default function App() {
     if (!campaign) return;
     setRunOpen(false);
     try {
-      follow.current = true;
-      setRun(await api.run(campaign, p.advance, p.size, p.pause, p.reroll, !!p.useAi));
+      setTab("timeline");
+      setRun(await api.run(campaign, p.unlimited ? null : p.advance, p.size, (p.unlimited ? p.pauseUnlimited : p.pause) ?? [], p.reroll, !!p.useAi));
     } catch (e) {
       notify(String((e as Error).message), "err");
     }
@@ -163,29 +278,66 @@ export default function App() {
 
   useEffect(() => {
     if (!campaign || !run?.running) return;
-    let lastSeen = run.last_step;
-    const id = window.setInterval(async () => {
+    let lastSeen = run.last_step, busy = false, live = true;
+    const poll = async () => {
       const s = await api.runStatus(campaign);
-      setRun(s);
+      if (!live) return;
+      if (s.running) setRun(s);   // the end is set last: it stops this polling
       if (s.last_step !== lastSeen || !s.running) {
-        lastSeen = s.last_step;
+        const isNew = s.last_step !== lastSeen, seenBefore = lastSeen;
         const c = await api.campaign(campaign);
+        if (!live) return;
+        lastSeen = s.last_step;
         setSteps(c.steps);
         setTrash(c.trash);
-        if (follow.current && s.last_step !== null) {
-          const [st, art] = await Promise.all([api.state(campaign, s.last_step), api.artifacts(campaign, s.last_step)]);
-          setAnimateMs(600);
-          setStep(s.last_step);
-          setState(st);
-          setArtifacts(art);
+        const before = newest.current;
+        newest.current = c.steps[c.steps.length - 1]?.step_no ?? 0;
+        const made = s.last_step;
+        if (made !== null && isNew) {
+          // go on to the new day only from the newest one with the timeline open; otherwise the user picks the days.
+          // The shown day itself was generated again: load it anew.
+          const again = target.current === made;
+          const follow = (again || (timelineShown.current && target.current === before))
+            && !document.querySelector("textarea.bigtext, .orders-editor");
+          if (follow) {
+            const seq = ++navSeq.current;
+            target.current = made;
+            try {
+              const [st, art, tr] = await Promise.all([api.state(campaign, made), api.artifacts(campaign, made), api.tracks(campaign)]);
+              if (!live) return;
+              if (seq === navSeq.current) {
+                noteDays(campaign, newest.current, made);
+                setTracks(tr);
+                setHoverEvent(null);
+                setEdits([]);
+                setStep(made);
+                setState(st);
+                setArtifacts(art);
+              } else noteDays(campaign, newest.current, target.current, [made]);
+            } catch (e) {
+              if (seq === navSeq.current) target.current = before;
+              newest.current = before;   // the next poll tries again
+              lastSeen = seenBefore;
+              throw e;
+            }
+          } else {
+            noteDays(campaign, newest.current, target.current, [made]);
+            if (!timelineShown.current) setBlink(true);
+          }
         }
       }
       if (!s.running) {
+        setRun(s);
         window.clearInterval(id);
         notify(s.error ? `Run failed: ${s.error}` : `Run ${s.stop_reason}: ${s.done_steps} step(s)`, s.error ? "err" : "ok");
       }
+    };
+    const id = window.setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try { await poll(); } catch { /* the server did not answer: try again next time */ } finally { busy = false; }
     }, 700);
-    return () => window.clearInterval(id);
+    return () => { live = false; window.clearInterval(id); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campaign, run?.running]);
 
@@ -194,8 +346,7 @@ export default function App() {
     if (!playing) return;
     const last = steps[steps.length - 1]?.step_no ?? 0;
     if (step >= last) { setPlaying(false); return; }
-    const ms = Math.max(150, 1600 / speed);
-    const id = window.setTimeout(() => goStep(step + 1, ms * 0.8), ms);
+    const id = window.setTimeout(() => goStep(step + 1), playMs);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, step, speed, steps]);
@@ -239,7 +390,6 @@ export default function App() {
   const rerunStep = async (confirmDiscard = false) => {
     if (!campaign) return;
     try {
-      follow.current = true;
       setRun(await api.rerun(campaign, step, rerunAI, confirmDiscard));
       notify(`Re-running step ${step}${rerunAI ? " with AI agents" : ""}…`);
     } catch (e) {
@@ -313,6 +463,19 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const trackOpacity = useMemo(() => {
+    const dates = new Map(steps.map((s) => [s.step_no, s.date_to]));
+    const now = state?.date ?? "";
+    return (n: number) => {
+      const d = dates.get(n);
+      if (n > step || !d || !now) return 0;
+      const age = daysBetween(d, now);
+      return age >= trailDays ? 0 : 1 - 0.88 * (age / trailDays);
+    };
+  }, [steps, step, state?.date, trailDays]);
+
+  const dayEvents = useMemo(() => significantEvents(artifacts, state, loaded?.places ?? []), [artifacts, state, loaded]);
+
   // ------------------------------------------------------------ marker fading (design 2.3)
   const markerOpacity = useMemo(() => {
     const ttlByType: Record<string, number> = loaded?.info?.marker_ttl ?? {};
@@ -334,136 +497,74 @@ export default function App() {
   const factions = state ? Object.values(state.factions) : [];
   const offMap = state ? Object.values(state.entities).filter((e) => e.off_map_region) : [];
 
+  const playControls = (
+    <div className="playctl">
+      <button onClick={() => goStep(0)} disabled={step === 0} title="First step">⏮</button>
+      <button onClick={() => setPlaying(!playing)} disabled={steps.length < 2} title={playing ? "Pause" : "Play the days one after another"}>{playing ? "⏸" : "▶"}</button>
+      <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Playback speed">
+        {[1, 2, 4, 8, 16].map((s) => <option key={s} value={s}>×{s}</option>)}
+      </select>
+    </div>
+  );
+
   return (
     <div className={"app" + (present ? " present" : "")}>
       <header className="topbar">
         <span className="brand">WARSIM 2042</span>
-        <select className="hide-present" value={campaign ?? ""} onChange={(e) => {
+        <select className="hide-present" data-tour="campaign" value={campaign ?? ""} onChange={(e) => {
           if (e.target.value) openCampaign(e.target.value);
-          else { setCampaign(null); setState(null); setSteps([]); setMeta(null); setPresent(false); }
+          else closeCampaign();
         }}>
           <option value="">{campaign ? "+ new campaign…" : "— campaign —"}</option>
           {campaigns.map((c) => <option key={c}>{c}</option>)}
         </select>
         {campaign && <>
           <button disabled={step <= 0} onClick={() => goStep(step - 1)}>◀</button>
-          <span className="date">{state?.date?.replace("T", " ")} · step {step}</span>
+          <span className="date" data-tour="date">{state?.date?.replace("T", " ")} · step {step}</span>
           <button disabled={step >= steps.length - 1} onClick={() => goStep(step + 1)}>▶</button>
           {run?.running ? (
             <>
-              <span className="runinfo">{run.phase || "running"} · {run.done_steps}/{run.total_steps}</span>
-              <button onClick={() => api.runStop(campaign).then(setRun)}>■ Stop</button>
+              <RunProgress run={run} />
+              <button data-tour="stop" disabled={run.stopping} title="Finish the current step and stop" onClick={() => api.runStop(campaign).then(setRun)}>{run.stopping ? "Stopping…" : "■ Stop"}</button>
             </>
           ) : step < (steps[steps.length - 1]?.step_no ?? 0) ? (
             <button onClick={regenerateFromHere} title="Discard later steps and run again from this step">⟳ Regenerate from here…</button>
           ) : (
             <button className="run" onClick={() => setRunOpen(true)}>▶ Run…</button>
           )}
-          <button className="hide-present" disabled={run?.running} onClick={() => undoRedo("undo")} title="Undo (Ctrl+Z)">↶</button>
-          <button className="hide-present" disabled={run?.running} onClick={() => undoRedo("redo")} title="Redo (Ctrl+Y)">↷</button>
+          {!run?.running && <><button className="hide-present" onClick={() => undoRedo("undo")} title="Undo (Ctrl+Z)">↶</button>
+          <button className="hide-present" onClick={() => undoRedo("redo")} title="Redo (Ctrl+Y)">↷</button></>}
           {trash.steps > 0 && trash.after_step === (steps[steps.length - 1]?.step_no ?? -1) && !run?.running && <button onClick={async () => {
-            try { await api.restoreTrash(campaign); await refreshCampaign(campaign); notify("Discarded future restored"); }
+            try { await api.restoreTrash(campaign); localStorage.removeItem(seenKey(campaign)); await refreshCampaign(campaign); notify("Discarded future restored"); }
             catch (e) { notify(String((e as Error).message), "err"); }
           }}>Restore discarded future ({trash.steps})</button>}
         </>}
         <span className="spacer" />
         {run?.use_ai && (run.cost_usd ?? 0) > 0 && <span className="runinfo" title="AI cost of the current run">${(run.cost_usd ?? 0).toFixed(2)}</span>}
-        <button disabled={!state} onClick={() => setPresent(!present)} title="Presentation mode for screen recording (OBS): full map, captions, playback only. Esc to leave.">{present ? "✕ Exit presentation" : "🎥 Present"}</button>
-        <button className="hide-present" onClick={() => setSettingsOpen(true)} title="AI providers, roles and budget">⚙ AI</button>
-        <button className="hide-present" disabled={!campaign} onClick={() => setPromptsOpen(true)} title="History of agent calls: full prompts and answers">Prompts</button>
+        <button data-tour="present" disabled={!state} onClick={() => setPresent(!present)} title="Presentation mode for screen recording (OBS): full map, captions, playback only. Esc to leave.">{present ? "✕ Exit presentation" : "🎥 Present"}</button>
+        <button className="hide-present" data-tour="ai" onClick={() => setSettingsOpen(true)} title="AI providers, roles and budget">⚙ AI</button>
+        <button className="hide-present" data-tour="prompts" disabled={!campaign} onClick={() => setPromptsOpen(true)} title="History of agent calls: full prompts and answers">Prompts</button>
+        <button className="hide-present" data-tour="intro" onClick={openIntro} title="Short intro to the game" aria-label="Intro">?</button>
         <span className="fiction" title={loaded.info.fiction_notice}>AI-generated fiction</span>
       </header>
-
-      <aside className="left">
-        {!campaign && (
-          <section>
-            <h3>New campaign</h3>
-            <label>Name <input value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
-            <label>Catastrophe <select value={newCat} onChange={(e) => setNewCat(e.target.value)}>
-              {scenarios.catastrophes.map((s: any) => <option key={s.file} value={s.file}>{s.id}: {s.name}</option>)}
-            </select></label>
-            <label>Start map <select value={newMap} onChange={(e) => setNewMap(e.target.value)}>
-              {scenarios.start_maps.map((s: any) => <option key={s.file} value={s.file}>{s.name}</option>)}
-            </select></label>
-            <button onClick={createCampaign}>Create</button>
-          </section>
-        )}
-        {state && <>
-          <section>
-            <h3>View as</h3>
-            <label className="radio"><input type="radio" checked={viewer === null} onChange={() => setViewer(null)} /> Truth (God)</label>
-            {factions.filter((f) => f.playable).map((f) => (
-              <label key={f.id} className="radio"><input type="radio" checked={viewer === f.id} onChange={() => setViewer(f.id)} />
-                <span className="swatch" style={{ background: f.color }} /> {f.name}</label>
-            ))}
-            <label>Unit or person <select value={viewer && state.entities[viewer] ? viewer : ""}
-              onChange={(e) => e.target.value && setViewer(e.target.value)}>
-              <option value="">— significant entity —</option>
-              {Object.values(state.entities).filter((e) => e.significant).map((e) => <option key={e.id} value={e.id}>{e.name} ({e.faction})</option>)}
-            </select></label>
-            {viewer === null && <label>Overlay beliefs of <select value={beliefsOf ?? ""} onChange={(e) => setBeliefsOf(e.target.value || null)}>
-              <option value="">(none)</option>
-              {factions.filter((f) => f.playable).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select></label>}
-            <label className="check"><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> split view</label>
-            {split && <label>Second map <select value={viewer2 ?? ""} onChange={(e) => setViewer2(e.target.value || null)}>
-              <option value="">Truth (God)</option>
-              {factions.filter((f) => f.playable).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select></label>}
-            <p className="muted small">A side sees its own forces exactly and the enemy only as contacts (dashed, faded by confidence, circle = uncertainty). Grey hexes are outside its sight.</p>
-          </section>
-          <section>
-            <h3>Layers</h3>
-            {(Object.keys(layers) as (keyof Layers)[]).map((k) => (
-              <label key={k} className="check"><input type="checkbox" checked={layers[k]}
-                onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} /> {k}</label>
-            ))}
-            <label>Unit icons <select value={iconStyle} onChange={(e) => setIconStyle(e.target.value as IconStyle)}>
-              <option value="pictorial">pictorial</option><option value="app6">military (APP-6)</option></select></label>
-            <label className="check"><input type="checkbox" checked={showAllMarkers} onChange={(e) => setShowAllMarkers(e.target.checked)} /> show faded markers</label>
-          </section>
-          <section>
-            <h3>Marker types</h3>
-            {Object.entries(MARKER_GROUPS).map(([g, types]) => (
-              <label key={g} className="check"><input type="checkbox" checked={!types.some((t) => hiddenMarkers.has(t))}
-                onChange={(e) => {
-                  const n = new Set(hiddenMarkers);
-                  types.forEach((t) => (e.target.checked ? n.delete(t) : n.add(t)));
-                  setHiddenMarkers(n);
-                }} /> {g}</label>
-            ))}
-          </section>
-          <section>
-            <h3>Legend</h3>
-            {factions.filter((f) => Object.values(state.owner).includes(f.id)).map((f) => (
-              <div key={f.id} className="legend"><span className="swatch" style={{ background: f.color }} /> {f.name}</div>
-            ))}
-          </section>
-          <section>
-            <h3>Beyond the map ({offMap.length})</h3>
-            {offMap.length === 0 && <p className="muted small">No entities outside the map extent.</p>}
-            {offMap.map((e) => <div key={e.id} className="link" onClick={() => setSelection({ type: "entity", id: e.id })}>{e.name} · {e.off_map_region}</div>)}
-          </section>
-        </>}
-      </aside>
 
       <main className="center">
         {state ? (
           <div className={"maps" + (split ? " split" : "")}>
             <div className="mapcell">
               <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} beliefsOf={beliefsOf}
-                layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={setSelection}
+                layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                 onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} camera={cam1}
+                hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} step={step} dayKey={`${campaign}:${step}`} tracks={tracks} trackOpacity={trackOpacity} camera={cam1} onMap={setMap}
                 onCamera={split ? (c) => setCam2({ ...c, seq: Date.now() }) : undefined} />
               {split && <div className="maplabel">{viewer ? (state.factions[viewer]?.name ?? state.entities[viewer]?.name) : "Truth (God)"}</div>}
             </div>
             {split && (
               <div className="mapcell">
                 <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer2} beliefsOf={null}
-                  layers={layers} tool={{ ...tool, mode: "select" }} markerOpacity={markerOpacity} selection={selection} onSelect={setSelection}
+                  layers={layers} tool={{ ...tool, mode: "select" }} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                   onOps={() => notify("Edit on the left map", "warn")} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                  hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} camera={cam2}
+                  hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} step={step} dayKey={`${campaign}:${step}`} tracks={tracks} trackOpacity={trackOpacity} camera={cam2}
                   onCamera={(c) => setCam1({ ...c, seq: Date.now() })} />
                 <div className="maplabel">{viewer2 ? state.factions[viewer2]?.name : "Truth (God)"}</div>
               </div>
@@ -498,40 +599,111 @@ export default function App() {
         </div>
       </main>
 
-      <aside className="right">
-        {state && <>
-          <ToolsPanel tool={tool} setTool={setTool} factions={factions} terrainNames={loaded.base.terrain_names} />
-          <Inspector state={state} base={loaded.base} selection={selection} onOps={(ops, note) => sendOps(ops, note)}
-            onFly={(lat, lon) => setFlyTo({ lat, lon, seq: Date.now() })} onClose={() => setSelection(null)} />
-        </>}
-      </aside>
-
-      <footer className="bottom">
-        <div className="timeline">
-          <div className="playctl">
-            <button onClick={() => goStep(0)} disabled={step === 0} title="First step">⏮</button>
-            <button onClick={() => setPlaying(!playing)} disabled={steps.length < 2}>{playing ? "⏸" : "▶"}</button>
-            <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Playback speed">
-              {[1, 2, 4, 8, 16].map((s) => <option key={s} value={s}>×{s}</option>)}
-            </select>
-          </div>
-          <div className="ticks">
-            {steps.map((s) => (
-              <span key={s.step_no} className={"tick" + (s.step_no === step ? " current" : "") + (s.key_moments?.length ? " key" : "")}
-                onClick={() => { setPlaying(false); goStep(s.step_no); }}
-                title={`step ${s.step_no}: ${s.date_from} → ${s.date_to}${s.edits ? `, ${s.edits} edit(s)` : ""}`
-                  + (s.key_moments?.length ? "\n◆ " + s.key_moments.join("\n◆ ") : "")}>
-                {s.key_moments?.length ? "◆" : "●"}<small>{s.date_to.slice(5).replace("T", " ")}</small></span>
-            ))}
-          </div>
-        </div>
-        <div className="tabs">
-          {(["briefing", "chronicle", "orders", "outcomes", "events", "intel", "agents", "edits", "entities", "factions"] as const).map((t) => (
-            <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
+      {present && <div className="timeline">
+        {playControls}
+        <div className="ticks">
+          {steps.map((s) => (
+            <span key={s.step_no} className={"tick" + (s.step_no === step ? " current" : "") + (s.key_moments?.length ? " key" : "") + (unseen.has(s.step_no) ? " unseen" : "")}
+              onClick={() => { setPlaying(false); goStep(s.step_no); }}
+              title={`step ${s.step_no}: ${s.date_from} → ${s.date_to}${s.edits ? `, ${s.edits} edit(s)` : ""}`
+                + (s.key_moments?.length ? "\n◆ " + s.key_moments.join("\n◆ ") : "")}>
+              {s.key_moments?.length ? "◆" : "●"}<small>{s.date_to.slice(5).replace("T", " ")}</small></span>
           ))}
-          {run?.log?.length ? <span className="muted small runlog" title={run.log.join("\n")}>{run.log[run.log.length - 1]}</span> : null}
         </div>
-        <div className="tabbody">
+      </div>}
+
+      <aside className="panel">
+        {!campaign && (
+          <section>
+            <h3>New campaign</h3>
+            <label data-tour="name">Name <input value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
+            <label data-tour="catastrophe">Catastrophe <select value={newCat} onChange={(e) => setNewCat(e.target.value)}>
+              {scenarios.catastrophes.map((s: any) => <option key={s.file} value={s.file}>{s.id}: {s.name}</option>)}
+            </select></label>
+            <label data-tour="start-map">Start map <select value={newMap} onChange={(e) => setNewMap(e.target.value)}>
+              {scenarios.start_maps.map((s: any) => <option key={s.file} value={s.file}>{s.name}</option>)}
+            </select></label>
+            <button data-tour="create" onClick={createCampaign}>Create</button>
+          </section>
+        )}
+        {campaign && <div className="tabs" role="tablist">
+          {TABS.map(([t, tip]) => (
+            <button key={t} data-tab={t} role="tab" aria-selected={tab === t} title={tip || undefined} className={tab === t ? "active" : t === "timeline" && blink ? "blink" : ""} onClick={() => setTab(t)}>{t}</button>
+          ))}
+        </div>}
+        {campaign && <div className="tabbody">
+            {tab === "timeline" && state && (
+              <Timeline steps={steps} step={step} unseen={unseen} events={dayEvents} hover={hoverEvent} onHover={setHoverEvent}
+                onPick={(s) => { setPlaying(false); goStep(s); }} onFly={(e) => setFlyTo({ lat: e.lat, lon: e.lon, seq: Date.now() })}>
+                {playControls}
+              </Timeline>
+            )}
+            {tab === "view" && state && <>
+            <section>
+              <h3>View as</h3>
+              <label className="radio"><input type="radio" checked={viewer === null} onChange={() => setViewer(null)} /> Truth (God)</label>
+              {factions.filter((f) => f.playable).map((f) => (
+                <label key={f.id} className="radio"><input type="radio" checked={viewer === f.id} onChange={() => setViewer(f.id)} />
+                  <span className="swatch" style={{ background: f.color }} /> {f.name}</label>
+              ))}
+              <label>Unit or person <select value={viewer && state.entities[viewer] ? viewer : ""}
+                onChange={(e) => e.target.value && setViewer(e.target.value)}>
+                <option value="">— significant entity —</option>
+                {Object.values(state.entities).filter((e) => e.significant).map((e) => <option key={e.id} value={e.id}>{e.name} ({e.faction})</option>)}
+              </select></label>
+              {viewer === null && <label>Overlay beliefs of <select value={beliefsOf ?? ""} onChange={(e) => setBeliefsOf(e.target.value || null)}>
+                <option value="">(none)</option>
+                {factions.filter((f) => f.playable).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select></label>}
+              <label className="check"><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> split view</label>
+              {split && <label>Second map <select value={viewer2 ?? ""} onChange={(e) => setViewer2(e.target.value || null)}>
+                <option value="">Truth (God)</option>
+                {factions.filter((f) => f.playable).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select></label>}
+              <p className="muted small">A side sees its own forces exactly and the enemy only as contacts (dashed, faded by confidence, circle = uncertainty). Grey hexes are outside its sight.</p>
+            </section>
+            <section>
+              <h3>Layers</h3>
+              {(Object.keys(layers) as (keyof Layers)[]).map((k) => (
+                <label key={k} className="check"><input type="checkbox" checked={layers[k]}
+                  onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} /> {k === "trails" ? "trails (how units came)" : k}</label>
+              ))}
+              <label className="trail-age">Oldest trail <input type="range" min={1} max={90} value={Math.min(90, trailDays)} disabled={!layers.trails}
+              aria-label="Maximum age of trails in days" onChange={(e) => setTrailDays(Number(e.target.value))} />
+              <input type="number" min={1} max={3650} value={trailDays} disabled={!layers.trails}
+                onChange={(e) => setTrailDays(Math.max(1, Math.min(3650, Math.round(Number(e.target.value)) || 1)))} /> days</label>
+              <label>Unit icons <select value={iconStyle} onChange={(e) => setIconStyle(e.target.value as IconStyle)}>
+                <option value="pictorial">pictorial</option><option value="app6">military (APP-6)</option></select></label>
+              <label className="check"><input type="checkbox" checked={showAllMarkers} onChange={(e) => setShowAllMarkers(e.target.checked)} /> show faded markers</label>
+            </section>
+            <section>
+              <h3>Marker types</h3>
+              {Object.entries(MARKER_GROUPS).map(([g, types]) => (
+                <label key={g} className="check"><input type="checkbox" checked={!types.some((t) => hiddenMarkers.has(t))}
+                  onChange={(e) => {
+                    const n = new Set(hiddenMarkers);
+                    types.forEach((t) => (e.target.checked ? n.delete(t) : n.add(t)));
+                    setHiddenMarkers(n);
+                  }} /> {g}</label>
+              ))}
+            </section>
+            <section>
+              <h3>Legend</h3>
+              {factions.filter((f) => Object.values(state.owner).includes(f.id)).map((f) => (
+                <div key={f.id} className="legend"><span className="swatch" style={{ background: f.color }} /> {f.name}</div>
+              ))}
+            </section>
+            <section>
+              <h3>Beyond the map ({offMap.length})</h3>
+              {offMap.length === 0 && <p className="muted small">No entities outside the map extent.</p>}
+              {offMap.map((e) => <div key={e.id} className="link" onClick={() => { setSelection({ type: "entity", id: e.id }); setTab("inspect"); }}>{e.name} · {e.off_map_region}</div>)}
+            </section>
+          </>}
+          {tab === "inspect" && state && <>
+            <ToolsPanel tool={tool} setTool={setTool} factions={factions} terrainNames={loaded.base.terrain_names} />
+            <Inspector state={state} base={loaded.base} selection={selection} onOps={(ops, note) => sendOps(ops, note)}
+              onFly={(lat, lon) => setFlyTo({ lat, lon, seq: Date.now() })} onClose={() => setSelection(null)} />
+          </>}
           {tab === "chronicle" && (
             <div className="briefing">
               {step === 0 ? <p className="muted">Step 0 is the starting situation. Run the game to write the chronicle.</p> : <>
@@ -592,7 +764,7 @@ export default function App() {
                 <table className="grid">
                   <thead><tr><th>id</th><th>unit</th><th>type</th><th>objective</th><th>target</th></tr></thead>
                   <tbody>{od.orders.map((o: any) => (
-                    <tr key={o.id}><td>{o.id}</td><td>{o.recipients.map((r: string) => state?.entities[r]?.name ?? r).join(", ")}</td><td>{o.type}</td>
+                    <tr key={o.id}><td className="nowrap">{o.id}</td><td>{o.recipients.map((r: string) => state?.entities[r]?.name ?? r).join(", ")}</td><td>{o.type}</td>
                       <td>{o.objective}</td><td>{fmtLoc(o.target)}</td></tr>
                   ))}</tbody>
                 </table>
@@ -653,6 +825,7 @@ export default function App() {
               })}
             </div>
           )}
+          {tab === "agents" && run?.log?.length ? <p className="muted small" title={run.log.join("\n")}>Last run: {run.log[run.log.length - 1]}</p> : null}
           {tab === "agents" && (
             calls.length ? (
               <div className="agents">
@@ -724,9 +897,12 @@ export default function App() {
               ))}</tbody>
             </table>
           )}
-        </div>
-      </footer>
+        </div>}
+      </aside>
 
+      {tab === "timeline" && !present && state && <EventLines map={map} events={dayEvents} hover={hoverEvent} />}
+      {intro !== null && <Intro index={intro} atStart={introAtStart} onGo={setIntro} onClose={closeIntro}
+        onAtStart={(v) => { setIntroAtStart(v); localStorage.setItem("warsim.intro", v ? "on" : "off"); }} />}
       {settingsOpen && <AISettings onClose={() => setSettingsOpen(false)} notify={notify} />}
       {promptsOpen && campaign && <PromptsView campaign={campaign} running={!!run?.running} onClose={() => setPromptsOpen(false)} />}
       {callDetail && (
@@ -751,6 +927,25 @@ export default function App() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Progress of the whole run; one segment of the bar is one step. */
+function RunProgress({ run }: { run: RunStatus }) {
+  const pct = Math.round((run.progress ?? 0) * 100);
+  const eta = run.eta_s == null ? "" : run.eta_s < 90 ? ` · ~${Math.max(1, Math.round(run.eta_s))} s` : ` · ~${Math.round(run.eta_s / 60)} min`;
+  const endless = run.total_steps === 0;
+  const now = endless ? run.done_steps + 1 : Math.min(run.done_steps + 1, run.total_steps);
+  const count = `${now}/${endless ? "∞" : run.total_steps}`;
+  const phase = (run.phase || "running").replace(/^step \d+: (P\d )?/, "");
+  return (
+    <div className="runprogress" title={[`Step ${count}: ${phase}${endless ? " (the bar shows the current step)" : ""}`, ...run.log.slice(-12)].join("\n")}>
+      <div className="rp-text"><span className="rp-phase">{count} {phase}</span><span>{pct} %{eta}</span></div>
+      <div className="rp-bar" role="progressbar" aria-label="Simulation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+        <div className="rp-fill" style={{ width: `${(run.progress ?? 0) * 100}%` }} />
+        {run.total_steps > 1 && run.total_steps <= 40 && !run.stopping && <div className="rp-steps" style={{ backgroundSize: `${100 / run.total_steps}% 100%` }} />}
+      </div>
     </div>
   );
 }

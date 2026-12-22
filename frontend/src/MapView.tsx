@@ -4,11 +4,33 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { cellToBoundary, cellsToMultiPolygon, gridDisk, latLngToCell } from "h3-js";
 import { entityIcon, markerColor, markerIcon, objectiveIcon, type IconStyle } from "./icons";
 import { contactSvg } from "./unitIcons";
-import { TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type KnowledgeItem, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
+import { type Track, type Tracks, TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type KnowledgeItem, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
+
+const PAUSE_MS = 5000;   // rest at the final positions before the movement is shown again
+type Way = { pts: [number, number][]; at: number[] };   // [lon, lat] points and the share of the way (0-1) at each
+
+function wayOf(track: [number, number][]): Way {
+  const pts = track.map(([la, lo]) => [lo, la] as [number, number]);
+  const at = [0];
+  for (let i = 1; i < pts.length; i++) {
+    const kx = Math.cos((pts[i][1] * Math.PI) / 180);
+    at.push(at[i - 1] + Math.hypot((pts[i][0] - pts[i - 1][0]) * kx, pts[i][1] - pts[i - 1][1]));
+  }
+  const total = at[at.length - 1] || 1;
+  return { pts, at: at.map((x) => x / total) };
+}
+
+function along({ pts, at }: Way, k: number): [number, number] {
+  if (k >= 1) return pts[pts.length - 1];
+  let i = 1;
+  while (i < pts.length - 1 && at[i] < k) i++;
+  const f = (k - at[i - 1]) / (at[i] - at[i - 1] || 1);
+  return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f];
+}
 
 export type Layers = {
   terrain: boolean; owners: boolean; borders: boolean; grey: boolean; grid: boolean; rivers: boolean;
-  labels: boolean; units: boolean; objectives: boolean; markers: boolean; trajectories: boolean;
+  labels: boolean; units: boolean; objectives: boolean; markers: boolean; trajectories: boolean; trails: boolean;
 };
 
 export type Tool = {
@@ -31,6 +53,7 @@ type Props = {
   beliefsOf: string | null;           // truth view: overlay what this side believes
   camera?: { center: [number, number]; zoom: number; seq: number } | null;
   onCamera?: (c: { center: [number, number]; zoom: number }) => void;
+  onMap?: (map: maplibregl.Map | null) => void;
   layers: Layers;
   tool: Tool;
   markerOpacity: (m: Marker) => number;
@@ -41,7 +64,11 @@ type Props = {
   flyTo: { lat: number; lon: number; zoom?: number; seq: number } | null;
   iconStyle: IconStyle;
   hiddenMarkerTypes: Set<string>;
-  animateMs: number;
+  animateMs: number;       // how long the units take to walk the way of the shown day
+  step: number;
+  dayKey: string;          // campaign and day: another one starts the movement from the beginning
+  tracks: Tracks | null;
+  trackOpacity: (step: number) => number;   // 0 = not shown (later than the shown day, or too old)
 };
 
 const PAINT_MODES = new Set(["owner", "terrain", "control"]);
@@ -76,9 +103,8 @@ export default function MapView(p: Props) {
   const cellIndex = useRef<Map<string, number>>(new Map());
   const painting = useRef<Set<string> | null>(null);
   const pendingStart = useRef<[number, number] | null>(null);
-  const lastPos = useRef<Map<string, [number, number]>>(new Map());
-  const lastEntities = useRef<unknown>(null);
-  const anim = useRef<number | null>(null);
+  const moveStart = useRef<{ key: string; t0: number } | null>(null);
+  const anim = useRef<{ frame: number; timer: number }>({ frame: 0, timer: 0 });
   const props = useRef(p);
   props.current = p;
 
@@ -108,6 +134,7 @@ export default function MapView(p: Props) {
           borders: { type: "geojson", data: emptyFC() },
           brush: { type: "geojson", data: emptyFC() },
           traj: { type: "geojson", data: emptyFC() },
+          trails: { type: "geojson", data: emptyFC() },
           uncert: { type: "geojson", data: emptyFC() },
           pending: { type: "geojson", data: emptyFC() },
           places: { type: "geojson", data: placeFC },
@@ -128,6 +155,8 @@ export default function MapView(p: Props) {
           { id: "extent", type: "line", source: "extent", paint: { "line-color": "#333", "line-dasharray": [4, 3], "line-width": 1 } },
           { id: "uncert-fill", type: "fill", source: "uncert", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.08 } },
           { id: "uncert-line", type: "line", source: "uncert", paint: { "line-color": ["get", "color"], "line-width": 1.2, "line-dasharray": [2, 2], "line-opacity": 0.7 } },
+          { id: "trails-casing", type: "line", source: "trails", layout: { "line-join": "round" }, paint: { "line-color": "#fff", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 3.6, 8, 7], "line-opacity": ["*", 0.75, ["get", "opacity"]] } },
+          { id: "trails", type: "line", source: "trails", layout: { "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 4, 2, 8, 4], "line-opacity": ["get", "opacity"] } },
           { id: "traj", type: "line", source: "traj", paint: { "line-color": ["get", "color"], "line-width": 2, "line-dasharray": [2, 1.5], "line-opacity": ["get", "opacity"] } },
           { id: "pending", type: "line", source: "pending", paint: { "line-color": "#b3261e", "line-width": 2, "line-dasharray": [1, 1] } },
           { id: "brush", type: "fill", source: "brush", paint: { "fill-color": "#ff0", "fill-opacity": 0.45 } },
@@ -153,6 +182,7 @@ export default function MapView(p: Props) {
     map.on("error", (e) => console.error("map error", e.error ?? e));
     mapRef.current = map;
     (window as any).__warsimMap = map; // debugging aid
+    props.current.onMap?.(map);
 
     map.on("load", () => {
       ready.current = true;
@@ -173,7 +203,7 @@ export default function MapView(p: Props) {
     map.on("zoomend", () => { const s = iconSize(); if (s !== lastSize) { lastSize = s; refreshHtml(); } });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(div.current);
-    return () => { ro.disconnect(); map.remove(); mapRef.current = null; ready.current = false; };
+    return () => { ro.disconnect(); props.current.onMap?.(null); map.remove(); mapRef.current = null; ready.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -234,6 +264,8 @@ export default function MapView(p: Props) {
     vis("rivers", L.rivers);
     vis("lakes", L.rivers);
     vis("traj", L.trajectories && L.markers);
+    vis("trails-casing", L.trails && L.units);
+    vis("trails", L.trails && L.units);
     for (let i = 0; i < 4; i++) { vis(`places-${i}`, L.labels); vis(`place-dots-${i}`, L.labels); }
   }
 
@@ -315,11 +347,9 @@ export default function MapView(p: Props) {
     for (const m of htmlMarkers.current) m.remove();
     htmlMarkers.current = [];
     hideTooltip();
-    const { state, viewer, layers, tool, selection, animateMs } = props.current;
-    const animate = animateMs > 0 && lastEntities.current !== state.entities && lastEntities.current !== null;
-    lastEntities.current = state.entities;
-    if (anim.current) cancelAnimationFrame(anim.current);
-    const moving: { mk: maplibregl.Marker; from: [number, number]; to: [number, number] }[] = [];
+    const { state, viewer, layers, tool, selection, tracks, step } = props.current;
+    stopMoving();
+    const moving: { mk: maplibregl.Marker; way: Way }[] = [];
 
     if (layers.objectives) {
       for (const o of Object.values(state.objectives)) {
@@ -358,7 +388,7 @@ export default function MapView(p: Props) {
         if (!visibleEntity(e) || e.off_map_region) continue;
         const el = entityIcon(e, viewer, state.factions, iconSize(), props.current.iconStyle);
         if (selection?.type === "entity" && selection.id === e.id) el.classList.add("selected");
-        el.addEventListener("mouseenter", () => showTooltip([e.position.lon, e.position.lat],
+        el.addEventListener("mouseenter", () => showTooltip(mk.getLngLat().toArray(),
           `<b>${esc(e.name)}</b><br>${esc(state.factions[e.faction]?.name ?? e.faction)} · ${esc(e.echelon)} · ${esc(e.activity)}`
           + `<br>${esc(e.near_anchor ?? "")}` + (e.kind !== "person" ? `<br>${e.strength.personnel} pers · ${e.strength.vehicles} veh · morale ${Math.round(e.strength.morale * 100)}%` : `<br>${esc(e.role ?? "")}`)));
         el.addEventListener("mouseleave", hideTooltip);
@@ -366,10 +396,10 @@ export default function MapView(p: Props) {
         const ax = Number(el.dataset.anchorX ?? 13), ay = Number(el.dataset.anchorY ?? 13);
         const mk = new maplibregl.Marker({ element: el, draggable: tool.mode === "move", anchor: "top-left", offset: [-ax, -ay] })
           .setLngLat([e.position.lon, e.position.lat]).addTo(map);
-        const to: [number, number] = [e.position.lon, e.position.lat];
-        const from = lastPos.current.get(e.id);
-        if (animate && from && (from[0] !== to[0] || from[1] !== to[1])) { mk.setLngLat(from); moving.push({ mk, from, to }); }
-        lastPos.current.set(e.id, to);
+        // the way of this day; not while icons can be dragged, nor when the unit was moved by an edit since
+        const pts = tool.mode === "move" ? undefined : tracks?.units[e.id]?.find(([n]) => n === step)?.[1];
+        const end = pts?.[pts.length - 1];
+        if (pts && end && end[0] === e.position.lat && end[1] === e.position.lon) moving.push({ mk, way: wayOf(pts) });
         mk.on("dragend", () => {
           const ll = mk.getLngLat();
           props.current.onOps([{ op: "move_entity", id: e.id, position: { lat: round(ll.lat), lon: round(ll.lng) } }], `move ${e.id}`);
@@ -418,17 +448,49 @@ export default function MapView(p: Props) {
         geometry: { type: "LineString", coordinates: coords } });
     }
     (map.getSource("traj") as GeoJSONSource).setData({ type: "FeatureCollection", features: feats });
+    if (moveStart.current?.key !== props.current.dayKey) moveStart.current = null;
     if (moving.length) {
-      const t0 = performance.now();
-      const dur = props.current.animateMs;
-      const tick = (now: number) => {
-        const k = Math.min(1, (now - t0) / dur);
+      // walk, stay PAUSE_MS at the final positions, walk again; a redraw of the icons goes on where it was
+      const start = (moveStart.current ??= { key: props.current.dayKey, t0: performance.now() });
+      const tick = () => {
+        const dur = props.current.animateMs, at = performance.now() - start.t0;
+        if (at >= dur + PAUSE_MS) start.t0 = performance.now();
+        const k = at >= dur + PAUSE_MS ? 0 : Math.min(1, at / dur);
         const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-        for (const m of moving) m.mk.setLngLat([m.from[0] + (m.to[0] - m.from[0]) * e, m.from[1] + (m.to[1] - m.from[1]) * e]);
-        anim.current = k < 1 ? requestAnimationFrame(tick) : null;
+        for (const m of moving) m.mk.setLngLat(along(m.way, e));
+        if (k < 1) anim.current.frame = requestAnimationFrame(tick);
+        else anim.current.timer = window.setTimeout(tick, Math.max(0, dur + PAUSE_MS - at));
       };
-      anim.current = requestAnimationFrame(tick);
+      tick();
     }
+  }
+
+  function stopMoving() {
+    cancelAnimationFrame(anim.current.frame);
+    window.clearTimeout(anim.current.timer);
+  }
+
+  /** The way every shown unit (and contact) came, in the colour of its side, fading with age. */
+  function refreshTrails() {
+    const map = mapRef.current;
+    if (!map || !ready.current) return;
+    const { state, tracks, trackOpacity, viewer, beliefsOf } = props.current;
+    const feats: GeoJSON.Feature[] = [];
+    const add = (segs: Track[] | undefined, faction: string | null | undefined) => {
+      for (const [step, pts] of segs ?? []) {
+        const opacity = trackOpacity(step);
+        if (opacity > 0) feats.push({ type: "Feature", properties: { color: state.factions[faction ?? ""]?.color ?? "#777", opacity, step },
+          geometry: { type: "LineString", coordinates: pts.map(([la, lo]) => [lo, la]) } });
+      }
+    };
+    if (tracks) {
+      for (const e of Object.values(state.entities)) if (visibleEntity(e) && !e.off_map_region) add(tracks.units[e.id], e.faction);
+      const known = shownKnowledge();
+      const observer = viewer ? (state.knowledge?.[viewer] ? viewer : state.entities[viewer]?.faction) : beliefsOf;
+      for (const k of Object.values(known)) if (observer && k.confidence >= 0.05) add(tracks.contacts[observer]?.[k.id], k.faction);
+    }
+    feats.sort((a, b) => a.properties!.step - b.properties!.step);   // newest on top
+    (map.getSource("trails") as GeoJSONSource).setData({ type: "FeatureCollection", features: feats });
   }
 
   function iconSize(): number {
@@ -437,7 +499,7 @@ export default function MapView(p: Props) {
   }
 
   function refreshAll() {
-    for (const f of [refreshHexes, applyLayerVisibility, refreshHtml]) {
+    for (const f of [refreshHexes, applyLayerVisibility, refreshHtml, refreshTrails]) {
       try { f(); } catch (e) { console.error(`${f.name} failed`, e); }
     }
   }
@@ -544,7 +606,9 @@ export default function MapView(p: Props) {
   // ------------------------------------------------------------ react to prop changes
   useEffect(() => { refreshHexes(); }, [p.state.owner, p.state.terrain, p.state.control, p.state.factions, p.viewer, p.state.entities]);
   useEffect(() => { applyLayerVisibility(); }, [p.layers]);
-  useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity, p.iconStyle, p.hiddenMarkerTypes, p.beliefsOf]);
+  useEffect(() => { refreshTrails(); }, [p.tracks, p.trackOpacity, p.state.entities, p.state.knowledge, p.state.factions, p.viewer, p.beliefsOf]);
+  useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity, p.iconStyle, p.hiddenMarkerTypes, p.beliefsOf, p.tracks]);
+  useEffect(() => stopMoving, []);
   useEffect(() => {
     if (!PAINT_MODES.has(p.tool.mode) && mapRef.current && ready.current) showBrush([]);
     if (p.tool.mode !== "add_marker" && pendingStart.current && mapRef.current) {

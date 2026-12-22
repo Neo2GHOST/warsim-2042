@@ -1,4 +1,5 @@
 import random
+import time
 
 import jsonschema
 import pytest
@@ -152,6 +153,58 @@ def test_god_decides_battles_within_limits(start):
     # no answer: the dice decide, exactly as without God
     a, b = battle(world, st, lambda facts: {}), battle(world, st, None)
     assert a == b
+
+
+def test_run_progress_and_estimate():
+    from warsim.engine.runner import Runner, RunStatus
+    r = Runner(None)
+    r.status = RunStatus(running=True, total_steps=4, done_steps=1, step_progress=0.6)
+    r._t0 = time.time() - 160
+    d = r.snapshot()
+    assert d["progress"] == 0.4 and 235 < d["eta_s"] < 245 and not d["stopping"]
+    r.stop()   # only the current step is finished
+    d = r.snapshot()
+    assert d["progress"] == 0.8 and d["stopping"] and 35 < d["eta_s"] < 45
+    r.status.running, r.status.done_steps = False, 2
+    d = r.snapshot()
+    assert d["progress"] == 0.5 and d["eta_s"] is None and not d["stopping"]
+
+
+def test_unlimited_run_goes_on_until_stopped(monkeypatch, tmp_path, start):
+    from warsim.engine import runner as R
+    from warsim.storage.campaign import Campaign
+    monkeypatch.setattr("warsim.storage.campaign.CAMPAIGN_DIR", tmp_path)
+    c = Campaign.create("endless", start[1], {"catastrophe": {"id": "F"}})
+    r = R.Runner(c)
+    r.start(None, "1d", [])
+    t = time.time()
+    while r.status.done_steps < 3 and time.time() - t < 60:
+        assert r.status.running
+        time.sleep(0.05)
+    assert r.snapshot()["total_steps"] == 0 and r.snapshot()["eta_s"] is None
+    r.stop()
+    r._thread.join(60)
+    assert r.status.stop_reason == "stopped by user" and not r.status.error
+    assert c.last_step() == r.status.done_steps >= 3
+    with pytest.raises(ValueError):
+        r.start(0, "1d", [])
+
+
+def test_tracks_follow_the_real_way(tmp_path, start):
+    from warsim.storage.campaign import Campaign
+    world, st = start
+    c = Campaign.create("tracks", st, {}, base_dir=tmp_path)
+    for n in range(1, 4):
+        res = run_step(world, c.state(n - 1), n, 1.0, n)
+        c.append_step(res.state, res.state.date, 1.0, 1, res.artifacts)
+    t = c.tracks()
+    assert t["units"] and t == c.tracks()
+    for uid, segs in t["units"].items():
+        pos = lambda n: (c.state(n).entities[uid].position.lat, c.state(n).entities[uid].position.lon)   # noqa: E731
+        for n, pts in segs:
+            assert tuple(pts[0]) == pos(n - 1) and tuple(pts[-1]) == pos(n) and len(pts) > 1
+        moved = {n for n in range(1, 4) if pos(n) != pos(n - 1)}
+        assert moved <= {n for n, _ in segs}
 
 
 def test_run_stops_when_models_are_unavailable(monkeypatch, tmp_path):

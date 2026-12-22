@@ -14,7 +14,8 @@ from ..core.ops import apply_ops
 from ..core.schemas import MARKER_TTL, OpBatch
 from ..core.world import LocationError, get_world
 from ..scenario import build_initial_state, list_scenarios, load_yaml
-from ..ai.config import has_secret, load_config, save_config, set_secret
+from ..ai.config import has_secret, load_config, save_config, set_secret, validate_config
+from ..ai.exam import GOOD_B, MIN_B, Exam
 from ..ai.llm import test_provider
 from ..briefing import default_briefing, generate_briefing
 from ..engine.runner import STEP_SIZES, Runner
@@ -142,6 +143,13 @@ def step_state(name: str, step: int):
     c = campaign(name)
     with c.lock:
         return c.state(step).model_dump(mode="json")
+
+
+@app.get("/api/campaigns/{name}/tracks")
+def campaign_tracks(name: str):
+    c = campaign(name)
+    with c.lock:
+        return c.tracks()
 
 
 @app.get("/api/campaigns/{name}/steps/{step}/edits")
@@ -336,7 +344,7 @@ def runner(name: str) -> Runner:
 
 
 class RunReq(BaseModel):
-    advance_days: float = 1
+    advance_days: float | None = 1   # None: run until the user stops it
     step_size: str = "1d"
     pause_on: list[str] = ["key_moment"]
     reroll: bool = False
@@ -401,14 +409,49 @@ def ai_secret(req: SecretReq):
 
 class TestReq(BaseModel):
     provider: str
+    config: dict | None = None   # settings as shown in the form, not saved yet
+
+
+def _test_config(req: TestReq) -> dict:
+    cfg = req.config or load_config()
+    try:
+        validate_config(cfg)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if req.provider not in cfg["providers"]:
+        raise HTTPException(404, "unknown provider")
+    return cfg
 
 
 @app.post("/api/ai/test")
 def ai_test(req: TestReq):
-    cfg = load_config()
-    if req.provider not in cfg["providers"]:
-        raise HTTPException(404, "unknown provider")
-    return test_provider(cfg, req.provider)
+    return test_provider(_test_config(req), req.provider)
+
+
+_exam = Exam()
+
+
+@app.get("/api/ai/exam")
+def ai_exam_status():
+    return {**_exam.state, "min_b": MIN_B, "good_b": GOOD_B}
+
+
+@app.post("/api/ai/exam")
+def ai_exam_start(req: TestReq):
+    cfg = _test_config(req)
+    if cfg["providers"][req.provider]["type"] != "openai_compatible":
+        raise HTTPException(400, "the exam is for local models; it would only cost money with Claude")
+    if any(r.snapshot()["running"] for r in list(_runners.values())):
+        raise HTTPException(409, "a simulation is running; stop it first, both would share the model")
+    if not _exam.start(cfg, req.provider):
+        raise HTTPException(409, "an exam is already running")
+    return ai_exam_status()
+
+
+@app.post("/api/ai/exam/stop")
+def ai_exam_stop():
+    _exam.stop()
+    return ai_exam_status()
 
 
 @app.get("/api/campaigns/{name}/steps/{step}/calls")

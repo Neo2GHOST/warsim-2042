@@ -293,7 +293,7 @@ for each step:
 ### 4.1 Co spočítá kód v P2
 
 - **Rozkazy:** existující jednotky, adresát v dosahu spojení (jinak zpoždění), převod bodů orientace na souřadnice, kontrola, že bod existuje (neznámý název → nejbližší shoda + varování, nebo vrácení agentovi).
-- **Pohyb:** hledání cesty (A* po hexech se silnicemi), maximální vzdálenost za krok = rychlost × terén × silnice × počasí × únava × zásoby × délka kroku.
+- **Pohyb:** hledání cesty (A* po hexech se silnicemi), maximální vzdálenost za krok = rychlost × terén × silnice × počasí × únava × zásoby × délka kroku. Když dosah nestačí na celý hex, jednotka ujde jeho část a v dalším kroku pokračuje odtamtud.
 - **Kontakty a sektory:** dvojice nepřátelských entit, které se mohou dostat do dosahu senzorů nebo zbraní; shluky kontaktů = sektory (jeden subagent `Adjudicator` na sektor). Údery na dálku (rakety, letectvo, drony) se přiřadí do sektoru cíle.
 - **Kostky a šance:** pro každou akci hod `[0,1)` a základní šance z jednoduchých tabulek (poměr sil, terén, opevnění, překvapení, počasí, protivzdušná obrana). Bůh musí výsledek respektovat; příběh a vedlejší účinky vymýšlí sám.
 - **Náhodné události:** tabulka podle scénáře, ročního období a regionu (porucha, nemoc, dezerce, civilisté na silnici, zvěř na minovém poli, požár skladu, dezinformace, převrat, bouře…).
@@ -445,6 +445,8 @@ providers:
 
 Klíče se nikdy neukládají do konfigurace ani do databáze, jen název proměnné prostředí nebo profilu. Podle `engine` se volí, jaké parametry se posílají (`reasoning_effort`, `chat_template_kwargs`, `response_format`).
 
+**Velikost modelu a zkouška:** doporučeno je nejméně 14B parametrů, ideálně přes 25B. Tlačítko **Can it play?** v ⚙ AI (`backend/warsim/ai/exam.py`) nechá model odehrát všechny role se skutečnými prompty hry a kód zkontroluje odpovědi proti známým pravidlům a faktům, bez Claude. Verdikt je „Suitable“, „Usable with limits“, nebo „Not suitable“; rozhodují hlavně velení armád a rozhodování bitev. Úkol je dobrý od 85 % správných odpovědí, slabý od 65 %. Styl a chytrost strategie kód neposoudí, proto výsledek obsahuje ukázky textu. Během simulace zkouška nejde spustit.
+
 ### 5.2 Směrování rolí
 
 ```yaml
@@ -487,6 +489,8 @@ V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connect
 
 ### 6.2 Rozvržení hlavní obrazovky
 
+**Současný stav (nahrazuje nákres níže):** vlevo mapa na 2/3 šířky, vpravo na 1/3 jediný panel se záložkami (Timeline, View, Inspect, Briefing, Chronicle, Orders, Outcomes, Events, Intel, Entities, Factions, Agents, Edits). Klik na mapu otevře záložku Inspect, pokud se v panelu právě neupravuje text. Místo tlačítka Run je za běhu ukazatel průběhu (krok, fáze, procenta, odhad zbývajícího času) a tlačítko Stop.
+
 ```
 ┌ Top bar ───────────────────────────────────────────────────────────────────────────────────┐
 │ Campaign ▾ │ ◀ 2042-07-25 (Day 42) ▶ │ ▶ Run… │ ⏸ │ step: 1 day │ $ 1.84 this step │ agents ●●●○ │ AI-generated fiction │
@@ -517,13 +521,23 @@ V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connect
 - Přepínač pohledu filtruje i panely a tooltipy.
 - **Vrstvy značek** jdou zapínat po typech (rakety, dělostřelectvo, letectvo, drony, námořnictvo, požáry, zničené cíle, ztráty vojenské, ztráty civilní, uprchlíci, epidemie, počasí). Posuvník „show markers older than…“ a přepínač „fade by significance“. Ztráty se ukazují neutrální ikonou s číslem; zoomem se slučují do souhrnu za oblast.
 
+- **Trasy (vrstva trails):** každá zobrazená jednotka má čáru, kudy přišla, v barvě své strany; čím starší úsek, tím průhlednější. Nejvyšší stáří se nastavuje v záložce View (výchozí 14 dní). V pohledu strany mají nepřátelské kontakty jen trasu podle hlášení, ne skutečnou.
+
+### 6.3a Intro
+
+Po spuštění se zobrazí krátké intro (`frontend/src/Intro.tsx`): karta s pár větami a očíslovanými šipkami ke skutečným prvkům GUI, zbytek je ztmavený a zamčený. Postup: úvod do děje a volba scénáře, vytvoření nebo otevření kampaně, mapa, připojení AI, generování dní, záložky po jedné. Ukazuje se na kampani „Campaign 6“, která je součástí repozitáře (`samples/*.warsim.xz`) a při startu serveru se rozbalí, pokud ještě neexistuje. Skip nebo Esc intro zavře, tlačítko **?** ho otevře znovu, Ukazuje se při každém spuštění (načtení stránky), dokud uživatel nezaškrtne „don't show at start“. První karta říká i to, že se hranice mění dějem, terén může změnit uživatel a pro plnou hru je potřeba AI (místní na GPU, nebo placená).
+
 ### 6.4 Časová osa a přehrávání
 
 - Posuvník přes všechny kroky, ←/→ krok po kroku, přehrávání s rychlostí ×1–×16 a plynulou interpolací pohybu i drah značek uvnitř kroku.
 - Značky klíčových momentů s popisem při najetí, kliknutím skok.
 - Tlačítko **Edit this step** otevře úpravy a logiku z 3.2; **Restore discarded future** obnoví poslední zahozenou budoucnost z koše.
 
+**Současný stav:** záložka Timeline je seznam dní, nejnovější nahoře. Pod vybraným dnem je nejvýš 6 nejvýznamnějších událostí s místem na mapě; od každé vede čára k tomuto místu. Na nově vygenerovaný den se přepne samo, jen když je otevřená záložka Timeline (nebo prezentační režim) a zobrazený dosud nejnovější den. Jinak zůstane zobrazený den, tlačítko Timeline bliká a dny, které uživatel ještě nezobrazil, jsou podbarvené, dokud je neprojde. Ikony jednotek projdou trasu zobrazeného dne, 5 s stojí v konečné poloze a pohyb se opakuje. Vodorovný pruh dní zůstal jen v prezentačním režimu.
+
 ### 6.5 Dialog Run
+
+Volba **unlimited** vedle Advance by počítá krok za krokem, dokud uživatel nestiskne Stop (nebo dokud nenastane zvolená pauza či limit rozpočtu).
 
 Pole podle 3.3 (Advance by, Step size, Pause on, Budget cap, předvolby) a odhad ceny a času z posledních kroků. Během běhu ukazuje průběh fází každého kroku a tlačítko Stop (dokončí rozpracovaný krok).
 

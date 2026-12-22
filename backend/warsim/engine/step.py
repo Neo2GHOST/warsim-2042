@@ -159,7 +159,7 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     artifacts = {
         "orders": orders, "minor_states": minors, "weather": weather, "events": applied_events, "outcomes": c.outcomes, "dice": c.dice,
         "chronicle": chronicle, "public_news": public_news, "key_moments": c.key_moments, "warnings": warnings,
-        "observations": obs_log, "intel": dict(res_state.intel_reports),
+        "tracks": c.tracks, "observations": obs_log, "intel": dict(res_state.intel_reports),
         "ops": [o.model_dump(mode="json") for o in ops],
     }
     return StepResult(state=res_state, artifacts=artifacts, key_moments=c.key_moments, warnings=warnings)

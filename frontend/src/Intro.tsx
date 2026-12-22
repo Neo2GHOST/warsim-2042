@@ -1,0 +1,187 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+
+export const SAMPLE = "Campaign 6";   // shipped with the game (samples/)
+
+type Point = { at: string; text: string };   // CSS selector of a control and what it does
+export type IntroStep = {
+  title: string; text?: string; points?: Point[];
+  campaign: boolean;                          // the sample campaign is open, or the start page is shown
+  tab?: string; dialog?: "ai" | "run";
+  light?: string;                             // area left bright without an arrow
+};
+
+const TAB = (tab: string, text: string, more: Point[] = []): IntroStep => ({
+  title: `Tab: ${tab[0].toUpperCase()}${tab.slice(1)}`, campaign: true, tab, light: ".tabbody",
+  points: [{ at: `.tabs [data-tab="${tab}"]`, text }, ...more],
+});
+const AI_ROW = '.settings tr:has([data-tour="ai-url"] input) ';
+
+export const INTRO: IntroStep[] = [
+  { title: "Welcome to 2042", campaign: false,
+    text: "Ten years ago a global catastrophe broke the old order. States fell apart, borders moved, food and fuel ran short. "
+      + "New powers now fight over what is left. AI plays every side, the rest of the world and God, who decides the battles. You set the stage, watch, and may rewrite history.\n"
+      + "The map is not fixed: borders move as the story unfolds, and you can change the terrain too.\n"
+      + "To play fully you need an AI: a local one on your graphics card, or a paid one such as Claude. Without it, only simple rules decide.",
+    points: [{ at: '[data-tour="catastrophe"] select', text: "Choose the catastrophe the world went through." },
+      { at: '[data-tour="start-map"] select', text: "Choose the borders and forces at the start." }] },
+  { title: "Create or open a campaign", campaign: false,
+    points: [{ at: '[data-tour="create"]', text: "Name your campaign and create it." },
+      { at: '[data-tour="campaign"]', text: `Or open an existing one. Next, we open ${SAMPLE}, a sample already played by AI.` }] },
+  { title: "The map", campaign: true, light: ".maps",
+    text: "Icons are the units. The line behind an icon shows how it got there.",
+    points: [{ at: '[data-tour="date"]', text: "The day you see. Step through the days with ◀ ▶ or the arrow keys." },
+      { at: '[data-tour="present"]', text: "Full map without panels, for watching or recording." }] },
+  { title: "Connect the AI", campaign: true, dialog: "ai", light: ".modal.settings",
+    points: [{ at: '[data-tour="ai"]', text: "Opens these settings. Do this once before the first run." },
+      { at: AI_ROW + '[data-tour="ai-url"] input', text: "Address of your local AI server, for example LM Studio." },
+      { at: AI_ROW + '[data-tour="ai-model"] input', text: "The model it should use: at least 14B, ideally over 25B." },
+      { at: AI_ROW + '[data-tour="ai-exam"]', text: "Finds out whether the model manages the game. Then press Save at the bottom." }] },
+  { title: "Generate new days", campaign: true, dialog: "run", light: ".modal.run",
+    points: [{ at: '.topbar button.run, .topbar [data-tour="stop"]', text: "Run opens this window; during a run you find Stop here." },
+      { at: '[data-tour="advance"] .advance', text: "How many days to play, or unlimited until you stop it." },
+      { at: '[data-tour="size"] select', text: "How much time one step covers." },
+      { at: '[data-tour="use-ai"]', text: "On: AI decides. Off: simple rules, fast and without AI." },
+      { at: '[data-tour="go"]', text: "Starts the simulation." }] },
+  TAB("timeline", "All days, newest first. Under the chosen day are its main events, with lines to the map. The tab blinks when new days are ready."),
+  TAB("view", "See the map as God or as one side knows it, and switch map layers on and off."),
+  TAB("inspect", "Details of whatever you click on the map, and tools to change the world."),
+  TAB("briefing", "The story so far: the world, the sides and why they fight."),
+  TAB("chronicle", "What happened on the shown day, told as a news report. You can rewrite it."),
+  TAB("orders", "What each side ordered its units to do. You can change the orders and play the day again."),
+  TAB("outcomes", "Results of battles, strikes and diplomacy, with the dice behind them."),
+  TAB("events", "Weather, accidents and other events of the day. Click one to see it on the map."),
+  TAB("intel", "What each side knows, or wrongly believes, about its enemy."),
+  TAB("entities", "List of all units and people. Click one to find it on the map."),
+  TAB("factions", "All states and groups in the world."),
+  TAB("agents", "Every AI call of the shown day.", [{ at: '[data-tour="prompts"]', text: "The full prompts and answers of the whole campaign." }]),
+  TAB("edits", "Your changes to the shown day. Undo and redo are in the top bar."),
+  { title: "That is all", campaign: true, tab: "timeline",
+    text: `Look around in ${SAMPLE}, or create your own campaign.`,
+    points: [{ at: '[data-tour="campaign"]', text: "Your campaigns and “new campaign”." }, { at: '[data-tour="intro"]', text: "Opens this intro again." }] },
+];
+
+const PAD = 3;   // gap between a control and its frame
+type Box = { x: number; y: number; w: number; h: number };
+const grow = (b: Box, p: number): Box => ({ x: b.x - p, y: b.y - p, w: b.w + 2 * p, h: b.h + 2 * p });
+const common = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const mid = (b: Box): [number, number] => [b.x + b.w / 2, b.y + b.h / 2];
+
+/** Box of an element, or null when it is missing or scrolled out of sight. */
+function boxOf(selector: string, area = false): Box | null {
+  const el = document.querySelector(selector);
+  if (!el) return null;
+  const r = el.getBoundingClientRect(), b = { x: r.left, y: r.top, w: r.width, h: r.height };
+  if (!r.width || !r.height) return null;
+  return area || document.elementsFromPoint(...mid(b)).some((e) => el.contains(e)) ? b : null;
+}
+
+/** Where the line from the middle of the box towards a point leaves the box. */
+function edge(b: Box, [tx, ty]: [number, number]): [number, number] {
+  const [cx, cy] = mid(b), dx = tx - cx, dy = ty - cy;
+  const k = Math.min(1, b.w / 2 / Math.max(1e-6, Math.abs(dx)), b.h / 2 / Math.max(1e-6, Math.abs(dy)));
+  return [cx + dx * k, cy + dy * k];
+}
+
+/** Place for the card: off the described controls, better also off the bright area, close to the controls. */
+function place(w: number, h: number, targets: Box[], light: Box | null): [number, number] {
+  const W = window.innerWidth, H = window.innerHeight, M = 14;
+  let best: [number, number] = [M, M], score = Infinity;
+  for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
+    const b = { x: M + ((W - w - 2 * M) * i) / 6, y: M + ((H - h - 2 * M) * j) / 6, w, h }, [cx, cy] = mid(b);
+    let s = Math.hypot(cx - W / 2, cy - H / 2) * 0.3 + (light && light.w * light.h < W * H * 0.6 ? common(b, light) * 0.4 : 0);
+    for (const t of targets) s += common(b, grow(t, 34)) * 10 + Math.hypot(cx - mid(t)[0], cy - mid(t)[1]) / targets.length;
+    if (s < score) { score = s; best = [Math.max(0, b.x), Math.max(0, b.y)]; }
+  }
+  return best;
+}
+
+/** The intro: a card with a few sentences, numbered arrows to the controls, everything else dimmed and locked. */
+export default function Intro({ index, atStart, onAtStart, onGo, onClose }: {
+  index: number; atStart: boolean; onAtStart: (v: boolean) => void; onGo: (i: number) => void; onClose: () => void;
+}) {
+  const s = INTRO[index], last = index === INTRO.length - 1;
+  const card = useRef<HTMLDivElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  const [geo, setGeo] = useState<{ targets: (Box | null)[]; light: Box | null; card: Box; W: number; H: number } | null>(null);
+
+  useLayoutEffect(() => {   // the controls appear and move while campaigns and dialogs load
+    const measure = () => {
+      if (!card.current) return;
+      const targets = (s.points ?? []).map((p) => boxOf(p.at));
+      const light = s.light ? boxOf(s.light, true) : null;
+      const w = card.current.offsetWidth, h = card.current.offsetHeight;
+      const [x, y] = place(w, h, targets.filter((t): t is Box => !!t), light);
+      const g = { targets, light, card: { x, y, w, h }, W: window.innerWidth, H: window.innerHeight };
+      setGeo((old) => (JSON.stringify(old) === JSON.stringify(g) ? old : g));
+    };
+    measure();
+    const id = window.setInterval(measure, 150);
+    window.addEventListener("resize", measure);
+    return () => { window.clearInterval(id); window.removeEventListener("resize", measure); };
+  }, [s]);
+
+  useEffect(() => { next.current?.focus(); }, [index]);
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") onClose();
+      else if (ev.key === "ArrowRight") { if (!last) onGo(index + 1); }
+      else if (ev.key === "ArrowLeft") { if (index) onGo(index - 1); }
+      else if (ev.key === "Tab") {   // stay inside the card
+        const f = [...(card.current?.querySelectorAll<HTMLElement>("button, input") ?? [])].filter((e) => !(e as HTMLButtonElement).disabled);
+        const i = f.indexOf(document.activeElement as HTMLElement);
+        f[(i + (ev.shiftKey ? -1 : 1) + f.length) % f.length]?.focus();
+      } else if (!ev.ctrlKey) return;
+      ev.stopPropagation();
+      if (!ev.ctrlKey) ev.preventDefault();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+
+  const hole = (b: Box) => `M${b.x},${b.y}h${b.w}v${b.h}h${-b.w}z`;
+  return (
+    <div className="intro">
+      {geo && (
+        <svg width={geo.W} height={geo.H} aria-hidden="true">
+          <defs>
+            <mask id="intro-dim"><rect width="100%" height="100%" fill="#fff" />
+              {[geo.light, ...geo.targets.map((t) => t && grow(t, PAD))].map((b, i) => b && <path key={i} d={hole(b)} fill="#000" />)}</mask>
+            <marker id="intro-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#ffc83d" /></marker>
+          </defs>
+          <rect width="100%" height="100%" fill="#10141c" opacity={0.55} mask="url(#intro-dim)" />
+          {geo.targets.map((t, i) => {
+            if (!t) return null;
+            const r = grow(t, PAD), by = Math.max(12, r.y), [x1, y1] = edge(geo.card, mid(t)), [x2, y2] = edge(grow(r, 5), [x1, y1]);
+            const bend = Math.min(40, Math.hypot(x2 - x1, y2 - y1) * 0.15), d = Math.hypot(x2 - x1, y2 - y1) || 1;
+            const path = `M${x1},${y1}Q${(x1 + x2) / 2 - ((y2 - y1) / d) * bend},${(y1 + y2) / 2 + ((x2 - x1) / d) * bend} ${x2},${y2}`;
+            return (
+              <g key={i} fill="none">
+                <path d={path} stroke="#10141c" strokeWidth={6} opacity={0.5} />
+                <path d={path} stroke="#ffc83d" strokeWidth={3} markerEnd="url(#intro-head)" />
+                <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={6} stroke="#ffc83d" strokeWidth={3} />
+                {geo.targets.length > 1 && <><circle cx={r.x} cy={by} r={10} fill="#ffc83d" stroke="#10141c" />
+                  <text x={r.x} y={by + 4} textAnchor="middle" fontSize={12} fontWeight={700} fill="#10141c">{i + 1}</text></>}
+              </g>
+            );
+          })}
+        </svg>
+      )}
+      <div ref={card} className="intro-card" role="dialog" aria-modal="true" aria-labelledby="intro-title"
+        style={geo ? { left: geo.card.x, top: geo.card.y } : { visibility: "hidden" }}>
+        <button className="intro-skip" onClick={onClose} title="Close the intro (Esc)">Skip ✕</button>
+        <h2 id="intro-title">{s.title}</h2>
+        {s.text?.split("\n").map((t) => <p key={t}>{t}</p>)}
+        {s.points && (s.points.length > 1
+          ? <ol>{s.points.map((p) => <li key={p.at}>{p.text}</li>)}</ol>
+          : <p>{s.points[0].text}</p>)}
+        <div className="intro-bar" aria-hidden="true"><i style={{ width: `${((index + 1) / INTRO.length) * 100}%` }} /></div>
+        <div className="intro-nav">
+          <label className="check"><input type="checkbox" checked={!atStart} onChange={(e) => onAtStart(!e.target.checked)} /> don't show at start</label>
+          <span className="muted">{index + 1} / {INTRO.length}</span>
+          <button disabled={!index} onClick={() => onGo(index - 1)}>Back</button>
+          <button ref={next} className="active" onClick={() => (last ? onClose() : onGo(index + 1))}>{last ? "Start" : "Next"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}

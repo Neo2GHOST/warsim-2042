@@ -63,6 +63,10 @@ export type WorldBase = {
 
 export type Place = { id: string; name: string; type: string; lat: number; lon: number; importance: number; pop2025?: number };
 
+/** Movement per step: [step, [[lat, lon], ...]] by unit id, and by observer and contact id. */
+export type Track = [number, [number, number][]];
+export type Tracks = { units: Record<string, Track[]>; contacts: Record<string, Record<string, Track[]>> };
+
 export type StepInfo = { step_no: number; date_from: string; date_to: string; days: number; status: string; edits: number; key_moments: string[] };
 
 export const MARKER_GROUPS: Record<string, string[]> = {

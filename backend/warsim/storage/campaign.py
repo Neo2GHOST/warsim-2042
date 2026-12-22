@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .. import CAMPAIGN_DIR
 from ..core.schemas import WorldState
+from ..core.world import haversine_km
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -74,6 +75,7 @@ class Campaign:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self._pos_cache: dict[str, dict] = {}   # state hash -> positions, for tracks()
 
     # ------------------------------------------------ creation
     @classmethod
@@ -159,7 +161,7 @@ class Campaign:
         return int(hashlib.sha256(f"{base}:{step_no}".encode()).hexdigest()[:8], 16)
 
     # ------------------------------------------------ artifacts (design 3.4)
-    PHASE_OF = {"orders": "P1", "minor_states": "P1", "weather": "P2", "events": "P2", "dice": "P2", "outcomes": "P5", "ops": "P5",
+    PHASE_OF = {"orders": "P1", "minor_states": "P1", "weather": "P2", "events": "P2", "dice": "P2", "outcomes": "P5", "ops": "P5", "tracks": "P5",
                 "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "agents": "P9", "observations": "P6", "intel": "P7", "briefing": "P0"}
 
     def put_artifacts(self, step_no: int, artifacts: dict, author: str = "rules") -> None:
@@ -268,6 +270,56 @@ class Campaign:
         if not r:
             raise CampaignError(f"step {step_no} not found")
         return WorldState.model_validate(self.get_blob(r["state_hash"]))
+
+    def _positions(self, state_hash: str) -> dict:
+        d = self._pos_cache.get(state_hash)
+        if d is None:
+            s = self.get_blob(state_hash)
+            pt = lambda x: (x["position"]["lat"], x["position"]["lon"])   # noqa: E731
+            d = {"units": {i: (pt(e), [tuple(p) for p in e.get("path") or []]) for i, e in s["entities"].items() if not e.get("off_map_region")},
+                 "contacts": {f: {i: (pt(k), k.get("error_km", 0)) for i, k in kn.items()} for f, kn in (s.get("knowledge") or {}).items()}}
+            self._pos_cache[state_hash] = d
+        return d
+
+    def tracks(self) -> dict:
+        """The way every unit and every reported contact came, as one line [step, [[lat, lon], ...]] per step with movement.
+        Contacts move only when the new report is further away than its own uncertainty."""
+        units: dict[str, list] = {}
+        contacts: dict[str, dict[str, list]] = {}
+        prev = None
+        used = set()
+        for r in self.db.execute("SELECT step_no, state_hash FROM steps ORDER BY step_no").fetchall():
+            n, cur = r["step_no"], self._positions(r["state_hash"])
+            used.add(r["state_hash"])
+            if prev is None:
+                prev = cur
+                last = {f: {i: k[0] for i, k in kn.items()} for f, kn in cur["contacts"].items()}
+                continue
+            a = self.db.execute("SELECT blob FROM artifacts WHERE step_no = ? AND kind = 'tracks'", (n,)).fetchone()
+            way = self.get_blob(a["blob"]) if a else {}
+            for i, (pos, path) in cur["units"].items():
+                old = prev["units"].get(i)
+                if not old or (old[0] == pos and i not in way):
+                    continue
+                pts = [old[0]]
+                for p in [*map(tuple, way.get(i, path)), pos]:
+                    if p != pts[-1]:
+                        pts.append(p)
+                if len(pts) > 1:
+                    units.setdefault(i, []).append([n, pts])
+            for f, kn in cur["contacts"].items():
+                seen = last.setdefault(f, {})
+                for i in [i for i in seen if i not in kn]:
+                    del seen[i]
+                for i, (pos, err) in kn.items():
+                    if i not in seen:
+                        seen[i] = pos
+                    elif haversine_km(*seen[i], *pos) > max(err, 3):
+                        contacts.setdefault(f, {}).setdefault(i, []).append([n, [seen[i], pos]])
+                        seen[i] = pos
+            prev = cur
+        self._pos_cache = {h: d for h, d in self._pos_cache.items() if h in used}
+        return {"units": units, "contacts": contacts}
 
     def append_step(self, state: WorldState, date_from: str, days: float, seed: int | None = None,
                     artifacts: dict | None = None, author: str = "rules") -> int:

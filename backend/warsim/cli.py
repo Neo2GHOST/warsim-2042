@@ -15,6 +15,10 @@ def main() -> None:
     a = ap.parse_args()
     if a.cmd == "serve":
         import uvicorn
+
+        from .storage.sample import install_samples
+        for name in install_samples():
+            print(f"Sample campaign {name!r} unpacked")
         if a.open:
             webbrowser.open(f"http://{a.host}:{a.port}/")
         uvicorn.run("warsim.api.app:app", host=a.host, port=a.port, log_level="info")

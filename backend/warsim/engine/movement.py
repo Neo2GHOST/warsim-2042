@@ -66,29 +66,43 @@ def find_path(world: WorldBase, overrides: dict[str, str], start: tuple[float, f
     return path[::-1]
 
 
+def _clear(world: WorldBase, overrides: dict[str, str], a: tuple[float, float], b: tuple[float, float], utype: str) -> bool:
+    """True if the straight way from a to b crosses no impassable cell (the cells of both ends are allowed)."""
+    ends = {world.cell_of(*a), world.cell_of(*b)}
+    n = max(1, int(haversine_km(*a, *b) / 1.5))
+    for i in range(1, n):
+        c = world.cell_of(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)
+        if c not in ends and (not world.in_world(c) or cell_cost_km(world, overrides, c, utype) is None):
+            return False
+    return True
+
+
 def advance(world: WorldBase, overrides: dict[str, str], start: tuple[float, float], goal: tuple[float, float],
             utype: str, budget_km: float) -> tuple[tuple[float, float], list[tuple[float, float]], bool]:
-    """Move from start towards goal spending at most budget_km of effective (terrain-weighted) distance.
+    """Move from start towards goal spending at most budget_km of effective (terrain-weighted) distance. The way leads
+    through hex centres; when the budget runs out between two of them the unit stops there and goes on next step.
     Returns (final position, waypoints, reached)."""
     if budget_km <= 0:
         return start, [], False
     cells = find_path(world, overrides, start, goal, utype)
     if not cells:
         return start, [], False
-    edge = h3.average_hexagon_edge_length(world.res, unit="km") * 1.732
-    pos = start
+    pos, left = start, budget_km
     pts: list[tuple[float, float]] = []
-    spent = 0.0
-    for c in cells[1:]:
+    for c in cells[1:] or cells:
+        aim = goal if c == cells[-1] else h3.cell_to_latlng(c)
+        legs = [aim]
+        if not _clear(world, overrides, pos, aim, utype):   # do not cut the corner of a lake: go through the middle of the own hex
+            legs.insert(0, h3.cell_to_latlng(world.cell_of(*pos)))
         k = cell_cost_km(world, overrides, c, utype) or 1.0
-        step = edge * k
-        if spent + step > budget_km:
-            return pos, pts, False
-        spent += step
-        pos = h3.cell_to_latlng(c)
-        pts.append((round(pos[0], 4), round(pos[1], 4)))
-    # last cell reached: snap to the exact goal if the remaining distance fits
-    rest = haversine_km(pos[0], pos[1], goal[0], goal[1])
-    if spent + rest <= budget_km:
-        return goal, pts, True
-    return pos, pts, False
+        for leg in legs:
+            cost = haversine_km(*pos, *leg) * k
+            if cost > left:
+                f = left / cost
+                pos = (pos[0] + (leg[0] - pos[0]) * f, pos[1] + (leg[1] - pos[1]) * f)
+                pts.append((round(pos[0], 4), round(pos[1], 4)))
+                return pos, pts, False
+            left -= cost
+            pos = leg
+            pts.append((round(pos[0], 4), round(pos[1], 4)))
+    return goal, pts, True
