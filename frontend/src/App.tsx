@@ -23,7 +23,13 @@ const DEFAULT_TOOL: Tool = {
   entity: { faction: "DNU", kind: "unit", name: "", echelon: "brigade", symbol: "SFGPUCI----H---", unit_type: "infantry" },
 };
 
-type Tab = "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "intel" | "agents" | "edits" | "entities" | "factions";
+type Tab = "view" | "inspect" | "briefing" | "chronicle" | "orders" | "outcomes" | "events" | "intel" | "agents" | "edits" | "entities" | "factions";
+
+const TABS: [Tab, string][] = [
+  ["view", "Who sees what, map layers, legend"], ["inspect", "Edit tools and the selected unit, marker or hex"],
+  ["briefing", ""], ["chronicle", ""], ["orders", ""], ["outcomes", ""], ["events", ""], ["intel", ""],
+  ["entities", ""], ["factions", ""], ["agents", "Calls of AI agents in this step"], ["edits", "Changes made by hand"],
+];
 
 function daysBetween(a: string, b: string): number {
   return (Date.parse(b) - Date.parse(a)) / 86400000;
@@ -126,6 +132,17 @@ export default function App() {
     await refreshCampaign(name);
     setTab("briefing");
   };
+
+  // A click on the map shows the inspector, unless a text or orders are being edited in the panel.
+  const selectOnMap = (sel: Selection) => {
+    setSelection(sel);
+    if (sel && !editOrders && !document.querySelector(".tabbody textarea")) setTab("inspect");
+  };
+
+  // the timeline strip is narrow: keep the shown step visible
+  useEffect(() => {
+    document.querySelector(".tick.current")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [step, steps.length]);
 
   const createCampaign = async () => {
     try {
@@ -351,16 +368,16 @@ export default function App() {
           <button disabled={step >= steps.length - 1} onClick={() => goStep(step + 1)}>▶</button>
           {run?.running ? (
             <>
-              <span className="runinfo">{run.phase || "running"} · {run.done_steps}/{run.total_steps}</span>
-              <button onClick={() => api.runStop(campaign).then(setRun)}>■ Stop</button>
+              <RunProgress run={run} />
+              <button disabled={run.stopping} title="Finish the current step and stop" onClick={() => api.runStop(campaign).then(setRun)}>{run.stopping ? "Stopping…" : "■ Stop"}</button>
             </>
           ) : step < (steps[steps.length - 1]?.step_no ?? 0) ? (
             <button onClick={regenerateFromHere} title="Discard later steps and run again from this step">⟳ Regenerate from here…</button>
           ) : (
             <button className="run" onClick={() => setRunOpen(true)}>▶ Run…</button>
           )}
-          <button className="hide-present" disabled={run?.running} onClick={() => undoRedo("undo")} title="Undo (Ctrl+Z)">↶</button>
-          <button className="hide-present" disabled={run?.running} onClick={() => undoRedo("redo")} title="Redo (Ctrl+Y)">↷</button>
+          {!run?.running && <><button className="hide-present" onClick={() => undoRedo("undo")} title="Undo (Ctrl+Z)">↶</button>
+          <button className="hide-present" onClick={() => undoRedo("redo")} title="Redo (Ctrl+Y)">↷</button></>}
           {trash.steps > 0 && trash.after_step === (steps[steps.length - 1]?.step_no ?? -1) && !run?.running && <button onClick={async () => {
             try { await api.restoreTrash(campaign); await refreshCampaign(campaign); notify("Discarded future restored"); }
             catch (e) { notify(String((e as Error).message), "err"); }
@@ -374,85 +391,12 @@ export default function App() {
         <span className="fiction" title={loaded.info.fiction_notice}>AI-generated fiction</span>
       </header>
 
-      <aside className="left">
-        {!campaign && (
-          <section>
-            <h3>New campaign</h3>
-            <label>Name <input value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
-            <label>Catastrophe <select value={newCat} onChange={(e) => setNewCat(e.target.value)}>
-              {scenarios.catastrophes.map((s: any) => <option key={s.file} value={s.file}>{s.id}: {s.name}</option>)}
-            </select></label>
-            <label>Start map <select value={newMap} onChange={(e) => setNewMap(e.target.value)}>
-              {scenarios.start_maps.map((s: any) => <option key={s.file} value={s.file}>{s.name}</option>)}
-            </select></label>
-            <button onClick={createCampaign}>Create</button>
-          </section>
-        )}
-        {state && <>
-          <section>
-            <h3>View as</h3>
-            <label className="radio"><input type="radio" checked={viewer === null} onChange={() => setViewer(null)} /> Truth (God)</label>
-            {factions.filter((f) => f.playable).map((f) => (
-              <label key={f.id} className="radio"><input type="radio" checked={viewer === f.id} onChange={() => setViewer(f.id)} />
-                <span className="swatch" style={{ background: f.color }} /> {f.name}</label>
-            ))}
-            <label>Unit or person <select value={viewer && state.entities[viewer] ? viewer : ""}
-              onChange={(e) => e.target.value && setViewer(e.target.value)}>
-              <option value="">— significant entity —</option>
-              {Object.values(state.entities).filter((e) => e.significant).map((e) => <option key={e.id} value={e.id}>{e.name} ({e.faction})</option>)}
-            </select></label>
-            {viewer === null && <label>Overlay beliefs of <select value={beliefsOf ?? ""} onChange={(e) => setBeliefsOf(e.target.value || null)}>
-              <option value="">(none)</option>
-              {factions.filter((f) => f.playable).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select></label>}
-            <label className="check"><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> split view</label>
-            {split && <label>Second map <select value={viewer2 ?? ""} onChange={(e) => setViewer2(e.target.value || null)}>
-              <option value="">Truth (God)</option>
-              {factions.filter((f) => f.playable).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select></label>}
-            <p className="muted small">A side sees its own forces exactly and the enemy only as contacts (dashed, faded by confidence, circle = uncertainty). Grey hexes are outside its sight.</p>
-          </section>
-          <section>
-            <h3>Layers</h3>
-            {(Object.keys(layers) as (keyof Layers)[]).map((k) => (
-              <label key={k} className="check"><input type="checkbox" checked={layers[k]}
-                onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} /> {k}</label>
-            ))}
-            <label>Unit icons <select value={iconStyle} onChange={(e) => setIconStyle(e.target.value as IconStyle)}>
-              <option value="pictorial">pictorial</option><option value="app6">military (APP-6)</option></select></label>
-            <label className="check"><input type="checkbox" checked={showAllMarkers} onChange={(e) => setShowAllMarkers(e.target.checked)} /> show faded markers</label>
-          </section>
-          <section>
-            <h3>Marker types</h3>
-            {Object.entries(MARKER_GROUPS).map(([g, types]) => (
-              <label key={g} className="check"><input type="checkbox" checked={!types.some((t) => hiddenMarkers.has(t))}
-                onChange={(e) => {
-                  const n = new Set(hiddenMarkers);
-                  types.forEach((t) => (e.target.checked ? n.delete(t) : n.add(t)));
-                  setHiddenMarkers(n);
-                }} /> {g}</label>
-            ))}
-          </section>
-          <section>
-            <h3>Legend</h3>
-            {factions.filter((f) => Object.values(state.owner).includes(f.id)).map((f) => (
-              <div key={f.id} className="legend"><span className="swatch" style={{ background: f.color }} /> {f.name}</div>
-            ))}
-          </section>
-          <section>
-            <h3>Beyond the map ({offMap.length})</h3>
-            {offMap.length === 0 && <p className="muted small">No entities outside the map extent.</p>}
-            {offMap.map((e) => <div key={e.id} className="link" onClick={() => setSelection({ type: "entity", id: e.id })}>{e.name} · {e.off_map_region}</div>)}
-          </section>
-        </>}
-      </aside>
-
       <main className="center">
         {state ? (
           <div className={"maps" + (split ? " split" : "")}>
             <div className="mapcell">
               <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} beliefsOf={beliefsOf}
-                layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={setSelection}
+                layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                 onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
                 hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} camera={cam1}
                 onCamera={split ? (c) => setCam2({ ...c, seq: Date.now() }) : undefined} />
@@ -461,7 +405,7 @@ export default function App() {
             {split && (
               <div className="mapcell">
                 <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer2} beliefsOf={null}
-                  layers={layers} tool={{ ...tool, mode: "select" }} markerOpacity={markerOpacity} selection={selection} onSelect={setSelection}
+                  layers={layers} tool={{ ...tool, mode: "select" }} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                   onOps={() => notify("Edit on the left map", "warn")} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
                   hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} camera={cam2}
                   onCamera={(c) => setCam1({ ...c, seq: Date.now() })} />
@@ -498,40 +442,107 @@ export default function App() {
         </div>
       </main>
 
-      <aside className="right">
-        {state && <>
-          <ToolsPanel tool={tool} setTool={setTool} factions={factions} terrainNames={loaded.base.terrain_names} />
-          <Inspector state={state} base={loaded.base} selection={selection} onOps={(ops, note) => sendOps(ops, note)}
-            onFly={(lat, lon) => setFlyTo({ lat, lon, seq: Date.now() })} onClose={() => setSelection(null)} />
-        </>}
-      </aside>
-
-      <footer className="bottom">
-        <div className="timeline">
-          <div className="playctl">
-            <button onClick={() => goStep(0)} disabled={step === 0} title="First step">⏮</button>
-            <button onClick={() => setPlaying(!playing)} disabled={steps.length < 2}>{playing ? "⏸" : "▶"}</button>
-            <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Playback speed">
-              {[1, 2, 4, 8, 16].map((s) => <option key={s} value={s}>×{s}</option>)}
-            </select>
-          </div>
-          <div className="ticks">
-            {steps.map((s) => (
-              <span key={s.step_no} className={"tick" + (s.step_no === step ? " current" : "") + (s.key_moments?.length ? " key" : "")}
-                onClick={() => { setPlaying(false); goStep(s.step_no); }}
-                title={`step ${s.step_no}: ${s.date_from} → ${s.date_to}${s.edits ? `, ${s.edits} edit(s)` : ""}`
-                  + (s.key_moments?.length ? "\n◆ " + s.key_moments.join("\n◆ ") : "")}>
-                {s.key_moments?.length ? "◆" : "●"}<small>{s.date_to.slice(5).replace("T", " ")}</small></span>
-            ))}
-          </div>
+      <div className="timeline">
+        <div className="playctl">
+          <button onClick={() => goStep(0)} disabled={step === 0} title="First step">⏮</button>
+          <button onClick={() => setPlaying(!playing)} disabled={steps.length < 2}>{playing ? "⏸" : "▶"}</button>
+          <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Playback speed">
+            {[1, 2, 4, 8, 16].map((s) => <option key={s} value={s}>×{s}</option>)}
+          </select>
         </div>
-        <div className="tabs">
-          {(["briefing", "chronicle", "orders", "outcomes", "events", "intel", "agents", "edits", "entities", "factions"] as const).map((t) => (
-            <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
+        <div className="ticks">
+          {steps.map((s) => (
+            <span key={s.step_no} className={"tick" + (s.step_no === step ? " current" : "") + (s.key_moments?.length ? " key" : "")}
+              onClick={() => { setPlaying(false); goStep(s.step_no); }}
+              title={`step ${s.step_no}: ${s.date_from} → ${s.date_to}${s.edits ? `, ${s.edits} edit(s)` : ""}`
+                + (s.key_moments?.length ? "\n◆ " + s.key_moments.join("\n◆ ") : "")}>
+              {s.key_moments?.length ? "◆" : "●"}<small>{s.date_to.slice(5).replace("T", " ")}</small></span>
           ))}
-          {run?.log?.length ? <span className="muted small runlog" title={run.log.join("\n")}>{run.log[run.log.length - 1]}</span> : null}
         </div>
-        <div className="tabbody">
+      </div>
+
+      <aside className="panel">
+        {!campaign && (
+          <section>
+            <h3>New campaign</h3>
+            <label>Name <input value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
+            <label>Catastrophe <select value={newCat} onChange={(e) => setNewCat(e.target.value)}>
+              {scenarios.catastrophes.map((s: any) => <option key={s.file} value={s.file}>{s.id}: {s.name}</option>)}
+            </select></label>
+            <label>Start map <select value={newMap} onChange={(e) => setNewMap(e.target.value)}>
+              {scenarios.start_maps.map((s: any) => <option key={s.file} value={s.file}>{s.name}</option>)}
+            </select></label>
+            <button onClick={createCampaign}>Create</button>
+          </section>
+        )}
+        {campaign && <div className="tabs" role="tablist">
+          {TABS.map(([t, tip]) => (
+            <button key={t} role="tab" aria-selected={tab === t} title={tip || undefined} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
+          ))}
+        </div>}
+        {campaign && <div className="tabbody">
+          {tab === "view" && state && <>
+            <section>
+              <h3>View as</h3>
+              <label className="radio"><input type="radio" checked={viewer === null} onChange={() => setViewer(null)} /> Truth (God)</label>
+              {factions.filter((f) => f.playable).map((f) => (
+                <label key={f.id} className="radio"><input type="radio" checked={viewer === f.id} onChange={() => setViewer(f.id)} />
+                  <span className="swatch" style={{ background: f.color }} /> {f.name}</label>
+              ))}
+              <label>Unit or person <select value={viewer && state.entities[viewer] ? viewer : ""}
+                onChange={(e) => e.target.value && setViewer(e.target.value)}>
+                <option value="">— significant entity —</option>
+                {Object.values(state.entities).filter((e) => e.significant).map((e) => <option key={e.id} value={e.id}>{e.name} ({e.faction})</option>)}
+              </select></label>
+              {viewer === null && <label>Overlay beliefs of <select value={beliefsOf ?? ""} onChange={(e) => setBeliefsOf(e.target.value || null)}>
+                <option value="">(none)</option>
+                {factions.filter((f) => f.playable).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select></label>}
+              <label className="check"><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> split view</label>
+              {split && <label>Second map <select value={viewer2 ?? ""} onChange={(e) => setViewer2(e.target.value || null)}>
+                <option value="">Truth (God)</option>
+                {factions.filter((f) => f.playable).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select></label>}
+              <p className="muted small">A side sees its own forces exactly and the enemy only as contacts (dashed, faded by confidence, circle = uncertainty). Grey hexes are outside its sight.</p>
+            </section>
+            <section>
+              <h3>Layers</h3>
+              {(Object.keys(layers) as (keyof Layers)[]).map((k) => (
+                <label key={k} className="check"><input type="checkbox" checked={layers[k]}
+                  onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} /> {k}</label>
+              ))}
+              <label>Unit icons <select value={iconStyle} onChange={(e) => setIconStyle(e.target.value as IconStyle)}>
+                <option value="pictorial">pictorial</option><option value="app6">military (APP-6)</option></select></label>
+              <label className="check"><input type="checkbox" checked={showAllMarkers} onChange={(e) => setShowAllMarkers(e.target.checked)} /> show faded markers</label>
+            </section>
+            <section>
+              <h3>Marker types</h3>
+              {Object.entries(MARKER_GROUPS).map(([g, types]) => (
+                <label key={g} className="check"><input type="checkbox" checked={!types.some((t) => hiddenMarkers.has(t))}
+                  onChange={(e) => {
+                    const n = new Set(hiddenMarkers);
+                    types.forEach((t) => (e.target.checked ? n.delete(t) : n.add(t)));
+                    setHiddenMarkers(n);
+                  }} /> {g}</label>
+              ))}
+            </section>
+            <section>
+              <h3>Legend</h3>
+              {factions.filter((f) => Object.values(state.owner).includes(f.id)).map((f) => (
+                <div key={f.id} className="legend"><span className="swatch" style={{ background: f.color }} /> {f.name}</div>
+              ))}
+            </section>
+            <section>
+              <h3>Beyond the map ({offMap.length})</h3>
+              {offMap.length === 0 && <p className="muted small">No entities outside the map extent.</p>}
+              {offMap.map((e) => <div key={e.id} className="link" onClick={() => { setSelection({ type: "entity", id: e.id }); setTab("inspect"); }}>{e.name} · {e.off_map_region}</div>)}
+            </section>
+          </>}
+          {tab === "inspect" && state && <>
+            <ToolsPanel tool={tool} setTool={setTool} factions={factions} terrainNames={loaded.base.terrain_names} />
+            <Inspector state={state} base={loaded.base} selection={selection} onOps={(ops, note) => sendOps(ops, note)}
+              onFly={(lat, lon) => setFlyTo({ lat, lon, seq: Date.now() })} onClose={() => setSelection(null)} />
+          </>}
           {tab === "chronicle" && (
             <div className="briefing">
               {step === 0 ? <p className="muted">Step 0 is the starting situation. Run the game to write the chronicle.</p> : <>
@@ -592,7 +603,7 @@ export default function App() {
                 <table className="grid">
                   <thead><tr><th>id</th><th>unit</th><th>type</th><th>objective</th><th>target</th></tr></thead>
                   <tbody>{od.orders.map((o: any) => (
-                    <tr key={o.id}><td>{o.id}</td><td>{o.recipients.map((r: string) => state?.entities[r]?.name ?? r).join(", ")}</td><td>{o.type}</td>
+                    <tr key={o.id}><td className="nowrap">{o.id}</td><td>{o.recipients.map((r: string) => state?.entities[r]?.name ?? r).join(", ")}</td><td>{o.type}</td>
                       <td>{o.objective}</td><td>{fmtLoc(o.target)}</td></tr>
                   ))}</tbody>
                 </table>
@@ -653,6 +664,7 @@ export default function App() {
               })}
             </div>
           )}
+          {tab === "agents" && run?.log?.length ? <p className="muted small" title={run.log.join("\n")}>Last run: {run.log[run.log.length - 1]}</p> : null}
           {tab === "agents" && (
             calls.length ? (
               <div className="agents">
@@ -724,8 +736,8 @@ export default function App() {
               ))}</tbody>
             </table>
           )}
-        </div>
-      </footer>
+        </div>}
+      </aside>
 
       {settingsOpen && <AISettings onClose={() => setSettingsOpen(false)} notify={notify} />}
       {promptsOpen && campaign && <PromptsView campaign={campaign} running={!!run?.running} onClose={() => setPromptsOpen(false)} />}
@@ -751,6 +763,23 @@ export default function App() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Progress of the whole run; one segment of the bar is one step. */
+function RunProgress({ run }: { run: RunStatus }) {
+  const pct = Math.round((run.progress ?? 0) * 100);
+  const eta = run.eta_s == null ? "" : run.eta_s < 90 ? ` · ~${Math.max(1, Math.round(run.eta_s))} s` : ` · ~${Math.round(run.eta_s / 60)} min`;
+  const now = Math.min(run.done_steps + 1, run.total_steps);
+  const phase = (run.phase || "running").replace(/^step \d+: (P\d )?/, "");
+  return (
+    <div className="runprogress" title={[`Step ${now} of ${run.total_steps}: ${phase}`, ...run.log.slice(-12)].join("\n")}>
+      <div className="rp-text"><span className="rp-phase">{now}/{run.total_steps} {phase}</span><span>{pct} %{eta}</span></div>
+      <div className="rp-bar" role="progressbar" aria-label="Simulation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+        <div className="rp-fill" style={{ width: `${(run.progress ?? 0) * 100}%` }} />
+        {run.total_steps > 1 && run.total_steps <= 40 && !run.stopping && <div className="rp-steps" style={{ backgroundSize: `${100 / run.total_steps}% 100%` }} />}
+      </div>
     </div>
   );
 }

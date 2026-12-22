@@ -3,6 +3,7 @@ import type { Op, Place, StepInfo, WorldBase, WorldState } from "./types";
 export type RunStatus = {
   running: boolean; phase: string; done_steps: number; total_steps: number; last_step: number | null;
   message: string; stop_reason: string; error: string; started: number; log: string[]; use_ai?: boolean; cost_usd?: number;
+  progress?: number; eta_s?: number | null; stopping?: boolean;
 };
 
 export class ApiError extends Error {

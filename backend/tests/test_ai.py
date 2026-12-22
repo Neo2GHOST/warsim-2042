@@ -1,4 +1,5 @@
 import random
+import time
 
 import jsonschema
 import pytest
@@ -152,6 +153,21 @@ def test_god_decides_battles_within_limits(start):
     # no answer: the dice decide, exactly as without God
     a, b = battle(world, st, lambda facts: {}), battle(world, st, None)
     assert a == b
+
+
+def test_run_progress_and_estimate():
+    from warsim.engine.runner import Runner, RunStatus
+    r = Runner(None)
+    r.status = RunStatus(running=True, total_steps=4, done_steps=1, step_progress=0.6)
+    r._t0 = time.time() - 160
+    d = r.snapshot()
+    assert d["progress"] == 0.4 and 235 < d["eta_s"] < 245 and not d["stopping"]
+    r.stop()   # only the current step is finished
+    d = r.snapshot()
+    assert d["progress"] == 0.8 and d["stopping"] and 35 < d["eta_s"] < 45
+    r.status.running, r.status.done_steps = False, 2
+    d = r.snapshot()
+    assert d["progress"] == 0.5 and d["eta_s"] is None and not d["stopping"]
 
 
 def test_run_stops_when_models_are_unavailable(monkeypatch, tmp_path):

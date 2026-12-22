@@ -13,6 +13,9 @@ from .step import run_step
 STEP_SIZES = {"6h": 0.25, "12h": 0.5, "1d": 1, "2d": 2, "3d": 3, "7d": 7}
 PAUSE_CHOICES = {"key_moment", "big_battle", "objective_lost", "warning"}
 
+# share of an AI step that is done when a phase starts (measured with a local model: orders take most of the time)
+PHASE_AT = {"P1": 0.0, "P3 God decides": 0.60, "P3 God adjudicator": 0.67, "P7": 0.85, "P8": 0.92}
+
 
 @dataclass
 class RunStatus:
@@ -25,6 +28,10 @@ class RunStatus:
     stop_reason: str = ""
     error: str = ""
     started: float = 0.0
+    step_progress: float = 0.0   # 0-1 inside the current step
+    progress: float = 0.0        # 0-1 of the whole run
+    eta_s: float | None = None   # estimated seconds left
+    stopping: bool = False
     use_ai: bool = False
     cost_usd: float = 0.0
     log: list[str] = field(default_factory=list)
@@ -35,11 +42,19 @@ class Runner:
         self.c = campaign
         self.status = RunStatus()
         self._stop = threading.Event()
+        self._t0 = 0.0   # when the first step began (without connecting to the models)
         self._thread: threading.Thread | None = None
 
     def snapshot(self) -> dict:
         d = asdict(self.status)
         d["log"] = d["log"][-30:]
+        d["stopping"] = self.status.running and self._stop.is_set()
+        # after a stop request only the current step is finished
+        total = d["done_steps"] + 1 if d["stopping"] else d["total_steps"]
+        done = d["done_steps"] + (d["step_progress"] if self.status.running else 0.0)
+        d["progress"] = round(min(1.0, done / total), 4) if total else 0.0
+        if self.status.running and self._t0 and done >= 0.3:
+            d["eta_s"] = round((time.time() - self._t0) / done * (total - done), 1)
         return d
 
     def start(self, advance_days: float, step_size: str, pause_on: list[str], reroll: bool = False, use_ai: bool = False,
@@ -54,6 +69,7 @@ class Runner:
             raise ValueError("advance_days must be between 0 and 3650")
         n = max(1, round(advance_days / days))
         self._stop.clear()
+        self._t0 = 0.0
         self.status = RunStatus(running=True, total_steps=n, started=time.time(), phase="starting")
         self.status.use_ai = use_ai
         self._thread = threading.Thread(target=self._run, args=(n, days, set(pause_on) & PAUSE_CHOICES, reroll, use_ai, fixed_orders), daemon=True)
@@ -82,6 +98,7 @@ class Runner:
                     s.stop_reason = "error"
                     return
             budget = (cfg or {}).get("budget", {})
+            self._t0 = time.time()
             for i in range(n):
                 if self._stop.is_set():
                     s.stop_reason = "stopped by user"
@@ -97,7 +114,11 @@ class Runner:
                 if use_ai:
                     from ..ai.agents import AIAgents
 
-                    def log(r, step_no=step_no):
+                    first_calls = 2 * sum(f.playable for f in state.factions.values()) + 4   # sides, world, 3 minor states
+
+                    def log(r, step_no=step_no, first_calls=first_calls):
+                        if s.step_progress < PHASE_AT["P3 God decides"]:
+                            s.step_progress = min(PHASE_AT["P3 God decides"] - 0.01, s.step_progress + PHASE_AT["P3 God decides"] / first_calls)
                         with self.c.lock:
                             self.c.add_call(step_no, r.log_record())
                         s.log.append(f"  {r.role} {r.provider}:{r.model} {'ok' if r.ok else 'FAILED'} "
@@ -105,6 +126,7 @@ class Runner:
 
                     def phase(p, step_no=step_no):
                         s.phase = f"step {step_no}: {p}"
+                        s.step_progress = max([s.step_progress] + [v for k, v in PHASE_AT.items() if p.startswith(k)])
                     with self.c.lock:
                         briefing = self.c.artifacts(0).get("briefing")
                     agents = AIAgents(cfg, meta, log, phase, briefing=briefing)
@@ -115,6 +137,7 @@ class Runner:
                     res.artifacts["agents"] = {"cost_usd": round(agents.cost, 4), "authors": agents.authors, "notes": agents.notes}
                 with self.c.lock:
                     n_new = self.c.append_step(res.state, state.date, days, seed, res.artifacts)
+                s.step_progress = 0.0
                 s.done_steps = i + 1
                 s.last_step = n_new
                 s.log.append(f"step {n_new} {res.state.date}: {len(res.artifacts['outcomes'])} outcomes, "

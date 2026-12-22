@@ -487,6 +487,8 @@ V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connect
 
 ### 6.2 Rozvržení hlavní obrazovky
 
+**Současný stav (nahrazuje nákres níže):** vlevo mapa na 2/3 šířky s časovou osou a přehráváním pod ní, vpravo na 1/3 jediný panel se záložkami (View, Inspect, Briefing, Chronicle, Orders, Outcomes, Events, Intel, Entities, Factions, Agents, Edits). Klik na mapu otevře záložku Inspect, pokud se v panelu právě neupravuje text. Místo tlačítka Run je za běhu ukazatel průběhu (krok, fáze, procenta, odhad zbývajícího času) a tlačítko Stop.
+
 ```
 ┌ Top bar ───────────────────────────────────────────────────────────────────────────────────┐
 │ Campaign ▾ │ ◀ 2042-07-25 (Day 42) ▶ │ ▶ Run… │ ⏸ │ step: 1 day │ $ 1.84 this step │ agents ●●●○ │ AI-generated fiction │
