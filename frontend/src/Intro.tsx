@@ -19,7 +19,9 @@ const AI_ROW = '.settings tr:has([data-tour="ai-url"] input) ';
 export const INTRO: IntroStep[] = [
   { title: "Welcome to 2042", campaign: false,
     text: "Ten years ago a global catastrophe broke the old order. States fell apart, borders moved, food and fuel ran short. "
-      + "New powers now fight over what is left. AI plays every side, the rest of the world and God, who decides the battles. You set the stage, watch, and may rewrite history.",
+      + "New powers now fight over what is left. AI plays every side, the rest of the world and God, who decides the battles. You set the stage, watch, and may rewrite history.\n"
+      + "The map is not fixed: borders move as the story unfolds, and you can change the terrain too.\n"
+      + "To play fully you need an AI: a local one on your graphics card, or a paid one such as Claude. Without it, only simple rules decide.",
     points: [{ at: '[data-tour="catastrophe"] select', text: "Choose the catastrophe the world went through." },
       { at: '[data-tour="start-map"] select', text: "Choose the borders and forces at the start." }] },
   { title: "Create or open a campaign", campaign: false,
@@ -168,13 +170,13 @@ export default function Intro({ index, atStart, onAtStart, onGo, onClose }: {
         style={geo ? { left: geo.card.x, top: geo.card.y } : { visibility: "hidden" }}>
         <button className="intro-skip" onClick={onClose} title="Close the intro (Esc)">Skip ✕</button>
         <h2 id="intro-title">{s.title}</h2>
-        {s.text && <p>{s.text}</p>}
+        {s.text?.split("\n").map((t) => <p key={t}>{t}</p>)}
         {s.points && (s.points.length > 1
           ? <ol>{s.points.map((p) => <li key={p.at}>{p.text}</li>)}</ol>
           : <p>{s.points[0].text}</p>)}
         <div className="intro-bar" aria-hidden="true"><i style={{ width: `${((index + 1) / INTRO.length) * 100}%` }} /></div>
         <div className="intro-nav">
-          <label className="check"><input type="checkbox" checked={atStart} onChange={(e) => onAtStart(e.target.checked)} /> show at start</label>
+          <label className="check"><input type="checkbox" checked={!atStart} onChange={(e) => onAtStart(!e.target.checked)} /> don't show at start</label>
           <span className="muted">{index + 1} / {INTRO.length}</span>
           <button disabled={!index} onClick={() => onGo(index - 1)}>Back</button>
           <button ref={next} className="active" onClick={() => (last ? onClose() : onGo(index + 1))}>{last ? "Start" : "Next"}</button>

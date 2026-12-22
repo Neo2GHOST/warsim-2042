@@ -132,7 +132,7 @@ export default function App() {
         setLoaded({ base, places, geo: { land, lakes, rivers }, info });
         setCampaigns(await api.campaigns());
         setScenarios(await api.scenarios());
-        if (localStorage.getItem("warsim.intro") !== "off" && !sessionStorage.getItem("warsim.intro.shown")) setIntro(0);   // not again on a reload
+        if (localStorage.getItem("warsim.intro") !== "off") setIntro(0);   // at every start until the user turns it off
       } catch (e) {
         setError(`Cannot reach the WARSIM server: ${e}`);
       }
@@ -190,7 +190,6 @@ export default function App() {
   const openIntro = () => { introFrom.current = campaign; setPlaying(false); setPresent(false); setIntro(0); };
   useEffect(() => {
     if (intro === null) return;
-    sessionStorage.setItem("warsim.intro.shown", "1");
     const s = INTRO[intro];
     const sample = campaigns.includes(SAMPLE) ? SAMPLE : campaigns[0];
     let live = true;

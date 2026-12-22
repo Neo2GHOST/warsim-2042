@@ -525,7 +525,7 @@ V GUI je to tabulka role → poskytovatel → model s tlačítkem **Test connect
 
 ### 6.3a Intro
 
-Po spuštění se zobrazí krátké intro (`frontend/src/Intro.tsx`): karta s pár větami a očíslovanými šipkami ke skutečným prvkům GUI, zbytek je ztmavený a zamčený. Postup: úvod do děje a volba scénáře, vytvoření nebo otevření kampaně, mapa, připojení AI, generování dní, záložky po jedné. Ukazuje se na kampani „Campaign 6“, která je součástí repozitáře (`samples/*.warsim.xz`) a při startu serveru se rozbalí, pokud ještě neexistuje. Skip nebo Esc intro zavře, tlačítko **?** ho otevře znovu, „show at start“ ho vypne.
+Po spuštění se zobrazí krátké intro (`frontend/src/Intro.tsx`): karta s pár větami a očíslovanými šipkami ke skutečným prvkům GUI, zbytek je ztmavený a zamčený. Postup: úvod do děje a volba scénáře, vytvoření nebo otevření kampaně, mapa, připojení AI, generování dní, záložky po jedné. Ukazuje se na kampani „Campaign 6“, která je součástí repozitáře (`samples/*.warsim.xz`) a při startu serveru se rozbalí, pokud ještě neexistuje. Skip nebo Esc intro zavře, tlačítko **?** ho otevře znovu, Ukazuje se při každém spuštění (načtení stránky), dokud uživatel nezaškrtne „don't show at start“. První karta říká i to, že se hranice mění dějem, terén může změnit uživatel a pro plnou hru je potřeba AI (místní na GPU, nebo placená).
 
 ### 6.4 Časová osa a přehrávání
 
