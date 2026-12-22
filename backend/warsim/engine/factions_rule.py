@@ -6,7 +6,8 @@ import random
 
 from ..core.schemas import Entity, WorldState
 from ..core.world import WorldBase, haversine_km
-from .rules import COMBAT_TYPES, FIRE_RANGE, enemies_of, unit_type
+from .rules import BASES, COMBAT_TYPES, FIRE_RANGE, enemies_of, unit_type
+from .total_war import enemy_places, level, rule_order
 
 # how often a fit manoeuvre unit attacks when an enemy is close (per day)
 AGGRESSION = {"EDR": 0.35, "DNU": 0.22}
@@ -59,6 +60,9 @@ def faction_orders(world: WorldBase, state: WorldState, faction: str, rng: rando
             and k.confidence >= 0.15]
     orders = []
     n = 0
+    known = {k.id: k for k in state.knowledge.get(faction, {}).values() if k.faction in enemies and k.confidence >= 0.15}
+    places = enemy_places(world, state, faction) if state.extended and enemies else []
+    foes = [k for k in foes if k.unit_type not in BASES or not state.extended]
 
     def add(unit: Entity, typ: str, objective: str, target: dict | None, **extra):
         nonlocal n
@@ -71,6 +75,10 @@ def faction_orders(world: WorldBase, state: WorldState, faction: str, rng: rando
 
     for u in own:
         t = unit_type(u, state)
+        x = rule_order(world, state, faction, u, known, rng, places)
+        if x:
+            add(u, x.pop("type"), x.pop("objective"), x.pop("target"), **x)
+            continue
         if not foes:
             add(u, "hold", "Hold current positions", None)
             continue
@@ -92,7 +100,7 @@ def faction_orders(world: WorldBase, state: WorldState, faction: str, rng: rando
             continue
         f, d = _nearest(u, foes)
         fit = u.strength.morale > 0.5 and u.strength.fatigue < 0.6
-        if f and d <= ATTACK_RADIUS_KM and fit and rng.random() < min(0.9, AGGRESSION.get(faction, 0.15) * days):
+        if f and d <= ATTACK_RADIUS_KM and fit and rng.random() < min(0.9, AGGRESSION.get(faction, 0.15) * days * (1 + 0.4 * level(state, faction))):
             add(u, "attack", f"Attack {f.name}", _loc(world, f.position.lat, f.position.lon), target_unit=f.id,
                 conditions="abort if losses exceed 15%")
         elif f and d > ATTACK_RADIUS_KM * 0.7 and t in {"armor", "mechanized", "motorized", "infantry", "marines", "recon"}:

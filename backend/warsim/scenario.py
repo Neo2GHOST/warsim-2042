@@ -30,7 +30,19 @@ def load_yaml(name: str, directory: Path = SCENARIO_DIR) -> dict:
     p = directory / name
     if p.parent != directory or not p.exists():
         raise FileNotFoundError(name)
-    return yaml.safe_load(p.read_text(encoding="utf-8"))
+    d = yaml.safe_load(p.read_text(encoding="utf-8"))
+    return _extend(load_yaml(d["extends"], directory), d) if d.get("extends") else d
+
+
+def _extend(base: dict, d: dict) -> dict:
+    """A start map built on another one: lists of records are merged by id, everything else is replaced."""
+    out = {**base, **{k: v for k, v in d.items() if k != "extends"}}
+    for key in ("factions", "entities", "objectives"):
+        rows = {r["id"]: dict(r) for r in base.get(key, [])}
+        for r in d.get(key, []):
+            rows[r["id"]] = {**rows.get(r["id"], {}), **r}
+        out[key] = list(rows.values())
+    return out
 
 
 def fill_unclaimed(world: WorldBase, st: WorldState, expanding_kinds: set[str]) -> int:
@@ -112,6 +124,10 @@ def build_initial_state(world: WorldBase, start: dict, catastrophe: dict | None 
         o = dict(o)
         lat, lon = world.resolve(o.pop("at"))
         st.objectives[o["id"]] = Objective.model_validate({**o, "position": LatLon(lat=round(lat, 4), lon=round(lon, 4))})
+
+    if start.get("rules") == "total_war":
+        from .engine.total_war import set_up
+        set_up(st, start)
 
     # what each side knows at the start (pre-war reconnaissance)
     import random

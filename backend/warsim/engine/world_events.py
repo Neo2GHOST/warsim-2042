@@ -59,7 +59,7 @@ def draw_slots(world: WorldBase, state: WorldState, days: float, rng: random.Ran
     n = rng.choice([0, 1, 1] if days < 1 else [1, 2, 2, 3] if days < 3 else [2, 3, 3, 4])
     recent = {e.get("theme") for e in state.recent_events[-10:]}
     themes = [t for t in THEMES if t not in recent] or list(THEMES)
-    units = [e for e in state.entities.values() if e.kind != "person" and e.activity != "destroyed" and not e.off_map_region
+    units = [e for e in state.entities.values() if e.kind != "person" and e.activity != "destroyed" and not e.off_map_region and not e.base
              and e.faction in state.factions and state.factions[e.faction].playable]
     places = [p for p in world.gazetteer if p["type"] in ("city", "town") and p.get("importance", 0) >= 0.4
               and world.cell_of(p["lat"], p["lon"]) in state.owner]
@@ -114,13 +114,13 @@ def minor_factions(state: WorldState) -> list[str]:
     return sorted(f.id for f in state.factions.values() if not f.playable and not (f.kind == "zone" and not f.capital))
 
 
-def pick_minors(state: WorldState, days: float, rng: random.Random) -> list[str]:
+def pick_minors(state: WorldState, days: float, rng: random.Random, urgent: set[str] = frozenset()) -> list[str]:
     """A few minor states act each turn; whoever received a message last turn answers first."""
     ids = minor_factions(state)
     n = 2 if days < 1 else 3 if days < 3 else 4
     asked = {m["to"] for m in state.messages if m.get("date") == state.date}
     rng.shuffle(ids)
-    ids.sort(key=lambda f: f not in asked)
+    ids.sort(key=lambda f: (f not in urgent, f not in asked))
     return sorted(ids[:n])
 
 
@@ -132,7 +132,7 @@ def apply_minors(c, minors: dict[str, dict]) -> list[dict]:
         for a in d["actions"]:
             kind, to = a["type"], a["toward"]
             other = c.st.factions.get(to)
-            if kind == "nothing" or not other:
+            if kind == "nothing" or kind not in ACTION_TYPES or not other:
                 continue
             secret = kind == "espionage"
             exposed = secret and c.roll(f"espionage {f}->{to} exposed", 0.35) < 0.35

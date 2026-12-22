@@ -9,22 +9,27 @@ TERRAIN = ["sea", "lake", "plains", "farmland", "forest", "marsh", "hills", "mou
 WATER_TERRAIN = {"sea", "lake"}
 CONTROL = ["firm", "contested", "grey"]
 
-EntityKind = Literal["unit", "detachment", "person", "convoy", "ship", "air_group", "drone_group", "civilian_group"]
+EntityKind = Literal["unit", "detachment", "person", "convoy", "ship", "air_group", "drone_group", "civilian_group", "base"]
 Echelon = Literal["none", "battalion", "regiment", "brigade", "division", "corps", "army", "army_group", "fleet", "command"]
 Activity = Literal["holding", "moving", "advancing", "attacking", "defending", "retreating", "resupplying",
                    "hiding", "patrolling", "negotiating", "destroyed"]
 UnitType = Literal["armor", "mechanized", "motorized", "infantry", "marines", "airborne", "artillery",
                    "rocket_artillery", "air_defense", "recon", "engineers", "hq", "supply", "partisans", "civilian",
-                   "ship", "air", "drone"]
+                   "ship", "air", "drone",
+                   # total war rules (docs/TOTAL_WAR.md)
+                   "air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike",
+                   "missile_medium", "missile_long", "saboteur", "collaborator"]
 MarkerType = Literal["missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "fire",
                      "destroyed_target", "military_casualties", "civilian_casualties", "battle", "explosion",
-                     "accident", "epidemic", "contamination", "refugees", "weather", "political", "other"]
+                     "accident", "epidemic", "contamination", "refugees", "weather", "political", "other",
+                     "nuclear_strike", "biological_attack", "sabotage", "recruitment"]
 
 # Default display time in days per marker type (design 2.3).
 MARKER_TTL = {
     "missile_strike": 2, "artillery_fire": 1, "air_sortie": 1, "drone_activity": 1, "naval_track": 3, "fire": 2,
     "destroyed_target": 7, "military_casualties": 3, "civilian_casualties": 5, "battle": 3, "explosion": 2,
     "accident": 2, "epidemic": 30, "contamination": 30, "refugees": 3, "weather": 2, "political": 3, "other": 3,
+    "nuclear_strike": 60, "biological_attack": 20, "sabotage": 3, "recruitment": 4,
 }
 
 
@@ -45,6 +50,7 @@ class Faction(Strict):
     color: str
     capital: str | None = None          # gazetteer name
     playable: bool = False              # has an AI pipeline (M3)
+    war_role: Literal["attacker", "defender", "ally"] | None = None   # total war rules: how the side escalates
     description: str = ""
 
 
@@ -77,6 +83,8 @@ class Entity(Strict):
     task: str | None = None
     merge_into: str | None = None
     off_map_region: str | None = None
+    base: str | None = None             # host (base or HQ) the unit is stationed in; then it has no icon of its own
+    ammo: int | None = None             # missiles, or sorties an air or UAV unit can fly now
     notes: str = ""
 
 
@@ -101,11 +109,12 @@ class Marker(Strict):
 class Objective(Strict):
     id: str
     name: str
-    kind: Literal["resource", "energy", "dam", "port", "rail_hub", "silo", "strait", "city", "other"]
+    kind: Literal["resource", "energy", "dam", "port", "rail_hub", "silo", "strait", "city", "refinery", "water", "other"]
     resource: str | None = None
     position: LatLon
     importance: float = Field(0.5, ge=0, le=1)
     status: Literal["intact", "damaged", "destroyed"] = "intact"
+    feeds: list[str] = []               # other states that live from it and may defend it
     description: str = ""
 
 
@@ -149,6 +158,13 @@ class WorldState(Strict):
     entities: dict[str, Entity] = {}
     markers: dict[str, Marker] = {}
     objectives: dict[str, Objective] = {}
+    # total war rules (docs/TOTAL_WAR.md); unused on classic start maps
+    extended: bool = False
+    baseline: dict[str, dict] = {}                         # side -> personnel, cells and date at the start of its war
+    pressure: dict[str, dict] = {}                         # side -> level 0..3, score and what it comes from
+    arsenal: dict[str, dict[str, int]] = {}                # side -> nuclear and biological warheads left
+    influence: dict[str, dict[str, float]] = {}            # neighbour -> warring side -> -1..1
+    incidents: list[dict] = []                             # date, by, against, kind, text: reasons to enter the war
 
 
 # ---------------------------------------------------------------- map operations (design 2.6)

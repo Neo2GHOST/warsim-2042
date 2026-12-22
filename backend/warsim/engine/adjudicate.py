@@ -12,7 +12,7 @@ import h3
 from ..core.schemas import Entity, LatLon, Marker, WorldState  # noqa: F401
 from ..core.world import WorldBase, destination, haversine_km
 from .movement import advance
-from .rules import DEFENSE, FIRE_RANGE, SPEED, at_war, combat_power, unit_type
+from .rules import BASES, COVERT, DEEP_RANGE, DEFENSE, FIRE_RANGE, SMALL_FLOOR, SPEED, at_war, combat_power, unit_type
 
 CONTACT_KM = 8.0       # attack reaches its target when within this distance
 SKIRMISH_KM = 5.0      # hostile units this close fight even without orders
@@ -74,6 +74,8 @@ def _losses(e: Entity, pct: float, veh_pct: float) -> int:
 
 def _check_destroyed(c: Ctx, e: Entity) -> None:
     floor = {"brigade": 400, "division": 1000, "corps": 1500, "army": 3000}.get(e.echelon, 150)
+    if c.st.extended:
+        floor = SMALL_FLOOR.get(unit_type(e, c.st), 15 if e.kind == "detachment" else floor)
     if e.activity != "destroyed" and e.kind != "person" and e.strength.personnel < floor:
         e.activity = "destroyed"
         c.key_moments.append(f"{e.name} ({e.faction}) is no longer combat-effective")
@@ -125,6 +127,8 @@ def execute_movement(c: Ctx, orders: list[dict]) -> list[dict]:
                     brg = _bearing(goal[0], goal[1], u.position.lat, u.position.lon)
                     goal = destination(goal[0], goal[1], brg, CONTACT_KM * 0.5)
             t = unit_type(u, c.st)
+            if u.base or SPEED.get(t) == 0:
+                continue
             pos, path, _ = advance(c.world, c.st.terrain, (u.position.lat, u.position.lon), goal, t, budget_km(c, u))
             if pos != (u.position.lat, u.position.lon):
                 _set_pos(c, u, pos[0], pos[1], path)
@@ -166,7 +170,7 @@ def execute_fires(c: Ctx, orders: list[dict]) -> None:
             if not u or u.activity == "destroyed" or uid in c.cancelled:
                 continue
             tgt, aim, contact = resolve_target(c, u, o.get("target_unit"))
-            if not aim:
+            if not aim or unit_type(u, c.st) in DEEP_RANGE:   # deep strikes: special.py
                 continue
             t = unit_type(u, c.st)
             rng_km = FIRE_RANGE.get(t, 0)
@@ -278,7 +282,7 @@ def _odds(c: Ctx, atts: list[Entity], d: Entity) -> dict:
     mult = DEFENSE.get(terr, 1.0) * (1.2 if d.activity in ("defending", "holding") else 1.0)
     mult *= 1.1 if c.st.control.get(cell) else 1.0
     helpers = [f for f in c.st.entities.values()
-               if f.faction == d.faction and f.id != d.id and f.kind != "person" and _dist(f, d) <= 12]
+               if f.faction == d.faction and f.id != d.id and f.kind != "person" and not f.base and _dist(f, d) <= 12]
     support = sum(0.4 * combat_power(f, c.st) for f in helpers)
     def_cp = (combat_power(d, c.st) + support) * mult
     R = att_cp / max(def_cp, 0.05)
@@ -322,17 +326,23 @@ def _battle(c: Ctx, atts: list[Entity], d: Entity, v: dict | None = None) -> Non
             back = max(GOD_RETREAT_KM[0], min(GOD_RETREAT_KM[1], float(god["retreat_km"])))
         goal = destination(old[0], old[1], brg, back)
         pos, path, _ = advance(c.world, c.st.terrain, old, goal, unit_type(d, c.st), back * 2)
+        fixed = unit_type(d, c.st) in BASES | COVERT
+        if fixed:   # a base cannot withdraw, a covert group has nowhere to go
+            pos = old
         if pos == old:  # cannot withdraw: heavier losses
             def_lost += _losses(d, 4, 5)
         else:
             _set_pos(c, d, pos[0], pos[1], path)
-        d.activity = "retreating"
+        d.activity = "destroyed" if fixed else "retreating"
+        if fixed:
+            back = 0
+            c.key_moments.append(f"{d.name} ({d.faction}) was overrun by {lead.name}")
         _set_pos(c, lead, old[0], old[1], [(lead.position.lat, lead.position.lon), old])
         taken = _take_ground(c, old, lead.faction, d.faction)
         for a in atts:
             a.strength.morale = min(1.0, a.strength.morale + 0.03)
         d.strength.morale = max(0.05, d.strength.morale - 0.07)
-        text = f"{names} attacked {d.name} near {place} and forced it back {back:.0f} km; {taken} hexes changed hands."
+        text = f"{names} attacked {d.name} near {place} and {'overran it' if fixed else f'forced it back {back:.0f} km'}; {taken} hexes changed hands."
     else:
         for a in atts:
             a.strength.morale = max(0.05, a.strength.morale - 0.05)
@@ -377,7 +387,8 @@ def _take_ground(c: Ctx, pos: tuple[float, float], winner: str, loser: str) -> i
 
 
 def execute_skirmishes(c: Ctx, engaged: set[str]) -> None:
-    units = [e for e in c.st.entities.values() if e.kind != "person" and e.activity != "destroyed" and not e.off_map_region]
+    units = [e for e in c.st.entities.values() if e.kind != "person" and e.activity != "destroyed" and not e.off_map_region
+             and not e.base and unit_type(e, c.st) not in COVERT]
     done = set()
     for i, a in enumerate(units):
         for b in units[i + 1:]:

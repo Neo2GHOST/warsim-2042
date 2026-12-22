@@ -36,6 +36,38 @@ STAFF = (
     "chance when the directives ask for it. Do not leave key objectives undefended."
 )
 
+# total war rules (docs/TOTAL_WAR.md)
+LEADER_TOTAL = (
+    "\nTHIS WAR HAS NO LIMITS SET FROM OUTSIDE. The block YOUR SITUATION tells how hard pressed you are and what your aim is "
+    "now; your directives must follow it: the harder pressed, the harsher you act. Neighbouring states follow their own "
+    "interests (power, water, fuel) and can be won or lost. Each diplomatic message has an approach: message, promise (safe, "
+    "small effect), threat, or manipulate (deceive them and force their help: strong effect, but it turns them against you when "
+    "it is uncovered). war_decision: continue; demand_surrender (an ultimatum, works only on an enemy near collapse); or "
+    "capitulate, if your state can no longer go on. release_warheads: which weapon of mass destruction your staff may use this turn, "
+    "normally none."
+)
+
+STAFF_TOTAL = (
+    "\nFurther order types, each only for the units that offer it:\n"
+    "- strike with target_unit or target_objective: air, UAV or missile attack behind the front. warhead is conventional unless the "
+    "leader released another one.\n"
+    "- recon: a reconnaissance flight over target_place; it finds units, bases and leaders there. Strikes need fresh contacts.\n"
+    "- patrol: fighters protect the airspace against aircraft and missiles.\n"
+    "- sabotage: a covert group damages target_unit or target_objective. hide: it stays hidden and reports what it sees.\n"
+    "- recruit: headquarters wins over civilians at target_place on enemy territory by radio; they become a hostile group there.\n"
+    "- send_team: headquarters brings a sabotage team to target_place behind the enemy lines.\n"
+    "- rebase: an air unit moves to another air base.\n"
+    "Sorties and missiles are limited: use them on what matters for the leader's aim."
+)
+
+MINOR_TOTAL = (
+    "\nThe war can reach you. YOUR INTERESTS below lists places abroad that your state lives from, and what threatens them. Military "
+    "actions are possible only as offered in the answer format: deploy_guard (send troops to protect the place 'objective'), withdraw "
+    "(call them back), military_aid (give a unit to the warring side 'toward'), declare_war (enter the war against 'toward'). Use "
+    "them when your interests are really in danger or you were attacked; a state that obeys a warring side has little choice. Leave "
+    "'objective' empty for all other actions."
+)
+
 JUDGE = (
     "ROLE: You are God, the impartial game master, and you decide the outcome of one battle. The engine gives you the "
     "chance of the attacker from its own calculation and a dice roll; the dice favour the attacker when the roll is "

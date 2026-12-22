@@ -1,0 +1,87 @@
+# Extended start map "Total War" (docs/TOTAL_WAR.md). AI-generated fiction: all states, leaders and units are invented.
+# It adds air forces, UAVs, missiles, weapons of mass destruction, covert units and armed neighbours to the Dnieper Line.
+extends: start_dnieper_line.yaml
+id: total_war
+name: "Dnieper Line: Total War"
+rules: total_war
+
+factions:
+  - {id: DNU, war_role: defender}
+  - {id: EDR, war_role: attacker}
+
+# warheads at the start; they can be used only when a side is under heavy pressure
+arsenal:
+  DNU: {nuclear: 1, biological: 1}
+  EDR: {nuclear: 2, biological: 2}
+
+# how much a neighbour listens to a warring side, -1 to 1
+influence:
+  CRL: {DNU: 0.35, EDR: -0.3}
+  BSP: {DNU: 0.1, EDR: 0.05}
+  TAU: {DNU: 0.0, EDR: 0.1}
+  MOS: {DNU: -0.2, EDR: 0.3}
+  VIS: {DNU: 0.25, EDR: -0.3}
+  DAN: {DNU: 0.1, EDR: -0.1}
+  CHC: {DNU: 0.0, EDR: 0.05}
+  ANA: {DNU: 0.05, EDR: 0.0}
+
+entities:
+  # --- Dnieper Union: air force, UAVs, missiles
+  - {id: DNU-AB1, faction: DNU, kind: base, name: "Air Base Myrhorod", unit_type: air_base, echelon: none, at: {anchor: Myrhorod, dir: W, km: 4}, strength: {personnel: 900, vehicles: 100, supply_days: 15}}
+  - {id: DNU-AB2, faction: DNU, kind: base, name: "Air Base Zhytomyr", unit_type: air_base, echelon: none, at: {anchor: Zhytomyr, dir: S, km: 6}, strength: {personnel: 900, vehicles: 100, supply_days: 15}}
+  - {id: DNU-MB1, faction: DNU, kind: base, name: "Missile Base Uman", unit_type: missile_base, echelon: none, at: {anchor: Uman, dir: N, km: 8}, strength: {personnel: 700, vehicles: 100, supply_days: 15}}
+  - {id: DNU-F1, faction: DNU, kind: air_group, name: "1st Fighter Squadron", unit_type: fighter, echelon: battalion, base: DNU-AB1, ammo: 4, at: {anchor: Myrhorod, dir: W, km: 4}, strength: {personnel: 220, vehicles: 10, morale: 0.75, supply_days: 10}}
+  - {id: DNU-A1, faction: DNU, kind: air_group, name: "5th Strike Squadron", unit_type: strike_aircraft, echelon: battalion, base: DNU-AB2, ammo: 4, at: {anchor: Zhytomyr, dir: S, km: 6}, strength: {personnel: 240, vehicles: 9, morale: 0.7, supply_days: 10}}
+  - {id: DNU-S1, faction: DNU, kind: air_group, name: "Long-range Reconnaissance Flight", unit_type: spy_plane, echelon: none, base: DNU-AB2, ammo: 3, at: {anchor: Zhytomyr, dir: S, km: 6}, strength: {personnel: 80, vehicles: 3, morale: 0.75, supply_days: 10}}
+  - {id: DNU-M1, faction: DNU, kind: unit, name: "2nd Missile Regiment", unit_type: missile_medium, echelon: regiment, base: DNU-MB1, ammo: 5, at: {anchor: Uman, dir: N, km: 8}, strength: {personnel: 500, vehicles: 24, morale: 0.7, supply_days: 10}}
+  - {id: DNU-M2, faction: DNU, kind: unit, name: "Strategic Missile Battalion", unit_type: missile_long, echelon: battalion, base: DNU-MB1, ammo: 2, at: {anchor: Uman, dir: N, km: 8}, strength: {personnel: 300, vehicles: 8, morale: 0.75, supply_days: 10}}
+  - {id: DNU-U1, faction: DNU, kind: unit, name: "8th Strike UAV Battalion", unit_type: uav_strike, echelon: battalion, parent: DNU-OC-EAST, ammo: 4, at: {anchor: Berestyn}, strength: {personnel: 350, vehicles: 90, morale: 0.75, supply_days: 6}}
+  - {id: DNU-U2, faction: DNU, kind: unit, name: "6th Reconnaissance UAV Battalion", unit_type: uav_recon, echelon: battalion, parent: DNU-OC-EAST, ammo: 4, at: {anchor: Pavlohrad}, strength: {personnel: 260, vehicles: 60, morale: 0.75, supply_days: 6}}
+  - {id: DNU-AD1, faction: DNU, name: "3rd Air Defence Regiment", unit_type: air_defense, echelon: regiment, symbol: "SFGPUCD----G---", parent: DNU-GS, at: {anchor: Kyiv, dir: E, km: 15}, strength: {personnel: 900, vehicles: 45, morale: 0.7, supply_days: 8}}
+  # --- Eastern Directorate
+  - {id: EDR-AB1, faction: EDR, kind: base, name: "Air Base Kursk", unit_type: air_base, echelon: none, at: {anchor: Kursk, dir: E, km: 7}, strength: {personnel: 1000, vehicles: 100, supply_days: 15}}
+  - {id: EDR-AB2, faction: EDR, kind: base, name: "Air Base Morozovsk", unit_type: air_base, echelon: none, at: {anchor: Morozovsk, dir: S, km: 4}, strength: {personnel: 1000, vehicles: 100, supply_days: 15}}
+  - {id: EDR-MB1, faction: EDR, kind: base, name: "Missile Base Borisoglebsk", unit_type: missile_base, echelon: none, at: {anchor: Borisoglebsk, dir: N, km: 9}, strength: {personnel: 800, vehicles: 100, supply_days: 15}}
+  - {id: EDR-F1, faction: EDR, kind: air_group, name: "14th Fighter Squadron", unit_type: fighter, echelon: battalion, base: EDR-AB1, ammo: 4, at: {anchor: Kursk, dir: E, km: 7}, strength: {personnel: 240, vehicles: 12, morale: 0.7, supply_days: 10}}
+  - {id: EDR-A1, faction: EDR, kind: air_group, name: "21st Strike Squadron", unit_type: strike_aircraft, echelon: battalion, base: EDR-AB2, ammo: 4, at: {anchor: Morozovsk, dir: S, km: 4}, strength: {personnel: 280, vehicles: 13, morale: 0.7, supply_days: 10}}
+  - {id: EDR-S1, faction: EDR, kind: air_group, name: "High-altitude Reconnaissance Flight", unit_type: spy_plane, echelon: none, base: EDR-AB2, ammo: 3, at: {anchor: Morozovsk, dir: S, km: 4}, strength: {personnel: 90, vehicles: 3, morale: 0.7, supply_days: 10}}
+  - {id: EDR-M1, faction: EDR, kind: unit, name: "12th Missile Brigade", unit_type: missile_medium, echelon: brigade, base: EDR-MB1, ammo: 6, at: {anchor: Borisoglebsk, dir: N, km: 9}, strength: {personnel: 700, vehicles: 30, morale: 0.68, supply_days: 10}}
+  - {id: EDR-M2, faction: EDR, kind: unit, name: "Strategic Missile Regiment", unit_type: missile_long, echelon: regiment, base: EDR-MB1, ammo: 3, at: {anchor: Borisoglebsk, dir: N, km: 9}, strength: {personnel: 400, vehicles: 12, morale: 0.7, supply_days: 10}}
+  - {id: EDR-U1, faction: EDR, kind: unit, name: "16th Strike UAV Battalion", unit_type: uav_strike, echelon: battalion, parent: EDR-1A, ammo: 4, at: {anchor: Valuyki, dir: W, km: 20}, strength: {personnel: 380, vehicles: 100, morale: 0.68, supply_days: 6}}
+  - {id: EDR-U2, faction: EDR, kind: unit, name: "9th Reconnaissance UAV Battalion", unit_type: uav_recon, echelon: battalion, parent: EDR-2A, ammo: 4, at: {anchor: Horlivka, dir: E, km: 25}, strength: {personnel: 260, vehicles: 60, morale: 0.68, supply_days: 6}}
+  - {id: EDR-AD1, faction: EDR, name: "5th Air Defence Regiment", unit_type: air_defense, echelon: regiment, symbol: "SHGPUCD----G---", parent: EDR-HQ, at: {anchor: Voronezh, dir: W, km: 15}, strength: {personnel: 950, vehicles: 48, morale: 0.66, supply_days: 8}}
+  # --- neighbours: units that are not in use stay inside a headquarters or a base and have no icon of their own
+  - {id: CRL-HQ, faction: CRL, name: "Carpathian League Command", unit_type: hq, echelon: command, at: {anchor: Lviv}, strength: {personnel: 500, vehicles: 40, supply_days: 15}}
+  - {id: CRL-1, faction: CRL, name: "1st Mountain Rifle Brigade", unit_type: infantry, echelon: brigade, base: CRL-HQ, at: {anchor: Lviv}, strength: {personnel: 2600, vehicles: 60, morale: 0.72, supply_days: 12}}
+  - {id: CRL-2, faction: CRL, name: "2nd Motorized Regiment", unit_type: motorized, echelon: regiment, base: CRL-HQ, at: {anchor: Lviv}, strength: {personnel: 1700, vehicles: 90, morale: 0.7, supply_days: 12}}
+  - {id: BSP-HQ, faction: BSP, name: "Free Ports Guard Command", unit_type: hq, echelon: command, at: {anchor: Odesa}, strength: {personnel: 300, vehicles: 30, supply_days: 15}}
+  - {id: BSP-1, faction: BSP, name: "Free Ports Marine Regiment", unit_type: marines, echelon: regiment, base: BSP-HQ, at: {anchor: Odesa}, strength: {personnel: 1400, vehicles: 50, morale: 0.7, supply_days: 12}}
+  - {id: TAU-HQ, faction: TAU, name: "Quarantine Administration Guard", unit_type: hq, echelon: command, at: {anchor: Simferopol}, strength: {personnel: 300, vehicles: 25, supply_days: 15}}
+  - {id: TAU-1, faction: TAU, name: "1st Quarantine Guard Regiment", unit_type: infantry, echelon: regiment, base: TAU-HQ, at: {anchor: Simferopol}, strength: {personnel: 1300, vehicles: 35, morale: 0.66, supply_days: 12}}
+  - {id: MOS-HQ, faction: MOS, name: "Muscovy High Command", unit_type: hq, echelon: command, at: {anchor: Moscow}, strength: {personnel: 700, vehicles: 50, supply_days: 15}}
+  - {id: MOS-1, faction: MOS, name: "4th Kaluga Mechanized Brigade", unit_type: mechanized, echelon: brigade, base: MOS-HQ, at: {anchor: Moscow}, strength: {personnel: 2800, vehicles: 120, morale: 0.62, supply_days: 12}}
+  - {id: MOS-AB, faction: MOS, kind: base, name: "Air Base Tula", unit_type: air_base, echelon: none, at: {anchor: Tula, dir: N, km: 6}, strength: {personnel: 700, vehicles: 100, supply_days: 15}}
+  - {id: MOS-F1, faction: MOS, kind: air_group, name: "Moscow Fighter Squadron", unit_type: fighter, echelon: battalion, base: MOS-AB, ammo: 4, at: {anchor: Tula, dir: N, km: 6}, strength: {personnel: 200, vehicles: 8, morale: 0.65, supply_days: 10}}
+  - {id: VIS-HQ, faction: VIS, name: "Compact Eastern Command", unit_type: hq, echelon: command, at: {anchor: Lublin}, strength: {personnel: 800, vehicles: 60, supply_days: 15}}
+  - {id: VIS-1, faction: VIS, name: "6th Compact Armoured Brigade", unit_type: armor, echelon: brigade, base: VIS-HQ, at: {anchor: Lublin}, strength: {personnel: 2700, vehicles: 150, morale: 0.75, supply_days: 14}}
+  - {id: DAN-HQ, faction: DAN, name: "Danubian Joint Staff", unit_type: hq, echelon: command, at: {anchor: Galati}, strength: {personnel: 400, vehicles: 40, supply_days: 15}}
+  - {id: DAN-1, faction: DAN, name: "3rd Danube Motorized Brigade", unit_type: motorized, echelon: brigade, base: DAN-HQ, at: {anchor: Galati}, strength: {personnel: 2300, vehicles: 95, morale: 0.67, supply_days: 12}}
+  - {id: CHC-HQ, faction: CHC, name: "Highland League Staff", unit_type: hq, echelon: command, at: {anchor: Armavir}, strength: {personnel: 300, vehicles: 25, supply_days: 15}}
+  - {id: CHC-1, faction: CHC, name: "Highland Rifle Brigade", unit_type: infantry, echelon: brigade, base: CHC-HQ, at: {anchor: Armavir}, strength: {personnel: 2200, vehicles: 45, morale: 0.74, supply_days: 12}}
+
+# feeds: neighbours that live from the place; they may send troops to protect it
+objectives:
+  - {id: obj-znpp, feeds: [BSP, TAU]}
+  - {id: obj-kremenchuk-hpp, feeds: [CRL]}
+  - {id: obj-dnipro-hpp, feeds: [BSP]}
+  - {id: obj-kerch, feeds: [ANA, TAU]}
+  - {id: obj-poltava-silos, feeds: [VIS]}
+  - {id: obj-crimean-canal, name: Taurida canal intake, kind: water, at: {anchor: Nova Kakhovka, dir: E, km: 9}, importance: 0.6, feeds: [TAU]}
+  - {id: obj-dniester-water, name: Dniester waterworks, kind: water, at: {anchor: Mohyliv-Podilskyy}, importance: 0.5, feeds: [BSP, DAN]}
+  - {id: obj-kremenchuk-ref, name: Kremenchuk refinery, kind: refinery, at: {anchor: Kremenchuk, dir: N, km: 6}, importance: 0.9, feeds: [CRL, DAN]}
+  - {id: obj-lysychansk-ref, name: Lysychansk refinery, kind: refinery, at: {anchor: Lysychansk}, importance: 0.7}
+  - {id: obj-donets-water, name: Donets canal pumping station, kind: water, at: {anchor: Sloviansk}, importance: 0.7}
+  - {id: obj-kursk-npp, name: Kursk nuclear plant, kind: energy, at: {anchor: Kursk, dir: W, km: 32}, importance: 0.9, feeds: [MOS]}
+  - {id: obj-saratov-ref, name: Saratov refinery, kind: refinery, at: {anchor: Saratov}, importance: 0.8, feeds: [MOS]}
+  - {id: obj-volga-hpp, name: Volga hydro dam, kind: dam, at: {anchor: Volgograd, dir: N, km: 14}, importance: 0.8, feeds: [CHC]}
+  - {id: obj-voronezh-water, name: Voronezh reservoir, kind: water, at: {anchor: Voronezh, dir: S, km: 8}, importance: 0.6}

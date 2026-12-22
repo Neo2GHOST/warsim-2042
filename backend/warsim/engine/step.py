@@ -8,13 +8,16 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from ..core.ops import apply_ops
-from ..core.schemas import (AddMarker, MARKER_TTL, MoveEntity, RemoveMarker, SetControl, SetObjective, SetOwner,
+from ..core.schemas import (AddMarker, CreateEntity, MARKER_TTL, MoveEntity, RemoveEntity, RemoveMarker, SetControl, SetObjective, SetOwner,
                             UpdateEntity, WorldState)
 from ..core.world import WorldBase
 from . import adjudicate as A
+from . import special as S
+from . import total_war as T
 from .events import draw_events, draw_weather, load_table
 from .factions_rule import faction_orders
 from .observe import engaged_pairs, observe
+from .rules import COVERT, unit_type
 from .world_events import apply_minors
 
 
@@ -91,13 +94,23 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
         events = draw_events(table, world, state, days, rng)
     minors = _result(f_minor, c, "minor states") or {}
     extra.shutdown()
+    if st.extended:
+        minors.update(T.rule_neighbours(world, st, set(minors), rng))
+        T.persuade(c, orders)
+        T.force_help(st, minors)
     messages = apply_minors(c, minors)
+    if st.extended:
+        T.apply_neighbours(c, minors)
     A.apply_events(c, events, "before")
 
     # P3-P5: movement, fires, attacks, skirmishes, events, upkeep
     attacks = A.execute_movement(c, all_orders)
+    if st.extended:
+        T.move_neighbours(c)
     A.execute_fires(c, all_orders)
+    flights = S.execute(c, all_orders)
     A.execute_attacks(c, attacks)
+    S.after_battles(c)
     engaged = {a["attacker"] for a in attacks} | {a["target"] for a in attacks}
     A.execute_skirmishes(c, engaged)
     applied_events = A.apply_events(c, events, "after")
@@ -105,6 +118,12 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
         agents.adjudicate(c)   # bounded AI adjustments and narratives (God, design 4.2)
     A.weather_marker(c)
     A.upkeep(c)
+    if st.extended:
+        for eid in [i for i, e in state.entities.items() if e.activity == "destroyed" and unit_type(e, state) in COVERT]:
+            st.entities.pop(eid, None)   # a covert group leaves no wreck on the map
+        S.upkeep(c)
+        c.key_moments += T.update_pressure(st)
+        S.capitulation(c, orders)
     _objective_changes(c, state)
     _prune_markers(c, end)
 
@@ -125,6 +144,9 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
         res_state = res.state
         warnings.extend(res.warnings)
     res_state.date = fmt_date(end)
+    if st.extended:
+        for k in ("wars", "factions", "baseline", "pressure", "arsenal", "influence", "incidents"):
+            setattr(res_state, k, getattr(st, k))
     for f, od in orders.items():
         if od.get("notebook_update"):
             res_state.notebooks[f] = od["notebook_update"]
@@ -138,7 +160,7 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
 
     # P6 observations and knowledge, P7 intelligence reports
     obs_log = observe(world, res_state, res_state.date, days, weather["type"], random.Random(seed ^ 0x9E3779),
-                      engaged_pairs(c.outcomes))
+                      engaged_pairs(c.outcomes), flights=flights)
     for f in obs_log:
         res_state.intel_reports[f] = rule_intel_report(world, res_state, f, obs_log[f])
     if agents is not None:
@@ -202,17 +224,21 @@ def diff_ops(a: WorldState, b: WorldState) -> list:
     for eid, e in b.entities.items():
         old = a.entities.get(eid)
         if old is None:
+            ops.append(CreateEntity(op="create_entity", entity=e))
             continue
         if (old.position.lat, old.position.lon) != (e.position.lat, e.position.lon):
             ops.append(MoveEntity(op="move_entity", id=eid, position=e.position, path=e.path, activity=e.activity,
                                   destination=e.destination))
         fields = {}
-        for k in ("activity", "near_anchor", "strength", "destination"):
+        for k in ("activity", "near_anchor", "strength", "destination", "faction", "name", "parent", "base", "ammo", "task", "unit_type"):
             nv, ov = getattr(e, k), getattr(old, k)
             if nv != ov:
                 fields[k] = nv.model_dump() if hasattr(nv, "model_dump") else nv
         if fields:
             ops.append(UpdateEntity(op="update_entity", id=eid, fields=fields))
+    for eid in a.entities:
+        if eid not in b.entities:
+            ops.append(RemoveEntity(op="remove_entity", id=eid))
     for mid, m in b.markers.items():
         if mid not in a.markers:
             ops.append(AddMarker(op="add_marker", marker=m))
@@ -251,6 +277,7 @@ def write_chronicle(world: WorldBase, before: WorldState, after: WorldState, c: 
     sk = [o for o in c.outcomes if o["type"] == "skirmish"]
     if sk:
         lines.append(f"{len(sk)} minor exchanges of fire along the line of contact.")
+    lines += [o["text"] for o in c.outcomes if o["type"] in ("special", "neighbour") and o["result"] not in ("secret", "miss", "empty_position")]
     for ev in events:
         lines.append(ev.get("text", ev["label"]))
     for f, od in orders.items():

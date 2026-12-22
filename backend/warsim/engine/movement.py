@@ -9,7 +9,7 @@ from ..core.world import WorldBase, haversine_km
 from .rules import MOVE_FACTOR
 
 NAVAL = {"ship"}
-FLYING = {"air", "drone", "person"}
+FLYING = {"air", "drone", "person", "fighter", "strike_aircraft", "spy_plane"}
 
 
 def cell_cost_km(world: WorldBase, overrides: dict[str, str], cell: str, utype: str) -> float | None:

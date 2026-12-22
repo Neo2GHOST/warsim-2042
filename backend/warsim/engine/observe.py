@@ -8,7 +8,7 @@ import random
 
 from ..core.schemas import Entity, KnowledgeItem, LatLon, WorldState
 from ..core.world import WorldBase, destination, haversine_km
-from .rules import enemies_of, unit_type
+from .rules import BASES, COVERT, enemies_of, unit_type
 
 # sensor ranges in km by unit type: (visual, drone, radio intercept)
 SENSORS = {
@@ -17,6 +17,8 @@ SENSORS = {
     "rocket_artillery": (6, 30, 0), "air_defense": (10, 0, 60), "engineers": (6, 10, 0), "hq": (5, 15, 80),
     "supply": (4, 0, 0), "partisans": (10, 8, 0), "ship": (25, 0, 60), "air": (60, 0, 0), "drone": (0, 50, 0),
     "civilian": (3, 0, 0), "person": (2, 0, 0),
+    "air_base": (10, 0, 0), "missile_base": (8, 0, 0), "uav_recon": (3, 60, 0), "uav_strike": (3, 30, 0), "missile_medium": (4, 0, 0),
+    "missile_long": (4, 0, 0), "saboteur": (12, 0, 0), "collaborator": (10, 0, 0),
 }
 CONCEAL = {"forest": 0.55, "urban": 0.7, "marsh": 0.75, "mountains": 0.65, "hills": 0.85, "plains": 1.0,
            "farmland": 1.0, "sea": 1.1, "lake": 1.1}
@@ -43,7 +45,8 @@ def _days(a: str, b: str) -> float:
 
 
 def _observers(st: WorldState, faction: str) -> list[Entity]:
-    return [e for e in st.entities.values() if e.faction == faction and e.activity != "destroyed" and not e.off_map_region]
+    return [e for e in st.entities.values() if e.faction == faction and e.activity != "destroyed" and not e.off_map_region
+            and not e.base]
 
 
 def _detect(world: WorldBase, st: WorldState, o: Entity, t: Entity, weather: str, rng: random.Random,
@@ -55,6 +58,8 @@ def _detect(world: WorldBase, st: WorldState, o: Entity, t: Entity, weather: str
     terr = world.terrain_at(world.cell_of(t.position.lat, t.position.lon), st.terrain) or "plains"
     k = CONCEAL.get(terr, 1.0) * ACTIVITY_SEE.get(t.activity, 1.0) * SIZE_SEE.get(t.echelon, 0.8)
     if t.kind == "person":
+        k *= 0.3
+    if unit_type(t, st) in COVERT:
         k *= 0.3
     best = None
     for p, method in (
@@ -100,7 +105,8 @@ def _belief(t: Entity, st: WorldState, q: float, rng: random.Random, prev: Knowl
 
 
 def observe(world: WorldBase, st: WorldState, date: str, days: float, weather: str, rng: random.Random,
-            engaged: list[tuple[str, str, float]] | None = None, initial: bool = False) -> dict:
+            engaged: list[tuple[str, str, float]] | None = None, initial: bool = False,
+            flights: list[dict] | None = None) -> dict:
     """Update st.knowledge, st.known_markers in place. engaged: (observer entity, target entity, quality) pairs
     from combat this step. Returns a log of observations per faction (step artifact)."""
     log: dict[str, list[dict]] = {}
@@ -109,13 +115,13 @@ def observe(world: WorldBase, st: WorldState, date: str, days: float, weather: s
     for f in playable:
         obs = _observers(st, f)
         hqs = [e for e in obs if e.echelon in HQ_ECHELONS]
-        targets = [e for e in st.entities.values() if e.faction != f and e.activity != "destroyed" and not e.off_map_region
+        targets = [e for e in st.entities.values() if e.faction != f and e.activity != "destroyed" and not e.off_map_region and not e.base
                    and (e.faction in enemies_of(st, f) or e.kind != "person")]
         best: dict[str, tuple[float, str, Entity, bool]] = {}
         for o in obs:
             if o.kind == "person" and not o.significant:
                 continue
-            reaches = (not hqs) or o.echelon in HQ_ECHELONS or any(
+            reaches = (not hqs) or unit_type(o, st) in COVERT or o.echelon in HQ_ECHELONS or any(
                 haversine_km(o.position.lat, o.position.lon, h.position.lat, h.position.lon) <= REPORT_RANGE_KM for h in hqs)
             for t in targets:
                 if abs(t.position.lat - o.position.lat) > 1.2 or abs(t.position.lon - o.position.lon) > 1.8:
@@ -134,7 +140,23 @@ def observe(world: WorldBase, st: WorldState, date: str, days: float, weather: s
                 continue
             if rng.random() < p_rep * SIZE_SEE.get(t.echelon, 0.8) * (0.5 if t.activity == "hiding" else 1.0):
                 best[t.id] = (rng.uniform(0.3, 0.55), "report", ground[0], True)
+        for x in flights or []:   # reconnaissance flights of the total war rules
+            if x["faction"] != f or x["by"] not in st.entities:
+                continue
+            for t in targets:
+                if haversine_km(t.position.lat, t.position.lon, *x["pos"]) > x["radius"]:
+                    continue
+                p = 0.8 * (0.4 if t.kind == "person" else 0.15 if unit_type(t, st) in COVERT else 1.0) * WEATHER_SEE.get(weather_type, 1.0)
+                q = rng.uniform(0.55, 0.9)
+                if rng.random() < p and (t.id not in best or q > best[t.id][0]):
+                    best[t.id] = (q, x["method"], st.entities[x["by"]], True)
+        if initial and st.extended:   # places nobody can hide: bases, capitals
+            for t in targets:
+                if t.faction in enemies_of(st, f) and (unit_type(t, st) in BASES or t.echelon == "command" or t.kind == "person"):
+                    best[t.id] = (0.7, "report", obs[0], True)
         for a, b, q in engaged or []:
+            if b in st.entities and st.entities[b].base in st.entities:   # the enemy traces an attack back to the base
+                b = st.entities[b].base
             if a in st.entities and b in st.entities and st.entities[a].faction == f and st.entities[b].faction != f:
                 if b not in best or q > best[b][0]:
                     best[b] = (q, "combat", st.entities[a], True)
@@ -160,10 +182,12 @@ def observe(world: WorldBase, st: WorldState, date: str, days: float, weather: s
             if cid in seen_ids:
                 continue
             k = kn[cid]
-            k.confidence = round(max(0.0, k.confidence - DECAY_PER_DAY * days), 2)
-            k.error_km = round(min(60.0, k.error_km + 4 * days), 1)
+            still = st.extended and (k.unit_type in BASES or k.echelon == "command" or k.kind == "person")   # they rarely move
+            k.confidence = round(max(0.0, k.confidence - DECAY_PER_DAY * days * (0.25 if still else 1)), 2)
+            k.error_km = round(min(60.0, k.error_km + (0.5 if still else 4) * days), 1)
             age = _days(k.last_seen, date)
-            if k.confidence < 0.05 or age > MAX_AGE_DAYS:
+            if k.confidence < 0.05 or age > MAX_AGE_DAYS * (2 if still else 1) or (
+                    st.extended and k.about and (k.about not in st.entities or st.entities[k.about].activity == "destroyed")):
                 del kn[cid]
         # false contacts (design 2.5: phantoms look like real contacts to the side)
         if not initial and rng.random() < min(0.5, 0.12 * days):
