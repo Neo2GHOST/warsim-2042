@@ -10,6 +10,7 @@ import Timeline, { EventLines, significantEvents } from "./Timeline";
 import Intro, { INTRO, SAMPLE } from "./Intro";
 import type maplibregl from "maplibre-gl";
 import Inspector from "./Inspector";
+import Sound from "./Sound";
 import ToolsPanel from "./ToolsPanel";
 import { MARKER_GROUPS, type Marker, type Op, type Place, type StepInfo, type Tracks, type WorldBase, type WorldState } from "./types";
 import type { IconStyle } from "./icons";
@@ -541,6 +542,7 @@ export default function App() {
         </>}
         <span className="spacer" />
         {run?.use_ai && (run.cost_usd ?? 0) > 0 && <span className="runinfo" title="AI cost of the current run">${(run.cost_usd ?? 0).toFixed(2)}</span>}
+        <Sound />
         <button data-tour="present" disabled={!state} onClick={() => setPresent(!present)} title="Presentation mode for screen recording (OBS): full map, captions, playback only. Esc to leave.">{present ? "✕ Exit presentation" : "🎥 Present"}</button>
         <button className="hide-present" data-tour="ai" onClick={() => setSettingsOpen(true)} title="AI providers, roles and budget">⚙ AI</button>
         <button className="hide-present" data-tour="prompts" disabled={!campaign} onClick={() => setPromptsOpen(true)} title="History of agent calls: full prompts and answers">Prompts</button>
