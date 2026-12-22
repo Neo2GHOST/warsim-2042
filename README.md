@@ -119,6 +119,11 @@ Changes can be undone.
 
 ![Presentation mode](docs/images/present.jpg)
 
+### Music
+
+A soundtrack plays in a loop. The speaker button in the top bar turns it off, the slider next to it sets the volume, and the game
+remembers both. Browsers allow sound only after the first click or key press on the page.
+
 ## How it works
 
 | Who | What the AI decides |
@@ -142,8 +147,13 @@ entered in the settings in `config/secrets.local.yaml`; neither is part of the r
 - The AI can still be wrong or repeat itself, and small models more so.
 - There is one start map so far, with fronts along the Dnieper.
 
+## Licence
+
+The game is released under the [MIT licence](LICENSE). Map data, fonts and libraries keep their own licences, see Credits.
+
 ## Credits
 
+Soundtrack: generated with Google AI.
 Map data: [Natural Earth](https://www.naturalearthdata.com/) (public domain), [GeoNames](https://www.geonames.org/) (CC BY 4.0),
 NOAA ETOPO1 (public domain); details in [world/PROVENANCE.md](world/PROVENANCE.md). Fonts: [PROVENANCE.md](frontend/public/fonts/PROVENANCE.md).
 Built with FastAPI, React, MapLibre, H3 and milsymbol.
