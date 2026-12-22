@@ -5,8 +5,6 @@ battles and writes the chronicle. You choose the world, watch the map day by day
 
 ![Browsing a campaign: units, borders and events change from day to day](docs/images/demo.gif)
 
-![The map and the timeline with the events of one day](docs/images/timeline.jpg)
-
 > WARSIM 2042 is an AI-generated work of fiction. All states, leaders, armed forces and events are invented; only the geography is real.
 
 ## The story
