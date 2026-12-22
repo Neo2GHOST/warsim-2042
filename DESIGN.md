@@ -293,7 +293,7 @@ for each step:
 ### 4.1 Co spočítá kód v P2
 
 - **Rozkazy:** existující jednotky, adresát v dosahu spojení (jinak zpoždění), převod bodů orientace na souřadnice, kontrola, že bod existuje (neznámý název → nejbližší shoda + varování, nebo vrácení agentovi).
-- **Pohyb:** hledání cesty (A* po hexech se silnicemi), maximální vzdálenost za krok = rychlost × terén × silnice × počasí × únava × zásoby × délka kroku.
+- **Pohyb:** hledání cesty (A* po hexech se silnicemi), maximální vzdálenost za krok = rychlost × terén × silnice × počasí × únava × zásoby × délka kroku. Když dosah nestačí na celý hex, jednotka ujde jeho část a v dalším kroku pokračuje odtamtud.
 - **Kontakty a sektory:** dvojice nepřátelských entit, které se mohou dostat do dosahu senzorů nebo zbraní; shluky kontaktů = sektory (jeden subagent `Adjudicator` na sektor). Údery na dálku (rakety, letectvo, drony) se přiřadí do sektoru cíle.
 - **Kostky a šance:** pro každou akci hod `[0,1)` a základní šance z jednoduchých tabulek (poměr sil, terén, opevnění, překvapení, počasí, protivzdušná obrana). Bůh musí výsledek respektovat; příběh a vedlejší účinky vymýšlí sám.
 - **Náhodné události:** tabulka podle scénáře, ročního období a regionu (porucha, nemoc, dezerce, civilisté na silnici, zvěř na minovém poli, požár skladu, dezinformace, převrat, bouře…).

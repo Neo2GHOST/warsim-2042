@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 import warsim.storage.campaign as storage
 from warsim.api import app as app_module
-from warsim.core.world import get_world
+from warsim.core.world import get_world, haversine_km
 from warsim.engine.movement import advance
 from warsim.engine.step import run_step
 from warsim.scenario import build_initial_state, load_yaml
@@ -91,3 +91,33 @@ def test_run_via_api(tmp_path, monkeypatch):
         c.close()
     app_module._campaigns.clear()
     app_module._runners.clear()
+
+
+def test_slow_unit_keeps_moving_every_step():
+    """A daily budget below one hex (17 km) used to be lost, so tired infantry never moved."""
+    world = get_world()
+    start, goal = (48.2712, 35.6446), world.resolve({"anchor": "Pavlohrad"})
+    pos, days = start, 0
+    while pos != goal and days < 40:
+        new, path, reached = advance(world, {}, pos, goal, "infantry", 5)
+        assert new != pos and haversine_km(*pos, *new) <= 5.01
+        assert path[-1] == (round(new[0], 4), round(new[1], 4))
+        pos, days = new, days + 1
+    assert reached and days >= haversine_km(*start, *goal) / 5
+    # the same way costs about the same in small steps and at once
+    one, _, ok = advance(world, {}, start, goal, "infantry", 5 * days)
+    assert ok and one == goal
+    assert not advance(world, {}, start, goal, "infantry", 5 * (days - 2))[2]
+
+
+def test_ground_units_never_stop_in_water():
+    world = get_world()
+    start, goal = world.resolve({"anchor": "Berdiansk"}), world.resolve({"anchor": "Mariupol"})
+    ends, pos = {world.cell_of(*start), world.cell_of(*goal)}, start
+    for _ in range(80):
+        pos, _, reached = advance(world, {}, pos, goal, "marines", 4)
+        c = world.cell_of(*pos)
+        assert c in ends or world.terrain_at(c, {}) not in ("sea", "lake")
+        if reached:
+            return
+    raise AssertionError("never arrived")
