@@ -80,3 +80,16 @@ def test_model_size():
     size = lambda m: E.model_size(p, None, m)   # noqa: E731
     assert size("google/gemma-4-26b-a4b-qat") == 26 and size("Qwen3-14B-Instruct") == 14 and size("some-model") is None
     assert re.fullmatch(r"\d+", str(E.MIN_B))
+
+
+def test_one_weak_side_task_does_not_spoil_the_verdict():
+    from types import SimpleNamespace as N
+
+    def verdict(**wrong):
+        calls = [("", N(role=r, ok=True, latency_s=1, error="", model="m")) for _, roles, _ in E.TASKS.values() for r in roles]
+        content = {f"{g}: check": [10 - wrong.get(g, 0), 10] for g in E.TASKS}
+        return E.grade({"calls": calls, "content": content, "notes": [], "samples": {}, "seconds": 1, "groups": E.GROUPS})["verdict"]
+
+    assert verdict() == verdict(minor=3) == "good"
+    assert verdict(minor=3, world=3) == verdict(judge=3) == verdict(minor=8) == "limited"
+    assert verdict(judge=8) == "bad"

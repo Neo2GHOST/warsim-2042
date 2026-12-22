@@ -275,7 +275,7 @@ def run_exam(cfg: dict, only: set[str] | None = None, count: int = 2, parallel: 
 
 
 def grade(raw: dict, size_b: float | None = None) -> dict:
-    """Verdict: good (every task), limited (the war works, some texts or states fall back to the rules) or bad."""
+    """Verdict: good (every task; one weak side task is allowed, its few checks vary by chance), limited (the war works, some texts or states fall back to the rules) or bad."""
     by = defaultdict(list)
     for _, r in raw["calls"]:
         by[r.role.split(":")[0]].append(r)
@@ -295,7 +295,7 @@ def grade(raw: dict, size_b: float | None = None) -> dict:
                       "important": important, "answers": [answered, len(rs)], "checks": [right, total],
                       "seconds": round(sum(r.latency_s for r in rs) / len(rs), 1) if rs else None, "problems": problems[:6]})
     bad = [t for t in tasks if t["grade"] == "bad"]
-    verdict = ("good" if all(t["grade"] == "good" for t in tasks)
+    verdict = ("good" if not bad and all(t["grade"] == "good" for t in tasks if t["important"]) and sum(t["grade"] == "weak" for t in tasks) <= 1
                else "bad" if any(t["important"] for t in bad) or len(bad) > 2 else "limited")
     # agents of one phase answer at the same time, the phases follow one another
     avg = {k: sum(r.latency_s for r in v) / len(v) for k, v in by.items()}

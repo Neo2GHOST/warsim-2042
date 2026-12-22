@@ -1,7 +1,7 @@
 import type { ExamStatus } from "./api";
 
 const VERDICT = {
-  good: ["Suitable", "The model manages every task of the game."],
+  good: ["Suitable", "The model manages the game."],
   limited: ["Usable with limits", "The war will work, but some tasks are weak. Failed answers are replaced by simple rules."],
   bad: ["Not suitable", "The model fails at tasks that decide the war. Choose a larger one."],
 } as const;
