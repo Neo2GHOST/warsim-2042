@@ -1,7 +1,9 @@
 # WARSIM 2042
 
-**A war simulation that plays itself.** AI commands the armies, plays the neighbouring states, invents what goes wrong, decides the
-battles and writes the chronicle. You choose the world, watch the map day by day and may rewrite history whenever you like.
+**A war simulation that plays itself.** Multiple AIs command the armies, plays the neighbouring states, plays the in-game GOD, invents what goes wrong, decides the
+battles and writes the chronicle. You choose the world, watch the map day by day and may rewrite history and change the future whenever you like.
+
+**Gameplay here:** > > > https://youtu.be/-5uvr82fICs < < <
 
 ![Browsing a campaign: units, borders and events change from day to day](docs/images/demo.gif)
 
