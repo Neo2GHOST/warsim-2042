@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    fs: { allow: [".", "../docs/images"] },   // the title picture of the intro
     proxy: { "/api": "http://127.0.0.1:8765" },
   },
   build: { outDir: "dist", chunkSizeWarningLimit: 2000 },

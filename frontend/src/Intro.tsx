@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import picture from "../../docs/images/title.png";   // drawn by tools/title_image.py
 import { pictorialSvg, UNIT_TYPE_LABEL } from "./unitIcons";
 
 export const SAMPLE = "Campaign 14";   // shipped with the game (samples/)
@@ -9,6 +10,7 @@ export type IntroStep = {
   campaign: boolean;                          // the sample campaign is open, or the start page is shown
   tab?: string; dialog?: "ai" | "run";
   light?: string;                             // area left bright without an arrow
+  picture?: string;                           // the step is only this picture, as large as the window allows; the text describes it
   icons?: string[];                           // unit types shown with their names
 };
 
@@ -19,6 +21,9 @@ const TAB = (tab: string, text: string, more: Point[] = []): IntroStep => ({
 const AI_ROW = '.settings tr:has([data-tour="ai-url"] input) ';
 
 export const INTRO: IntroStep[] = [
+  { title: "WARSIM 2042", campaign: false, picture,
+    text: "A war simulation that plays itself. AI commands both sides, the neighbours and God. God knows the whole truth, gives each side only the reports it could have "
+      + "and decides the battles by odds and dice. Step in at any moment: the war goes on from there and the story takes another course." },
   { title: "Welcome to 2042", campaign: false,
     text: "Ten years ago a global catastrophe broke the old order. States fell apart, borders moved, food and fuel ran short. "
       + "New powers now fight over what is left. AI plays every side, the rest of the world and God, who decides the battles. You set the stage, watch, and may rewrite history.\n"
@@ -193,11 +198,11 @@ export default function Intro({ index, atStart, onAtStart, onGo, onClose }: {
           })}
         </svg>
       )}
-      <div ref={card} className="intro-card" role="dialog" aria-modal="true" aria-labelledby="intro-title"
+      <div ref={card} className={"intro-card" + (s.picture ? " picture" : "")} role="dialog" aria-modal="true" aria-labelledby="intro-title"
         style={geo ? { left: geo.card.x, top: geo.card.y } : { visibility: "hidden" }}>
         <button className="intro-skip" onClick={onClose} title="Close the intro (Esc)">Skip ✕</button>
         <h2 id="intro-title">{s.title}</h2>
-        {s.text?.split("\n").map((t) => <p key={t}>{t}</p>)}
+        {s.picture ? <img src={s.picture} alt={s.text} width={1920} height={1080} /> : s.text?.split("\n").map((t) => <p key={t}>{t}</p>)}
         {s.icons && <div className="intro-icons">{s.icons.map((t) => <span key={t}>
           <i dangerouslySetInnerHTML={{ __html: pictorialSvg({ id: t, faction: "", kind: "unit", name: "", unit_type: t, echelon: "none", activity: "holding" } as any, { "": { color: "#2f6fb5" } } as any, 46, null) }} />{UNIT_TYPE_LABEL[t as keyof typeof UNIT_TYPE_LABEL]}</span>)}</div>}
         {s.points && (s.points.length > 1
