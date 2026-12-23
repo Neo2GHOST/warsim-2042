@@ -58,6 +58,22 @@ fight over what is left. Three catastrophes are available, and each leads to a d
 | **The Grey Decade** | A long pandemic; illness and outbreaks never quite end |
 | **The Year Without Summer** | A volcanic winter with frost, failed crops and hunger |
 
+## The war
+
+Two states fight along a front east of the Dnieper: the Dnieper Union defends itself, the Eastern Directorate attacks.
+
+- **Forces.** Infantry, tanks, artillery and air defence on the ground; air bases, aircraft, UAVs and missiles; saboteurs and collaborators
+  behind the lines; a few nuclear and biological weapons as a last resort.
+- **Supplies and reserves.** Convoys bring supplies from the depots and can be ambushed. Reserve units and recruits wait in the depots.
+- **Escalation.** The harder a side is pressed, the harsher it fights.
+- **Neighbours.** They have their own troops and interests and can be drawn into the war.
+- **Information.** The sides spread true and false information, to everyone or to one state.
+- **Disasters.** Strikes and accidents cause fires, floods, epidemics or contamination that last for days or years.
+- **The end.** One side capitulates, never early or without a grave reason. The game stops with a final report: who lost and why, the
+  losses, the weapons used and what comes next.
+
+See [the rules](docs/TOTAL_WAR.md).
+
 ## Quick start (Windows)
 
 1. Install [Python 3.12 or newer](https://www.python.org/downloads/) and tick *Add python.exe to PATH*.
@@ -67,7 +83,8 @@ fight over what is left. Three catastrophes are available, and each leads to a d
 The first start installs the Python packages (about a minute). Then the game opens in your browser at `http://127.0.0.1:8765/`. Later starts
 take a few seconds. Closing the black window stops the game.
 
-A short intro shows you around, using **Campaign 6**, a sample of 102 steps played by AI. You can explore it, replay it and read every prompt
+A short intro shows you around, using **Campaign 6**, a sample of 102 steps played by AI. It is from an older version, without air
+forces, missiles and supply convoys. You can explore it, replay it and read every prompt
 **without any AI installed**.
 
 <details>
@@ -177,14 +194,6 @@ remembers both. Browsers allow sound only after the first click or key press on 
 The scenes of a day have sounds of their own: marches, engines, shots, impacts, alarms, crowds. There are 43 kinds,
 each in several variants that take turns by chance. **sounds** next to the playback
 buttons turns them off and sets their volume.
-
-## Extended version: Total War
-
-Every new campaign is played by the **Total War** rules, with air bases, strike aircraft, spy planes, UAV units, missiles, nuclear and biological
-weapons, saboteurs and collaborators. Neighbouring states have their own troops and interests and can be drawn into the war. The harder a
-side is pressed, the harsher it fights, until one of them capitulates, which
-no side does early or without a grave reason. The sides also spread true and false information, to everyone or to one state. When a side
-gives up, the game stops with a final report: who lost and why, the losses, the weapons used and what comes next. See [the rules](docs/TOTAL_WAR.md).
 
 ## How it works
 

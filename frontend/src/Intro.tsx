@@ -25,23 +25,37 @@ export const INTRO: IntroStep[] = [
       + "The map is not fixed: borders move as the story unfolds, and you can change the terrain too.\n"
       + "To play fully you need an AI: a local one on your graphics card, or a paid one such as Claude. Without it, only simple rules decide.",
     points: [{ at: '[data-tour="catastrophe"] select', text: "Choose the catastrophe the world went through. Each one left other borders, and every new campaign deploys the units and bases differently." }] },
-  { title: "Total War: the forces", campaign: false,
-    text: "The sides also fight from the air, with missiles and behind the front line. Depots hold reserves for hard times. Units waiting in a base have no icon of their own: point at the base to see them.\n"
-      + "Troops live from supplies. Convoys bring them from the depots and can be ambushed on the road; the command decides whether a convoy goes to a unit or the unit to the supplies.",
-    icons: ["air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike", "missile_medium", "missile_long", "saboteur", "collaborator", "army_base", "supply"] },
-  { title: "Total War: how it escalates", campaign: false,
-    text: "The harder a side is pressed, the harsher it fights. The defender goes from holding the line to hunting the enemy command and head of state, the attacker from "
-      + "step-by-step conquest to a general offensive. In hard times both send saboteurs and win over civilians on enemy ground. Nuclear and biological weapons are few and a last resort.\n"
-      + "The neighbours have their own troops and interests. They guard the power plants, dams and refineries they depend on, and can be persuaded, threatened or manipulated into helping.\n"
+  { title: "How the war goes", campaign: false,
+    text: "Two states are at war along a front east of the Dnieper: the Dnieper Union defends itself, the Eastern Directorate attacks. Their neighbours watch, trade and arm.\n"
+      + "Every turn each side gets reports about the enemy. They may be late, imprecise or wrong. Its leader then sets the strategy and its staff gives orders to the units. The sides decide at the same time and do not see each other's plans.\n"
+      + "The world adds accidents, weather and unrest. The program works out what is possible and rolls the dice, God decides the battles and writes the chronicle." },
+  { title: "Forces on the ground", campaign: false,
+    text: "Brigades hold the front and take ground. Artillery fires from behind them, air defence stops aircraft and missiles, headquarters lead. Terrain, morale, supplies and tiredness decide how well a unit fights.",
+    icons: ["infantry", "motorized", "mechanized", "armor", "marines", "artillery", "rocket_artillery", "air_defense", "hq"] },
+  { title: "Air, missiles and covert groups", campaign: false,
+    text: "Aircraft, UAVs and missiles strike far behind the front and look for targets. Saboteurs and collaborators work behind enemy lines. Units waiting in a base have no icon of their own: point at the base to see them.",
+    icons: ["air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike", "missile_medium", "missile_long", "saboteur", "collaborator"] },
+  { title: "Supplies and reserves", campaign: false,
+    text: "Troops live from supplies. Convoys bring them from the depots and can be ambushed or bombed on the road. The command decides whether a convoy goes to a unit or the unit to the supplies.\n"
+      + "Depots also hold reserve units and recruits, who are called to the front when a side is in trouble.",
+    icons: ["army_base", "supply"] },
+  { title: "How the war escalates and ends", campaign: false,
+    text: "The harder a side is pressed, the harsher it fights: from holding the line or taking ground step by step to general offensives, sabotage and the hunt for the enemy command. "
+      + "Nuclear and biological weapons are few and a last resort.\n"
+      + "The war ends when one side capitulates, but nobody gives up without a grave reason. A final report then explains who lost and why, counts the losses and says what comes next. You can continue the game after it." },
+  { title: "Neighbours, words and disasters", campaign: false,
+    text: "The neighbours have their own troops and interests. They guard the power plants, dams and refineries they depend on, can be persuaded, threatened or manipulated into helping, and may enter the war.\n"
       + "Words are weapons too: a side can tell everyone, or one state in confidence, the truth or a lie. An uncovered lie costs it trust.\n"
-      + "The war ends when one side capitulates, but nobody gives up without a grave reason." },
+      + "Strikes and accidents can cause fires, floods, epidemics, poisoned water or fallout. The map shows the area, its phase and the days left until recovery." },
   { title: "Create or open a campaign", campaign: false,
     points: [{ at: '[data-tour="create"]', text: "Name your campaign and create it." },
-      { at: '[data-tour="campaign"]', text: `Or open an existing one. Next, we open ${SAMPLE}, a sample already played by AI.` }] },
+      { at: '[data-tour="campaign"]', text: `Or open an existing one. Next, we open ${SAMPLE}, a sample already played by AI. It is from an older version, without air forces, missiles, supply convoys and pressure on the sides.` }] },
   { title: "The map", campaign: true, light: ".maps",
-    text: "Icons are the units. The line behind an icon shows how it got there.",
+    text: "Icons are the units, the line behind an icon shows how it got there. Labels in the states show their troops, vehicles, bases and people: what is left and what there was. "
+      + "Where something is lost, a small window in the colours of the sides counts it.",
     points: [{ at: '[data-tour="date"]', text: "The day you see. Step through the days with ◀ ▶ or the arrow keys." },
-      { at: '[data-tour="present"]', text: "Full map without panels, for watching or recording." }] },
+      { at: '[data-tour="present"]', text: "Full map without panels, for watching or recording." },
+      { at: '[data-tour="music"]', text: "Music on or off, with its volume next to it." }] },
   { title: "Connect the AI", campaign: true, dialog: "ai", light: ".modal.settings",
     points: [{ at: '[data-tour="ai"]', text: "Opens these settings. Do this once before the first run." },
       { at: '[data-tour="ai-recommended"]', text: "Recommended settings of the model for a GPU with 24 GB." },
@@ -54,7 +68,8 @@ export const INTRO: IntroStep[] = [
       { at: '[data-tour="size"] select', text: "How much time one step covers." },
       { at: '[data-tour="use-ai"]', text: "On: AI decides. Off: simple rules, fast and without AI." },
       { at: '[data-tour="go"]', text: "Starts the simulation." }] },
-  TAB("timeline", "All days, newest first. Under the chosen day are its main events, with lines to the map. The day plays scene by scene and the map follows; move the map to take over, or skip it. Round signs mark days with great weapons, great losses or disasters. The tab blinks when new days are ready."),
+  TAB("timeline", "All days, newest first. Under the chosen day are its main events, with lines to the map. Round signs mark days with great weapons, great losses or disasters. The tab blinks when new days are ready.",
+    [{ at: ".tabbody .playctl", text: "The day plays scene by scene, with sounds, and the map follows. Move the map to take over. Here you play or skip the day and set the speed, the camera and the sounds." }]),
   TAB("view", "See the map as God or as one side knows it, and switch map layers on and off. It also has a legend of the unit icons and shows how hard pressed each side is and where the neighbours stand."),
   TAB("inspect", "Details of whatever you click on the map, and tools to change the world."),
   TAB("briefing", "The story so far: the world, the sides and why they fight."),

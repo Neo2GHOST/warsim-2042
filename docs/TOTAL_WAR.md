@@ -1,6 +1,6 @@
-# Total War rules
+# Rules of the war
 
-An extension of WARSIM 2042, used by every new campaign. Everything is AI-generated fiction. Weapons are
+The rules of every new campaign of WARSIM 2042. Everything is AI-generated fiction. Weapons are
 abstract game pieces: a range, a dice roll and an effect. Old campaigns on the classic start map play as before.
 
 As in the rest of the game, the AI chooses and the code decides what is possible, rolls the dice and applies the limits. Without

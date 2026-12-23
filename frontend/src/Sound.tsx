@@ -33,7 +33,7 @@ export default function Sound() {
   }, [audible]);
 
   return (
-    <span className="sound">
+    <span data-tour="music" className="sound">
       <audio ref={audio} src={track} loop preload="auto" />
       <button aria-pressed={!audible} aria-label="Mute music" title={audible ? "Turn the music off" : "Turn the music on"}
         onClick={() => setSound({ on: !audible, volume: volume || 0.4 })}>{audible ? "🔊" : "🔇"}</button>
