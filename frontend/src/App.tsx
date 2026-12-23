@@ -133,7 +133,6 @@ export default function App() {
   const [newName, setNewName] = useState("Campaign 1");
   const [scenarios, setScenarios] = useState<{ catastrophes: any[]; start_maps: any[] }>({ catastrophes: [], start_maps: [] });
   const [newCat, setNewCat] = useState("catastrophe_F.yaml");
-  const [newMap, setNewMap] = useState("start_total_war.yaml");
   const [iconStyle, setIconStyle] = useState<IconStyle>(() => (localStorage.getItem("warsim.iconStyle") as IconStyle) || "pictorial");
   useEffect(() => { localStorage.setItem("warsim.iconStyle", iconStyle); }, [iconStyle]);
 
@@ -250,7 +249,7 @@ export default function App() {
 
   const createCampaign = async () => {
     try {
-      await api.createCampaign(newName.trim(), newCat, newMap);
+      await api.createCampaign(newName.trim(), newCat);
       localStorage.removeItem(seenKey(newName.trim()));
       setCampaigns(await api.campaigns());
       await openCampaign(newName.trim());
@@ -697,9 +696,7 @@ export default function App() {
             <label data-tour="catastrophe">Catastrophe <select value={newCat} onChange={(e) => setNewCat(e.target.value)}>
               {scenarios.catastrophes.map((s: any) => <option key={s.file} value={s.file}>{s.id}: {s.name}</option>)}
             </select></label>
-            <label data-tour="start-map">Start map <select value={newMap} onChange={(e) => setNewMap(e.target.value)}>
-              {scenarios.start_maps.map((s: any) => <option key={s.file} value={s.file}>{s.name}</option>)}
-            </select></label>
+            <p className="muted small">Each catastrophe has its own borders. Units and bases are deployed differently in every new campaign.</p>
             <button data-tour="create" onClick={createCampaign}>Create</button>
           </section>
         )}

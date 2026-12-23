@@ -36,8 +36,8 @@ export const api = {
   layer: (name: string) => req<GeoJSON.FeatureCollection>(`/api/layers/${name}`),
   scenarios: () => req<{ catastrophes: any[]; start_maps: any[] }>("/api/scenarios"),
   campaigns: () => req<string[]>("/api/campaigns"),
-  createCampaign: (name: string, catastrophe: string, start_map: string) =>
-    req<{ name: string }>("/api/campaigns", { method: "POST", body: JSON.stringify({ name, catastrophe, start_map }) }),
+  createCampaign: (name: string, catastrophe: string) =>
+    req<{ name: string }>("/api/campaigns", { method: "POST", body: JSON.stringify({ name, catastrophe }) }),
   campaign: (name: string) =>
     req<{ name: string; meta: any; steps: StepInfo[]; trash: { steps: number; after_step: number | null }; run?: RunStatus }>(
       `/api/campaigns/${encodeURIComponent(name)}`),

@@ -24,13 +24,11 @@ export const INTRO: IntroStep[] = [
       + "New powers now fight over what is left. AI plays every side, the rest of the world and God, who decides the battles. You set the stage, watch, and may rewrite history.\n"
       + "The map is not fixed: borders move as the story unfolds, and you can change the terrain too.\n"
       + "To play fully you need an AI: a local one on your graphics card, or a paid one such as Claude. Without it, only simple rules decide.",
-    points: [{ at: '[data-tour="catastrophe"] select', text: "Choose the catastrophe the world went through." },
-      { at: '[data-tour="start-map"] select', text: "Choose the borders and forces at the start: Total War with all weapons, or the simpler classic war." }] },
+    points: [{ at: '[data-tour="catastrophe"] select', text: "Choose the catastrophe the world went through. Each one left other borders, and every new campaign deploys the units and bases differently." }] },
   { title: "Total War: the forces", campaign: false,
-    text: "On this map the sides also fight from the air, with missiles and behind the front line. Depots hold reserves for hard times. Units waiting in a base have no icon of their own: point at the base to see them.\n"
+    text: "The sides also fight from the air, with missiles and behind the front line. Depots hold reserves for hard times. Units waiting in a base have no icon of their own: point at the base to see them.\n"
       + "Troops live from supplies. Convoys bring them from the depots and can be ambushed on the road; the command decides whether a convoy goes to a unit or the unit to the supplies.",
-    icons: ["air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike", "missile_medium", "missile_long", "saboteur", "collaborator", "army_base", "supply"],
-    points: [{ at: '[data-tour="start-map"] select', text: "Choose “Dnieper Line: Total War” here." }] },
+    icons: ["air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike", "missile_medium", "missile_long", "saboteur", "collaborator", "army_base", "supply"] },
   { title: "Total War: how it escalates", campaign: false,
     text: "The harder a side is pressed, the harsher it fights. The defender goes from holding the line to hunting the enemy command and head of state, the attacker from "
       + "step-by-step conquest to a general offensive. In hard times both send saboteurs and win over civilians on enemy ground. Nuclear and biological weapons are few and a last resort.\n"
@@ -57,7 +55,7 @@ export const INTRO: IntroStep[] = [
       { at: '[data-tour="use-ai"]', text: "On: AI decides. Off: simple rules, fast and without AI." },
       { at: '[data-tour="go"]', text: "Starts the simulation." }] },
   TAB("timeline", "All days, newest first. Under the chosen day are its main events, with lines to the map. The day plays scene by scene and the map follows; move the map to take over, or skip it. Round signs mark days with great weapons, great losses or disasters. The tab blinks when new days are ready."),
-  TAB("view", "See the map as God or as one side knows it, and switch map layers on and off. It also has a legend of the unit icons and, on the Total War map, shows how hard pressed each side is and where the neighbours stand."),
+  TAB("view", "See the map as God or as one side knows it, and switch map layers on and off. It also has a legend of the unit icons and shows how hard pressed each side is and where the neighbours stand."),
   TAB("inspect", "Details of whatever you click on the map, and tools to change the world."),
   TAB("briefing", "The story so far: the world, the sides and why they fight."),
   TAB("chronicle", "What happened on the shown day, told as a news report, and what the sides told each other, true or false. You can rewrite the report."),

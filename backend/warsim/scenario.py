@@ -22,7 +22,8 @@ def list_scenarios(directory: Path = SCENARIO_DIR) -> dict:
         out["catastrophes"].append({"id": d["id"], "name": d["name"], "file": p.name, "start_date": d.get("start_date")})
     for p in sorted(directory.glob("start_*.yaml")):
         d = yaml.safe_load(p.read_text(encoding="utf-8"))
-        out["start_maps"].append({"id": d["id"], "name": d["name"], "file": p.name})
+        if d.get("rules") == "total_war":   # the plain map is only the base of the others
+            out["start_maps"].append({"id": d["id"], "name": d["name"], "file": p.name})
     return out
 
 
@@ -69,7 +70,18 @@ def fill_unclaimed(world: WorldBase, st: WorldState, expanding_kinds: set[str]) 
     return filled
 
 
-def build_initial_state(world: WorldBase, start: dict, catastrophe: dict | None = None) -> WorldState:
+def with_borders(start: dict, catastrophe: dict | None) -> dict:
+    """The start map with the borders of the chosen world (scenarios/borders_*.yaml)."""
+    name = (catastrophe or {}).get("borders")
+    return _extend(start, load_yaml(name)) if name and start.get("rules") == "total_war" else start
+
+
+def build_initial_state(world: WorldBase, start: dict, catastrophe: dict | None = None, seed: int | None = None) -> WorldState:
+    """seed: deploys units and bases by chance (warsim.deploy). None keeps the places written in the start map; they suit
+    its own borders only, so a world with other borders is always deployed."""
+    moved = with_borders(start, catastrophe)
+    if moved is not start:
+        start, seed = moved, 1 if seed is None else seed
     date = (catastrophe or {}).get("start_date") or start.get("date") or "2042-06-14"
     st = WorldState(date=date)
     for f in start["factions"]:
@@ -125,6 +137,10 @@ def build_initial_state(world: WorldBase, start: dict, catastrophe: dict | None 
         lat, lon = world.resolve(o.pop("at"))
         st.objectives[o["id"]] = Objective.model_validate({**o, "position": LatLon(lat=round(lat, 4), lon=round(lon, 4))})
 
+    if seed is not None and start.get("rules") == "total_war":
+        from .deploy import deploy
+        deploy(world, st, start["front_line"], seed)
+
     if start.get("rules") == "total_war":
         from .engine.total_war import set_up
         set_up(st, start)
@@ -134,5 +150,5 @@ def build_initial_state(world: WorldBase, start: dict, catastrophe: dict | None 
     # what each side knows at the start (pre-war reconnaissance)
     import random
     from .engine.observe import observe
-    observe(world, st, st.date, 1.0, "clear", random.Random(2042), initial=True)
+    observe(world, st, st.date, 1.0, "clear", random.Random(2042 if seed is None else seed), initial=True)
     return st

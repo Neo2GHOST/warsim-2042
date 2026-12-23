@@ -26,3 +26,4 @@ technology:
 scarce: [grain, seed, fodder, fuel, fertiliser]
 war_aims: [Poltava and Don grain silos, black-earth farmland, Dnieper water, Donbas coal, Black Sea ports]
 start_date: "2042-06-14"
+borders: borders_B.yaml   # this world has borders of its own

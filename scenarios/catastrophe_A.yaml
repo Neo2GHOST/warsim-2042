@@ -25,3 +25,4 @@ technology:
 scarce: [medicine, vaccines, doctors, fuel, seed grain]
 war_aims: [pharmaceutical plants and medicine stocks, Donbas coal, Dnieper water, black-earth farmland, Kryvyi Rih iron ore]
 start_date: "2042-06-14"
+borders: borders_A.yaml   # this world has borders of its own

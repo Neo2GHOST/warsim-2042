@@ -1,7 +1,7 @@
 # Total War rules
 
-An extension of WARSIM 2042, used by the start map **Dnieper Line: Total War**. Everything is AI-generated fiction. Weapons are
-abstract game pieces: a range, a dice roll and an effect. The classic start map and old campaigns play as before.
+An extension of WARSIM 2042, used by every new campaign. Everything is AI-generated fiction. Weapons are
+abstract game pieces: a range, a dice roll and an effect. Old campaigns on the classic start map play as before.
 
 As in the rest of the game, the AI chooses and the code decides what is possible, rolls the dice and applies the limits. Without
 an AI the rules play the sides.
@@ -152,11 +152,22 @@ Every neighbouring state has an attitude to each warring side, from -1 (hostile)
 - **Persuasion.** The warring sides can promise, threaten or manipulate. Manipulation is strong, but it can be uncovered.
   From +0.3 a neighbour can lend a unit, from +0.7 it cannot refuse help.
 
+## The start of a campaign
+
+- **Borders.** Each catastrophe has borders of its own, of the neighbours and along the front.
+- **Deployment.** What a state has is always the same, but units and bases stand elsewhere in every new campaign. Each side draws a centre of
+  gravity (north, centre, south, wings...) and a depth. Brigades still cover the whole front, guns and command posts stand behind them,
+  bases lie near towns in the rear, in range of the enemy where their weapons need it.
+- **Checks.** Every deployment is checked: own firm ground, distance from the enemy, no open part of the front, weapons in reach. A bad one is
+  drawn again. The number of the draw is stored in the campaign (`start_seed`); the API accepts it as `seed` to repeat a deployment.
+
 ## Where it is in the code
 
 | File | Content |
 |---|---|
 | `scenarios/start_total_war.yaml` | the start map; it extends `start_dnieper_line.yaml` |
+| `scenarios/borders_A.yaml`, `borders_B.yaml` | borders of the other two worlds; F uses those of the start map |
+| `backend/warsim/deploy.py` | deployment of units and bases by chance |
 | `backend/warsim/engine/total_war.py` | pressure, efforts, possible orders, neighbours, texts for the AI |
 | `backend/warsim/engine/information.py` | information and disinformation |
 | `backend/warsim/engine/special.py` | strikes, reconnaissance, covert action, warheads, upkeep, capitulation |

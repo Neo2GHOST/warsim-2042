@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
+import random
 from threading import RLock
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import FICTION_NOTICE, FRONTEND_DIST, WORLD_DIR
 from ..core.ops import apply_ops
@@ -102,10 +103,13 @@ def scenarios():
     return list_scenarios()
 
 
+START_MAP = "start_total_war.yaml"
+
+
 class NewCampaign(BaseModel):
     name: str
     catastrophe: str = "catastrophe_F.yaml"
-    start_map: str = "start_dnieper_line.yaml"
+    seed: int | None = Field(default=None, ge=0, lt=2**31)   # the same number deploys the units the same way; none = by chance
 
 
 @app.get("/api/campaigns")
@@ -116,11 +120,12 @@ def campaigns():
 @app.post("/api/campaigns")
 def create_campaign(req: NewCampaign):
     try:
-        cat, start = load_yaml(req.catastrophe), load_yaml(req.start_map)
+        cat, start = load_yaml(req.catastrophe), load_yaml(START_MAP)
     except FileNotFoundError as e:
         raise HTTPException(404, f"scenario not found: {e}")
-    state = build_initial_state(get_world(), start, cat)
-    c = Campaign.create(req.name, state, {"catastrophe": cat, "start_map": start["id"],
+    seed = random.randrange(2**31) if req.seed is None else req.seed
+    state = build_initial_state(get_world(), start, cat, seed)
+    c = Campaign.create(req.name, state, {"catastrophe": cat, "start_map": start["id"], "start_seed": seed,
                                           "start_map_name": start["name"],
                                           "off_map_regions": start.get("off_map_regions", [])})
     with c.lock, c.tx():

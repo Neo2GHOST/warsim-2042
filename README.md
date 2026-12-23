@@ -50,7 +50,7 @@ flowchart TD
 ## The story
 
 In the 2030s a global catastrophe broke the old order. States fell apart, borders moved, food and fuel ran short. In 2042 new powers
-fight over what is left. Three catastrophes are available, and each leads to a different world:
+fight over what is left. Three catastrophes are available, and each leads to a different world with borders of its own:
 
 | Scenario | What happened |
 |---|---|
@@ -121,7 +121,8 @@ Every call costs money; a limit per step and per run can be set on the same page
 
 ### Create a campaign and run it
 
-Choose the catastrophe and the start map, create the campaign and press **Run**. Set how many days to play, or let it run until you stop it.
+Choose the catastrophe, create the campaign and press **Run**. The units and bases of all states are deployed differently in every new
+campaign. Set how many days to play, or let it run until you stop it.
 One step can cover hours, a day or a week. The run can pause by itself at a key moment.
 
 ![The Run window](docs/images/run.jpg)
@@ -179,7 +180,7 @@ buttons turns them off and sets their volume.
 
 ## Extended version: Total War
 
-The start map **Dnieper Line: Total War** adds air bases, strike aircraft, spy planes, UAV units, missiles, nuclear and biological
+Every new campaign is played by the **Total War** rules, with air bases, strike aircraft, spy planes, UAV units, missiles, nuclear and biological
 weapons, saboteurs and collaborators. Neighbouring states have their own troops and interests and can be drawn into the war. The harder a
 side is pressed, the harsher it fights, until one of them capitulates, which
 no side does early or without a grave reason. The sides also spread true and false information, to everyone or to one state. When a side
@@ -206,7 +207,7 @@ entered in the settings in `config/secrets.local.yaml`; neither is part of the r
 - The interface and all texts are in English.
 - The start script is for Windows. The game itself is Python and a web page; other systems are untested.
 - The AI can still be wrong or repeat itself, and small models more so.
-- There is one start map so far, with fronts along the Dnieper.
+- The war always starts between the same two states, with a front east of the Dnieper.
 
 ## Licence
 
