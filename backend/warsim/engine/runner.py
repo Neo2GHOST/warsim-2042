@@ -9,13 +9,14 @@ from dataclasses import asdict, dataclass, field
 
 from ..core.world import get_world
 from ..storage.campaign import Campaign
+from ..final_report import war_over, write
 from .step import run_step
 
 STEP_SIZES = {"6h": 0.25, "12h": 0.5, "1d": 1, "2d": 2, "3d": 3, "7d": 7}
 PAUSE_CHOICES = {"key_moment", "big_battle", "objective_lost", "warning"}
 
 # share of an AI step that is done when a phase starts (measured with a local model: orders take most of the time)
-PHASE_AT = {"P1": 0.0, "P3 God decides": 0.60, "P3 God adjudicator": 0.67, "P7": 0.85, "P8": 0.92}
+PHASE_AT = {"P1": 0.0, "P3 God decides": 0.60, "P3 God adjudicator": 0.67, "P7": 0.85, "P8": 0.92, "final report": 0.2}
 
 
 @dataclass
@@ -103,7 +104,7 @@ class Runner:
                     return
             budget = (cfg or {}).get("budget", {})
             self._t0 = time.time()
-            for i in itertools.count() if n is None else range(n):
+            for i in itertools.count():
                 if self._stop.is_set():
                     s.stop_reason = "stopped by user"
                     break
@@ -112,7 +113,13 @@ class Runner:
                     state = self.c.state(last)
                     seed = self.c.step_seed(last + 1, reroll)
                     prev = self.c.artifacts(last).get("chronicle", "") if last > 0 else ""
+                    ended = war_over(self.c.artifacts(last)) if last > 0 else []
                 step_no = last + 1
+                if n is not None and i >= n and not ended:
+                    s.stop_reason = "finished"
+                    break
+                if ended and s.total_steps:
+                    s.total_steps = i + 1
                 s.phase = f"step {step_no}: orders, movement, combat"
                 agents = None
                 if use_ai:
@@ -134,6 +141,19 @@ class Runner:
                     with self.c.lock:
                         briefing = self.c.artifacts(0).get("briefing")
                     agents = AIAgents(cfg, meta, log, phase, briefing=briefing)
+                if ended:   # a side has capitulated: one more turn tells the story of the war, then the game stops
+                    s.phase = f"step {step_no}: final report of the war"
+                    end, art = write(world, self.c, last, agents)
+                    if agents is not None:
+                        s.cost_usd = round(s.cost_usd + agents.cost, 4)
+                        art["agents"] = {"cost_usd": round(agents.cost, 4), "authors": agents.authors, "notes": agents.notes}
+                    with self.c.lock:
+                        s.last_step = self.c.append_step(end, state.date, 0, seed, art)
+                    s.step_progress = 0.0
+                    s.done_steps = i + 1
+                    s.log.append(f"step {s.last_step}: final report of the war ({art['final_report']['author']})")
+                    s.stop_reason = "stopped, the war is over"
+                    break
                 res = run_step(world, state, step_no, days, seed, scenario_id, agents=agents, prev_chronicle=prev,
                                fixed_orders=fixed_orders if i == 0 else None)
                 if agents is not None:
@@ -147,7 +167,7 @@ class Runner:
                 s.log.append(f"step {n_new} {res.state.date}: {len(res.artifacts['outcomes'])} outcomes, "
                              f"{len(res.key_moments)} key moments, {len(res.warnings)} warnings")
                 del s.log[:-300]   # an unlimited run can go on for days
-                reason = self._pause_reason(res, pause_on)
+                reason = "" if war_over(res.artifacts) else self._pause_reason(res, pause_on)   # the final report comes first
                 if agents is not None:
                     if agents.cost > budget.get("max_usd_per_step", 1e9):
                         reason = f"budget: step cost ${agents.cost:.2f} exceeds the per-step limit"
@@ -156,8 +176,6 @@ class Runner:
                 if reason:
                     s.stop_reason = reason
                     break
-            else:
-                s.stop_reason = "finished"
         except Exception as ex:  # noqa: BLE001 - report every failure to the GUI
             s.error = f"{type(ex).__name__}: {ex}"
             s.log.append(traceback.format_exc(limit=4))

@@ -150,6 +150,7 @@ class Campaign:
             km = self.db.execute("SELECT blob FROM artifacts WHERE step_no = ? AND phase = 'P8' AND kind = 'key_moments'",
                                  (r["step_no"],)).fetchone()
             d["key_moments"] = self.get_blob(km["blob"]) if km else []
+            d["final"] = self.db.execute("SELECT 1 FROM artifacts WHERE step_no = ? AND kind = 'final_report'", (r["step_no"],)).fetchone() is not None
             out.append(d)
         return out
 
@@ -162,7 +163,7 @@ class Campaign:
 
     # ------------------------------------------------ artifacts (design 3.4)
     PHASE_OF = {"orders": "P1", "minor_states": "P1", "weather": "P2", "events": "P2", "dice": "P2", "outcomes": "P5", "ops": "P5", "tracks": "P5",
-                "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "agents": "P9", "observations": "P6", "intel": "P7", "briefing": "P0"}
+                "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "final_report": "P8", "agents": "P9", "observations": "P6", "intel": "P7", "briefing": "P0"}
 
     def put_artifacts(self, step_no: int, artifacts: dict, author: str = "rules") -> None:
         for kind, data in artifacts.items():
@@ -270,6 +271,13 @@ class Campaign:
         if not r:
             raise CampaignError(f"step {step_no} not found")
         return WorldState.model_validate(self.get_blob(r["state_hash"]))
+
+    def raw_state(self, step_no: int) -> dict:
+        """State as stored, without validation (fast, for statistics over many steps)."""
+        r = self.db.execute("SELECT state_hash FROM steps WHERE step_no = ?", (step_no,)).fetchone()
+        if not r:
+            raise CampaignError(f"step {step_no} not found")
+        return self.get_blob(r["state_hash"])
 
     def _positions(self, state_hash: str) -> dict:
         d = self._pos_cache.get(state_hash)

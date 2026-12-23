@@ -35,6 +35,16 @@ Nobody surrenders early. A side can capitulate only at level 3, after it has los
 With an AI leader the leader alone decides, and may fight on. Dice decide only for sides played by the rules; more reasons and an
 ultimatum raise the chance. A side that has lost 85% of its troops has no army left and capitulates in any case.
 
+### The final report
+
+The turn in which a side capitulates is played to its end. The next turn is the **final report**: time stands still, and the
+AI historian (role `god.chronicler`) writes who lost and why, what led to it, how the war was won, what comes next and where the
+other states stand. The code counts the losses, the ground, the destroyed units and the larger weapons used, so the numbers never come
+from the AI. Without an AI the rules write a shorter text.
+
+The run then stops, an unlimited one too. The report opens in a window over the map of the final state. Close it to see the map;
+click the last day or its event in the timeline to open it again. **Continue the game** goes on with ordinary turns.
+
 ## Units
 
 | Unit | What it does | Range |

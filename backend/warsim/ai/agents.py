@@ -590,3 +590,25 @@ class AIAgents:
                 + "\n\nTASK: write the chronicle of this turn.")
         r = call_json(self.cfg, "god.chronicler", [P.FICTION, P.CHRONICLER], user, CHRON_SCHEMA, log=self._log)
         return r.data if r.ok else None
+
+    def final_report(self, state: WorldState, facts: str, others: list[str]) -> dict | None:
+        """The report after a capitulation (warsim.final_report)."""
+        self.phase("final report")
+        texts = ("title", "how_it_ended", "why_lost", "road", "why_won", "losses", "weapons", "aftermath")
+        schema = {"type": "object", "additionalProperties": False, "required": [*texts, "others"],
+                  "properties": {**{k: _s("") for k in texts},
+                                 "others": {"type": "array", "maxItems": max(1, len(others)), "items": {
+                                     "type": "object", "additionalProperties": False, "required": ["faction", "text"],
+                                     "properties": {"faction": _s("", enum=others) if others else _s(""), "text": _s("")}}}}}
+
+        def check(d: dict) -> list[str]:
+            return [f"'{k}' is empty" for k in texts if not d[k].strip()]
+
+        user = self._campaign_block(state) + "\n\n" + facts + "\n\nTASK: write the final report of the war."
+        r = call_json(self.cfg, "god.chronicler", [P.FICTION, P.FINAL_REPORT], user, schema, validate=check, log=self._log, max_tokens=5000)
+        if not r.ok:
+            self.notes.append(f"final report: the AI did not answer ({r.error[:200]}), written by the rules")
+            return None
+        seen: set[str] = set()
+        r.data["others"] = [o for o in r.data["others"] if o["faction"] in others and not (o["faction"] in seen or seen.add(o["faction"]))]
+        return r.data

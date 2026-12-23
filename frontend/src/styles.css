@@ -192,3 +192,16 @@ textarea.bigtext { width: 100%; min-height: 90px; font: inherit; }
 .modal.settings .exam-problems { white-space: normal; min-width: 260px; font-size: 11px; color: #666; }
 .ai-size p { margin: 6px 0; }
 .intro-icons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; margin: 8px 0; font-size: 12px; } .intro-icons span { display: flex; align-items: center; gap: 6px; } .intro-icons i { flex: none; line-height: 0; }
+
+/* final report of a war */
+.modal.report { width: min(780px, 94vw); max-width: none; max-height: 90vh; padding: 0; gap: 0; line-height: 1.5; }
+.report header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 14px 20px 10px; border-bottom: 3px solid #8a6d1f; }
+.report header h2 { margin: 2px 0 0; font-size: 22px; line-height: 1.25; } .report header small { color: #666; }
+.report-body { overflow: auto; padding: 4px 20px 12px; min-height: 0; }
+.report-body h3 { margin: 16px 0 4px; } .report-body p { margin: 0 0 8px; }
+.report-body table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 12.5px; }
+.report-body th, .report-body td { text-align: right; padding: 4px 8px; border-bottom: 1px solid #e2dfd3; font-variant-numeric: tabular-nums; vertical-align: bottom; }
+.report-body th:first-child, .report-body td:first-child, .report-body .arms :nth-child(2) { text-align: left; }
+.report-body details { margin: 6px 0; } .report-body summary { cursor: pointer; } .report-body ul { margin: 4px 0; padding-left: 20px; }
+.report-body dl { margin: 0; } .report-body dt { font-weight: 600; margin-top: 6px; } .report-body dd { margin: 0; }
+.report footer { padding: 10px 20px; border-top: 1px solid #e2dfd3; justify-content: flex-end; }

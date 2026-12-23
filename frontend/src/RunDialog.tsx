@@ -44,7 +44,7 @@ export default function RunDialog({ from, onRun, onClose }: {
         </div>
         <p className="muted">{p.unlimited ? "Runs step after step until you press Stop (also with the browser closed); steps" : `${steps} step(s)`} of {SIZES.find((s) => s[0] === p.size)?.[1]}. {p.useAi
           ? "AI decides for the sides, the minor states, the world and God. Local models are free but take one to a few minutes per step; Claude roles cost money (budget in AI settings). If a single agent fails, the rules replace it."
-          : "Rule-based stand-ins for all agents: no AI calls, no cost."}</p>
+          : "Rule-based stand-ins for all agents: no AI calls, no cost."} When a side capitulates, one more turn writes the final report and the run stops; you can then continue.</p>
         <div className="row">
           <button className="active" data-tour="go" onClick={go}>▶ {p.unlimited ? "Run until stopped" : `Run ${steps} step(s)`}</button>
           <button onClick={onClose}>Cancel</button>

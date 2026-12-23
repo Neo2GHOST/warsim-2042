@@ -74,7 +74,7 @@ export type Place = { id: string; name: string; type: string; lat: number; lon: 
 export type Track = [number, [number, number][]];
 export type Tracks = { units: Record<string, Track[]>; contacts: Record<string, Record<string, Track[]>> };
 
-export type StepInfo = { step_no: number; date_from: string; date_to: string; days: number; status: string; edits: number; key_moments: string[] };
+export type StepInfo = { step_no: number; date_from: string; date_to: string; days: number; status: string; edits: number; key_moments: string[]; final?: boolean };   // final: the report after a war
 
 export const MARKER_GROUPS: Record<string, string[]> = {
   "strikes": ["missile_strike", "artillery_fire"],

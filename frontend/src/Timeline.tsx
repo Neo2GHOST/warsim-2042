@@ -46,9 +46,9 @@ export function significantEvents(art: Record<string, any>, state: WorldState | 
   return out.sort((a, b) => b.score - a.score).slice(0, MAX_EVENTS);
 }
 
-export default function Timeline({ steps, step, unseen, events, hover, onHover, onPick, onFly, children }: {
+export default function Timeline({ steps, step, unseen, events, hover, onHover, onPick, onFly, onReport, children }: {
   steps: StepInfo[]; step: number; unseen: Set<number>; events: DayEvent[]; hover: number | null; onHover: (i: number | null) => void;
-  onPick: (s: number) => void; onFly: (e: DayEvent) => void; children?: ReactNode;
+  onPick: (s: number) => void; onFly: (e: DayEvent) => void; onReport: () => void; children?: ReactNode;
 }) {
   return (
     <div className="days">
@@ -59,10 +59,12 @@ export default function Timeline({ steps, step, unseen, events, hover, onHover, 
             title={s.key_moments?.length ? "◆ " + s.key_moments.join("\n◆ ") : undefined}>
             <span className={s.key_moments?.length ? "day-key" : "muted"}>{s.key_moments?.length ? "◆" : "●"}</span>
             <b>{s.date_to.replace("T", " ")}</b>
-            <span className="muted">{s.step_no === 0 ? "start" : `step ${s.step_no}`}{s.edits ? ` · ✎ ${s.edits}` : ""}</span>
+            <span className="muted">{s.step_no === 0 ? "start" : s.final ? "end of the war" : `step ${s.step_no}`}{s.edits ? ` · ✎ ${s.edits}` : ""}</span>
             {s.step_no !== step && unseen.has(s.step_no) && <span className="day-new">new</span>}
           </button>
-          {s.step_no === step && (events.length ? events.map((e, i) => (
+          {s.step_no === step && s.final && <button className="day-ev" style={{ borderLeftColor: "#8a6d1f" }} onClick={onReport}>
+            <b style={{ color: "#8a6d1f" }}>Final report</b> {(s.key_moments?.[0] ?? "").replace("Final report: ", "")}</button>}
+          {s.step_no === step && !s.final && (events.length ? events.map((e, i) => (
             <button key={i} data-ev={i} className={"day-ev" + (hover === i ? " hover" : "")} style={{ borderLeftColor: KIND[e.kind].color }} title={e.full}
               onMouseEnter={() => onHover(i)} onMouseLeave={() => onHover(null)} onClick={() => onFly(e)}>
               <b style={{ color: KIND[e.kind].color }}>{KIND[e.kind].label}</b> {e.text}</button>

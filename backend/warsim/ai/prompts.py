@@ -129,6 +129,23 @@ INTEL = (
     "leadership. Say clearly what is confirmed and what is uncertain."
 )
 
+FINAL_REPORT = (
+    "ROLE: You are the historian of the war. One side has capitulated. Write the final report of the war for a reader who did not "
+    "follow it: who lost, how and why, what led to it, how the other side won, and what comes next. Explain causes and turning "
+    "points, do not only list events. Use only the facts, names, dates and numbers in the data; never invent a battle, a number or a person. "
+    "Copy numbers and percentages exactly as given and judge a weapon by its hits and casualties. The defeated state still exists: it stopped fighting, "
+    "keeps the ground it holds and signed nothing that is not in the data, so do not write that it ceased to exist, ceded land or surrendered unconditionally. "
+    "An installation belongs to the side that holds it at the end. "
+    "The aftermath is your considered outlook, worded as expectation ('is likely to', 'may'): peace terms, reconstruction, refugees, contaminated areas, "
+    "balance of power and the risk of another war. "
+    "Fields: 'title' (a headline of at most 12 words); 'how_it_ended' (60 to 100 words); 'why_lost' (100 to 160 words); "
+    "'road' (150 to 250 words, in order of time, with dates); 'why_won' (80 to 140 words, including what the victory cost); "
+    "'losses' (50 to 90 words that put the numbers in proportion); 'weapons' (60 to 110 words: which larger weapons decided "
+    "something and which failed); 'aftermath' (120 to 200 words); 'others' (for every other state or group listed, its id and one or "
+    "two sentences: where it stands now, what it gained or lost and what it will do). Separate paragraphs with a blank line. "
+    "Write state names in full, not their ids."
+)
+
 CHRONICLER = (
     "ROLE: You are the chronicler of the war. Write the history of this turn from the engine's results: a sober "
     "chronicle of what really happened (max 180 words; fighting and changes at the front first, then events, and "

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type RunStatus } from "./api";
+import FinalReport from "./FinalReport";
 import RunDialog, { type RunParams } from "./RunDialog";
 import AISettings from "./AISettings";
 import PromptsView from "./PromptsView";
@@ -102,6 +103,7 @@ export default function App() {
   const introOpen = useRef<{ name: string; done: Promise<void> } | null>(null);
   const [hoverEvent, setHoverEvent] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);   // window with the final report; shown only on a day that has one
   const [promptsOpen, setPromptsOpen] = useState(false);
   // M5: editing texts and orders of a step
   const [editOrders, setEditOrders] = useState<string | null>(null);
@@ -185,6 +187,7 @@ export default function App() {
     setCampaign(name);
     setSelection(null);
     await refreshCampaign(name);
+    setReportOpen(true);
     setTab((await api.campaign(name)).steps.length > 1 ? "timeline" : "briefing");
   };
 
@@ -264,6 +267,7 @@ export default function App() {
     setState(st);
     setEdits(ed);
     setArtifacts(art);
+    setReportOpen(true);
   };
 
   // ------------------------------------------------------------ runs (design 3.3)
@@ -315,6 +319,7 @@ export default function App() {
                 setStep(made);
                 setState(st);
                 setArtifacts(art);
+                setReportOpen(true);
               } else noteDays(campaign, newest.current, target.current, [made]);
             } catch (e) {
               if (seq === navSeq.current) target.current = before;
@@ -457,7 +462,7 @@ export default function App() {
       if ((ev.target as HTMLElement)?.closest("input, textarea, select")) return;
       if (ev.ctrlKey && ev.key.toLowerCase() === "z") { ev.preventDefault(); undoRedo("undo"); }
       if (ev.ctrlKey && ev.key.toLowerCase() === "y") { ev.preventDefault(); undoRedo("redo"); }
-      if (ev.key === "Escape") { setTool((t) => ({ ...t, mode: "select" })); setPresent(false); }
+      if (ev.key === "Escape") { setTool((t) => ({ ...t, mode: "select" })); if (reportOpen && artifacts.final_report) setReportOpen(false); else setPresent(false); }
       if (ev.key === "ArrowLeft" && step > 0) goStep(step - 1);
       if (ev.key === "ArrowRight" && step < steps.length - 1) goStep(step + 1);
     };
@@ -637,7 +642,7 @@ export default function App() {
         {campaign && <div className="tabbody">
             {tab === "timeline" && state && (
               <Timeline steps={steps} step={step} unseen={unseen} events={dayEvents} hover={hoverEvent} onHover={setHoverEvent}
-                onPick={(s) => { setPlaying(false); goStep(s); }} onFly={(e) => setFlyTo({ lat: e.lat, lon: e.lon, seq: Date.now() })}>
+                onPick={(s) => { setPlaying(false); goStep(s); }} onFly={(e) => setFlyTo({ lat: e.lat, lon: e.lon, seq: Date.now() })} onReport={() => setReportOpen(true)}>
                 {playControls}
               </Timeline>
             )}
@@ -711,6 +716,7 @@ export default function App() {
           </>}
           {tab === "chronicle" && (
             <div className="briefing">
+              {artifacts.final_report && <button className="active" onClick={() => setReportOpen(true)}>Open the final report</button>}
               {step === 0 ? <p className="muted">Step 0 is the starting situation. Run the game to write the chronicle.</p> : <>
                 {editText?.key === "chronicle" ? (
                   <div>
@@ -927,6 +933,9 @@ export default function App() {
           </div>
         </div>
       )}
+      {reportOpen && state && artifacts.final_report && intro === null && <FinalReport data={artifacts.final_report} state={state}
+        canContinue={step === steps[steps.length - 1]?.step_no && !run?.running} onClose={() => setReportOpen(false)}
+        onContinue={() => { setReportOpen(false); setPresent(false); setRunOpen(true); }} />}
       {runOpen && state && <RunDialog from={`${state.date.replace("T", " ")} (step ${step})`} onRun={startRun} onClose={() => setRunOpen(false)} />}
       {toast && <div className={`toast ${toast.kind}`} onClick={() => setToast(null)}>{toast.text}</div>}
       {confirm && (
