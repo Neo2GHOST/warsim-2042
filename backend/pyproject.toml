@@ -1,6 +1,6 @@
 [project]
 name = "warsim"
-version = "0.2.0"
+version = "0.3.0"
 description = "WARSIM 2042: AI-generated fictional wargame (orchestrator, engine, API)"
 requires-python = ">=3.12"
 license = "MIT"
