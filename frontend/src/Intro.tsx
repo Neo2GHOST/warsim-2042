@@ -3,19 +3,22 @@ import picture from "../../docs/images/title.png";   // drawn by tools/title_ima
 import { pictorialSvg, UNIT_TYPE_LABEL } from "./unitIcons";
 
 export const SAMPLE = "Campaign 14";   // shipped with the game (samples/)
+export const SAMPLE_STEP = 32;         // the day the intro shows and ends on: the last one is only the final report
 
 type Point = { at: string; text: string };   // CSS selector of a control and what it does
 export type IntroStep = {
   title: string; text?: string; points?: Point[];
   campaign: boolean;                          // the sample campaign is open, or the start page is shown
   tab?: string; dialog?: "ai" | "run";
-  light?: string;                             // area left bright without an arrow
+  light?: string;                             // areas left bright without an arrow
+  split?: boolean;                            // two maps: the defender on the left, the attacker on the right
   picture?: string;                           // the step is only this picture, as large as the window allows; the text describes it
   icons?: string[];                           // unit types shown with their names
 };
 
+const SPLIT_TABS = ["view", "inspect", "briefing", "chronicle", "orders", "outcomes", "events", "intel", "entities"];
 const TAB = (tab: string, text: string, more: Point[] = []): IntroStep => ({
-  title: `Tab: ${tab[0].toUpperCase()}${tab.slice(1)}`, campaign: true, tab, light: ".tabbody",
+  title: `Tab: ${tab[0].toUpperCase()}${tab.slice(1)}`, campaign: true, tab, light: tab === "view" ? ".tabbody, .maps" : ".tabbody", split: SPLIT_TABS.includes(tab),
   points: [{ at: `.tabs [data-tab="${tab}"]`, text }, ...more],
 });
 const AI_ROW = '.settings tr:has([data-tour="ai-url"] input) ';
@@ -68,14 +71,16 @@ export const INTRO: IntroStep[] = [
       { at: AI_ROW + '[data-tour="ai-model"] input', text: "The model it should use: at least 14B, ideally over 25B." },
       { at: AI_ROW + '[data-tour="ai-exam"]', text: "Finds out whether the model manages the game. Then press Save at the bottom." }] },
   { title: "Generate new days", campaign: true, dialog: "run", light: ".modal.run",
-    points: [{ at: '.topbar button.run, .topbar [data-tour="stop"]', text: "Run opens this window; during a run you find Stop here." },
+    points: [{ at: '.topbar button.run, .topbar [data-tour="stop"], .topbar [data-tour="regenerate"]',
+        text: "On the last day, Run opens this window; during a run you find Stop here. On an older day, as now, you can play the war again from there." },
       { at: '[data-tour="advance"] .advance', text: "How many days to play, or unlimited until you stop it." },
       { at: '[data-tour="size"] select', text: "How much time one step covers." },
       { at: '[data-tour="use-ai"]', text: "On: AI decides. Off: simple rules, fast and without AI." },
       { at: '[data-tour="go"]', text: "Starts the simulation." }] },
   TAB("timeline", "All days, newest first. Under the chosen day are its main events, with lines to the map. Round signs mark days with great weapons, great losses or disasters. The tab blinks when new days are ready.",
     [{ at: ".tabbody .playctl", text: "The day plays scene by scene, with sounds, and the map follows. Move the map to take over. Here you play or skip the day and set the speed, the camera and the sounds." }]),
-  TAB("view", "See the map as God or as one side knows it, and switch map layers on and off. Split view puts two maps next to each other, so you can compare what each side sees. The tab also has a legend of the unit icons and shows how hard pressed each side is and where the neighbours stand."),
+  TAB("view", "See the map as God or as one side knows it, and switch map layers on and off. The tab also has a legend of the unit icons and shows how hard pressed each side is and where the neighbours stand.",
+    [{ at: ".mapcell:first-child .maplabel", text: "Split view is on: this map shows what the defender knows..." }, { at: ".mapcell:last-child .maplabel", text: "...and this one what the attacker knows, of the same day." }]),
   TAB("inspect", "Details of whatever you click on the map, and tools to change the world."),
   TAB("briefing", "The story so far: the world, the sides and why they fight."),
   TAB("chronicle", "What happened on the shown day, told as a news report, and what the sides told each other, true or false. You can rewrite the report."),
@@ -104,7 +109,7 @@ function boxOf(selector: string, area = false): Box | null {
   if (!el) return null;
   const r = el.getBoundingClientRect(), b = { x: r.left, y: r.top, w: r.width, h: r.height };
   if (!r.width || !r.height) return null;
-  return area || document.elementsFromPoint(...mid(b)).some((e) => el.contains(e)) ? b : null;
+  return area || getComputedStyle(el).pointerEvents === "none" || document.elementsFromPoint(...mid(b)).some((e) => el.contains(e)) ? b : null;
 }
 
 /** Where the line from the middle of the box towards a point leaves the box. */
@@ -134,15 +139,15 @@ export default function Intro({ index, atStart, onAtStart, onGo, onClose }: {
   const s = INTRO[index], last = index === INTRO.length - 1;
   const card = useRef<HTMLDivElement>(null);
   const next = useRef<HTMLButtonElement>(null);
-  const [geo, setGeo] = useState<{ targets: (Box | null)[]; light: Box | null; card: Box; W: number; H: number } | null>(null);
+  const [geo, setGeo] = useState<{ targets: (Box | null)[]; light: Box[]; card: Box; W: number; H: number } | null>(null);
 
   useLayoutEffect(() => {   // the controls appear and move while campaigns and dialogs load
     const measure = () => {
       if (!card.current) return;
       const targets = (s.points ?? []).map((p) => boxOf(p.at));
-      const light = s.light ? boxOf(s.light, true) : null;
+      const light = (s.light?.split(", ") ?? []).map((a) => boxOf(a, true)).filter((b): b is Box => !!b);
       const w = card.current.offsetWidth, h = card.current.offsetHeight;
-      const [x, y] = place(w, h, targets.filter((t): t is Box => !!t), light);
+      const [x, y] = place(w, h, targets.filter((t): t is Box => !!t), light.length === 1 ? light[0] : null);
       const g = { targets, light, card: { x, y, w, h }, W: window.innerWidth, H: window.innerHeight };
       setGeo((old) => (JSON.stringify(old) === JSON.stringify(g) ? old : g));
     };
@@ -177,7 +182,7 @@ export default function Intro({ index, atStart, onAtStart, onGo, onClose }: {
         <svg width={geo.W} height={geo.H} aria-hidden="true">
           <defs>
             <mask id="intro-dim"><rect width="100%" height="100%" fill="#fff" />
-              {[geo.light, ...geo.targets.map((t) => t && grow(t, PAD))].map((b, i) => b && <path key={i} d={hole(b)} fill="#000" />)}</mask>
+              {[...geo.light, ...geo.targets.map((t) => t && grow(t, PAD))].map((b, i) => b && <path key={i} d={hole(b)} fill="#000" />)}</mask>
             <marker id="intro-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#ffc83d" /></marker>
           </defs>
           <rect width="100%" height="100%" fill="#10141c" opacity={0.55} mask="url(#intro-dim)" />

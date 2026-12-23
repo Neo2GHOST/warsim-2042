@@ -85,8 +85,8 @@ See [the rules](docs/TOTAL_WAR.md).
 The first start installs the Python packages (about a minute). Then the game opens in your browser at `http://127.0.0.1:8765/`. Later starts
 take a few seconds. Closing the black window stops the game.
 
-A short intro shows you around, using **Campaign 6**, a sample of 102 steps played by AI. It is from an older version, without air
-forces, missiles and supply convoys. You can explore it, replay it and read every prompt
+A short intro shows you around, using **Campaign 14**, a sample of 36 steps played by AI, from the first day of
+the war to the capitulation and the final report. You can explore it, replay it and read every prompt
 **without any AI installed**.
 
 <details>

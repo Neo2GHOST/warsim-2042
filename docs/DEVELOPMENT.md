@@ -38,7 +38,7 @@ Tests: `cd backend; ..\.venv\Scripts\python.exe -m pytest -q`
 | `tools/prepare_game.py` | builds the map and the GUI when they are missing or out of date |
 | `tools/make_package.py` | packs `build/WARSIM-2042.zip` for a GitHub release: ready to play, needs only Python |
 | `tools/build_world.py` | downloads the geodata (`--fetch`) and builds the map |
-| `tools/export_sample.py "Campaign 6"` | packs a campaign into `samples/` with all prompts and answers |
+| `tools/export_sample.py "Campaign 14"` | packs a campaign into `samples/` with all prompts and answers |
 | `tools/title_image.py` | draws `docs/images/title.png` from the real map; needs Chrome or Edge |
 | `tools/ai_step_smoke.py` | plays AI steps from the command line (`--steps 7 --ai-steps 2`; `--rules-orders` takes the orders from the rules) |
 | `tools/bench_roles.py` | the exam of a model with a detailed print |

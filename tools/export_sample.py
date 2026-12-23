@@ -1,4 +1,4 @@
-"""Pack a campaign as a sample shipped with the game: python tools/export_sample.py "Campaign 6"
+"""Pack a campaign as a sample shipped with the game: python tools/export_sample.py "Campaign 14"
 
 Every prompt and answer of the AI calls goes in as well: look through the campaign before publishing it.
 """

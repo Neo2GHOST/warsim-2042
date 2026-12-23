@@ -10,7 +10,7 @@ import Briefing, { type BriefingData } from "./Briefing";
 import { buildStory, seesAs } from "./story";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
 import Timeline, { DayFlags, EventLines, significantEvents } from "./Timeline";
-import Intro, { INTRO, SAMPLE } from "./Intro";
+import Intro, { INTRO, SAMPLE, SAMPLE_STEP } from "./Intro";
 import type maplibregl from "maplibre-gl";
 import Inspector from "./Inspector";
 import Sound from "./Sound";
@@ -193,13 +193,19 @@ export default function App() {
     setCampaign(null); setState(null); setSteps([]); setMeta(null); setPresent(false); setPlaying(false); setRun(null);
   };
 
-  const openCampaign = async (name: string) => {
+  const openCampaign = async (name: string, step?: number) => {
     setCampaign(name);
     setSelection(null);
-    await refreshCampaign(name);
+    await refreshCampaign(name, step);
     setReportOpen(true);
     setTab((await api.campaign(name)).steps.length > 1 ? "timeline" : "briefing");
   };
+
+  // The second map opens on the same place as the first one.
+  useEffect(() => {
+    if (split && map) setCam2({ center: [map.getCenter().lng, map.getCenter().lat], zoom: map.getZoom(), seq: Date.now() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [split]);
 
   // ------------------------------------------------------------ intro: each step shows its part of the real GUI
   const openIntro = () => { introFrom.current = campaign; setPlaying(false); setPresent(false); setIntro(0); };
@@ -210,13 +216,15 @@ export default function App() {
     let live = true;
     setSettingsOpen(s.dialog === "ai");
     setRunOpen(s.dialog === "run");
+    setSplit(!!s.split);
+    if (s.split) { setViewer("DNU"); setViewer2("EDR"); } else setViewer(null);
     (async () => {
       if (!s.campaign) {
         await introOpen.current?.done.catch(() => undefined);
         if (live) closeCampaign();
         return;
       }
-      if (sample && introOpen.current?.name !== sample) introOpen.current = { name: sample, done: openCampaign(sample) };
+      if (sample && introOpen.current?.name !== sample) introOpen.current = { name: sample, done: openCampaign(sample, sample === SAMPLE ? SAMPLE_STEP : undefined) };
       await introOpen.current?.done.catch((e) => notify(String((e as Error).message), "err"));   // it ends by choosing a tab
       if (live && s.tab) setTab(s.tab as Tab);
     })();
@@ -227,9 +235,13 @@ export default function App() {
     setIntro(null);
     setSettingsOpen(false);
     setRunOpen(false);
-    await introOpen.current?.done.catch(() => undefined);
+    setSplit(false);
+    setViewer(null);
+    const shown = introOpen.current;
+    await shown?.done.catch(() => undefined);
     introOpen.current = null;
-    if (introFrom.current) openCampaign(introFrom.current);   // back to the campaign the intro was opened from
+    if (introFrom.current && introFrom.current !== SAMPLE) openCampaign(introFrom.current);   // back to the campaign the intro was opened from
+    else if (!shown && campaigns.includes(SAMPLE)) openCampaign(SAMPLE, SAMPLE_STEP);         // skipped before the sample was opened
     introFrom.current = null;
   };
 
@@ -597,7 +609,7 @@ export default function App() {
               <button data-tour="stop" disabled={run.stopping} title="Finish the current step and stop" onClick={() => api.runStop(campaign).then(setRun)}>{run.stopping ? "Stopping…" : "■ Stop"}</button>
             </>
           ) : step < (steps[steps.length - 1]?.step_no ?? 0) ? (
-            <button onClick={regenerateFromHere} title="Discard later steps and run again from this step">⟳ Regenerate from here…</button>
+            <button data-tour="regenerate" onClick={regenerateFromHere} title="Discard later steps and run again from this step">⟳ Regenerate from here…</button>
           ) : (
             <button className="run" onClick={() => setRunOpen(true)}>▶ Run…</button>
           )}
