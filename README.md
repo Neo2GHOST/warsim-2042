@@ -170,7 +170,9 @@ remembers both. Browsers allow sound only after the first click or key press on 
 
 The start map **Dnieper Line: Total War** adds air bases, strike aircraft, spy planes, UAV units, missiles, nuclear and biological
 weapons, saboteurs and collaborators. Neighbouring states have their own troops and interests and can be drawn into the war. The harder a
-side is pressed, the harsher it fights, until one of them capitulates. See [the rules](docs/TOTAL_WAR.md).
+side is pressed, the harsher it fights, until one of them capitulates, which
+no side does early or without a grave reason. The sides also spread true and false information, to everyone or to one state. When a side
+gives up, the game stops with a final report: who lost and why, the losses, the weapons used and what comes next. See [the rules](docs/TOTAL_WAR.md).
 
 ## How it works
 
