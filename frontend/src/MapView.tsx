@@ -22,14 +22,16 @@ const ZONE_OF_MARKER: Record<string, string> = { nuclear_strike: "nuclear", biol
 const ZONE_NAME: Record<string, string> = { nuclear: "Nuclear fallout", radiation: "Radioactive contamination", biological: "Weapon-borne epidemic", epidemic: "Epidemic", poisoning: "Poisoned water and soil", flood: "Flood", fire: "Large fire" };
 /** Sound of a unit on the march, and of an event. */
 const MARCH: Record<string, string> = {
-  armor: "tanks", mechanized: "tanks", infantry: "march", marines: "march", airborne: "march", partisans: "march", recon: "trucks", civilian: "crowd", saboteur: "march", collaborator: "march",
-  air: "jet", fighter: "jet", strike_aircraft: "jet", spy_plane: "jet", drone: "drone", uav_recon: "drone", uav_strike: "drone", ship: "flood",
+  armor: "tanks", mechanized: "halftrack", artillery: "halftrack", infantry: "march", marines: "march", airborne: "helicopter", partisans: "march", supply: "convoy", civilian: "refugees", saboteur: "march", collaborator: "march",
+  air: "jet", fighter: "jet", strike_aircraft: "jet", spy_plane: "plane", drone: "drone", uav_recon: "drone", uav_strike: "drone", ship: "ship",
 };
 const EVENT_SOUND: Record<string, string> = {
-  epidemic: "cough", flood: "flood", contamination: "gas", fire: "fire", explosion: "explosion", accident: "siren", refugees: "crowd", civilian_casualties: "panic", weather: "storm",
-  political: "propaganda", recruitment: "propaganda", sabotage: "ambush", battle: "battle", destroyed_target: "explosion", biological_attack: "cough", nuclear_strike: "nuclear", other: "radio",
+  epidemic: "cough", flood: "flood", contamination: "poison", fire: "fire", explosion: "collapse", accident: "accident", refugees: "refugees", civilian_casualties: "panic", weather: "storm",
+  political: "propaganda", recruitment: "recruitment", sabotage: "sabotage", battle: "battle", destroyed_target: "collapse", military_casualties: "skirmish", biological_attack: "cough", nuclear_strike: "nuclear", naval_track: "ship", other: "radio",
 };
-const IMPACT_SOUND: Record<Impact, string> = { blast: "explosion", "big blast": "explosion", nuclear: "nuclear", gas: "gas", shells: "shells", stopped: "explosion", missed: "shells", scan: "radio" };
+const eventSound = (m: Marker) => /ambush/i.test(m.label) ? "ambush" : m.type === "contamination" && callout(m).head === "Radiation" ? "geiger"
+  : m.type === "political" && /riot|protest|unrest|demonstrat|strike/i.test(m.label) ? "crowd" : EVENT_SOUND[m.type] ?? "radio";
+const IMPACT_SOUND: Record<Impact, string> = { blast: "explosion", "big blast": "bigblast", nuclear: "nuclear", gas: "gas", shells: "shells", stopped: "intercept", missed: "miss", scan: "scan" };
 const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 const unit = (x: number) => Math.max(0, Math.min(1, x));
@@ -660,6 +662,14 @@ export default function MapView(p: Props) {
     drawEffects(w, h, r);
   }
 
+  /** An exchange of fire, a battle with tanks, or any other. */
+  function fightSound(sc: Story["scenes"][number]): string {
+    const { state } = props.current, marks = sc.markers.map((id) => state.markers[id]).filter((m) => m?.type === "battle");
+    if (marks.length && marks.every((m) => m.label === "Skirmish")) return "skirmish";
+    const tanks = sc.units.some((id) => state.entities[id] && ["armor", "mechanized"].includes(unitTypeOf(state.entities[id], state.factions)));
+    return tanks && Math.random() < 0.7 ? "armour" : "battle";
+  }
+
   /** Puts units and markers where they are in the running scene and lets the scene run. */
   function playScene() {
     cancelAnimationFrame(anim.current);
@@ -700,17 +710,18 @@ export default function MapView(p: Props) {
       const m = state.markers[id], kind = shotOf(m)!, hit = impactOf(m, kind), from = i * 0.35 * span, to = from + span;
       due.set(id, to + (hit === "nuclear" ? 0.2 : hit === "gas" ? 0.12 : 0.05));   // the icon comes out of the explosion
       flights.push({ m, kind, hit, way: pathWay(lineOf(m)), from, to });
-      cue(from, isMissile(kind) ? "launch" : kind === "shells" ? "cannon" : kind === "drone" ? "drone" : "jet", 0.9);
+      cue(from, kind === "long" || kind === "nuclear" ? "heavylaunch" : isMissile(kind) ? "launch" : kind === "shells" ? "cannon" : kind === "drone" ? "drone" : hit === "scan" ? "plane" : "jet", 0.9);
       if (isMissile(kind)) cue(from + span * 0.55, "whoosh", 0.7);
       cue(to, IMPACT_SOUND[hit], hit === "stopped" || hit === "missed" ? 0.5 : hit === "scan" ? 0.6 : 1);
       if (hit === "nuclear") cue(Math.max(0, to - 0.3), "siren", 0.5);
+      if (hit === "big blast") cue(Math.max(0, to - 0.25), "alarm", 0.35);
     });
     news.forEach((id, i) => {
       const m = state.markers[id], at = sc!.kind === "event" ? i / news.length : IMPACT;
       due.set(id, at);
-      if (sc!.kind === "event" && visibleMarker(m)) cue(at, /ambush/i.test(m.label) ? "ambush" : EVENT_SOUND[m.type] ?? "radio", 0.8);
+      if (sc!.kind === "event" && visibleMarker(m)) cue(at, eventSound(m), 0.8);
     });
-    if (sc?.kind === "battle") cue(news.length || armed.length ? IMPACT * 0.75 : 0.3, "battle");
+    if (sc?.kind === "battle") cue(news.length || armed.length ? IMPACT * 0.75 : 0.3, fightSound(sc));
     const hits: [string, HTMLElement][] = [];
     waiting.current = new Set([...(story?.markerScene ?? [])].filter(([, n]) => n >= now).map(([id]) => id));
     for (const els of [markerEls.current, zoneEls.current]) for (const [id, el] of els) {

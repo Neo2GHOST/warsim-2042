@@ -173,7 +173,8 @@ Changes can be undone.
 A soundtrack plays in a loop. The speaker button in the top bar turns it off, the slider next to it sets the volume, and the game
 remembers both. Browsers allow sound only after the first click or key press on the page.
 
-The scenes of a day have sounds of their own: marches, engines, shots, impacts, alarms, crowds. **sounds** next to the playback
+The scenes of a day have sounds of their own: marches, engines, shots, impacts, alarms, crowds. There are 43 kinds,
+each in several variants that take turns by chance. **sounds** next to the playback
 buttons turns them off and sets their volume.
 
 ## Extended version: Total War

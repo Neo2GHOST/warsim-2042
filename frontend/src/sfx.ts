@@ -1,6 +1,28 @@
-// Short sounds of the scenes. Sources and licence (CC0): assets/sfx/PROVENANCE.md.
+// Short sounds of the scenes, each in several variants: battle-1.mp3, battle-2.mp3... Sources and licence (CC0): assets/sfx/PROVENANCE.md.
 const FILES = import.meta.glob("./assets/sfx/*.mp3", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const KEY = "warsim.sfx";
+const variants = new Map<string, string[]>();   // name -> addresses of its variants
+for (const [path, url] of Object.entries(FILES)) {
+  const name = /([a-z]+)-\d+\.mp3$/.exec(path)?.[1];
+  if (name) variants.set(name, [...(variants.get(name) ?? []), url]);
+}
+const bags = new Map<string, string[]>(), before = new Map<string, string>();
+
+/** A variant by chance; all of them have their turn before one comes again, and never the same one twice in a row. */
+function pick(name: string): string | undefined {
+  const all = variants.get(name);
+  if (!all) return undefined;
+  let bag = bags.get(name);
+  if (!bag?.length) {
+    bag = [...all];
+    for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+    if (bag.length > 1 && bag[bag.length - 1] === before.get(name)) bag.unshift(bag.pop()!);
+    bags.set(name, bag);
+  }
+  const url = bag.pop()!;
+  before.set(name, url);
+  return url;
+}
 
 export type SfxSettings = { on: boolean; volume: number };
 let settings: SfxSettings = { on: true, volume: 0.6 };
@@ -34,25 +56,25 @@ function context(): AudioContext {
 // Browsers refuse sound until the user clicks or presses a key on the page.
 for (const e of ["pointerup", "keydown"]) window.addEventListener(e, () => { if (settings.on && ctx?.state !== "running") void context().resume().catch(() => undefined); });
 
-function load(name: string): Promise<AudioBuffer> {
-  let b = buffers.get(name);
+function load(url: string): Promise<AudioBuffer> {
+  let b = buffers.get(url);
   if (!b) {
-    b = fetch(FILES[`./assets/sfx/${name}.mp3`]).then((r) => r.arrayBuffer()).then((a) => context().decodeAudioData(a));
-    b.catch(() => buffers.delete(name));
-    buffers.set(name, b);
+    b = fetch(url).then((r) => r.arrayBuffer()).then((a) => context().decodeAudioData(a));
+    b.catch(() => buffers.delete(url));
+    buffers.set(url, b);
   }
   return b;
 }
 
 export function playSfx(name: string, volume = 1, pitch = 1) {
-  if (!settings.on || settings.volume <= 0 || document.hidden || !FILES[`./assets/sfx/${name}.mp3`]) return;
+  if (!settings.on || settings.volume <= 0 || document.hidden || !variants.has(name)) return;
   const c = context(), t = turn;
   if (c.state !== "running") { void c.resume().catch(() => undefined); if (!navigator.userActivation?.hasBeenActive) return; }
-  void load(name).then((b) => {
+  void load(pick(name)!).then((b) => {
     if (t !== turn) return;
     const src = c.createBufferSource(), gain = c.createGain(), one = { src, gain };
-    src.buffer = b; src.playbackRate.value = pitch * (0.96 + Math.random() * 0.08);
-    gain.gain.value = volume;
+    src.buffer = b; src.playbackRate.value = pitch * (0.94 + Math.random() * 0.12);
+    gain.gain.value = volume * (0.85 + Math.random() * 0.2);
     src.connect(gain).connect(master!);
     src.onended = () => live.delete(one);
     live.add(one);
