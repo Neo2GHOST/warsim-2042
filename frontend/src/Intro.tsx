@@ -70,7 +70,7 @@ export const INTRO: IntroStep[] = [
       { at: '[data-tour="go"]', text: "Starts the simulation." }] },
   TAB("timeline", "All days, newest first. Under the chosen day are its main events, with lines to the map. Round signs mark days with great weapons, great losses or disasters. The tab blinks when new days are ready.",
     [{ at: ".tabbody .playctl", text: "The day plays scene by scene, with sounds, and the map follows. Move the map to take over. Here you play or skip the day and set the speed, the camera and the sounds." }]),
-  TAB("view", "See the map as God or as one side knows it, and switch map layers on and off. It also has a legend of the unit icons and shows how hard pressed each side is and where the neighbours stand."),
+  TAB("view", "See the map as God or as one side knows it, and switch map layers on and off. Split view puts two maps next to each other, so you can compare what each side sees. The tab also has a legend of the unit icons and shows how hard pressed each side is and where the neighbours stand."),
   TAB("inspect", "Details of whatever you click on the map, and tools to change the world."),
   TAB("briefing", "The story so far: the world, the sides and why they fight."),
   TAB("chronicle", "What happened on the shown day, told as a news report, and what the sides told each other, true or false. You can rewrite the report."),
