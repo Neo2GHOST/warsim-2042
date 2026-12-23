@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import track from "./assets/soundtrack.mp3";
+import first from "./assets/soundtrack.mp3";
+
+// The game always starts with soundtrack.mp3; add more music as soundtrack-N.mp3.
+const TRACKS = [first, ...Object.values(import.meta.glob("./assets/soundtrack-*.mp3", { eager: true, query: "?url", import: "default" }) as Record<string, string>)];
+
+/** Any track but the one that has just ended. */
+function nextTrack(now: string): string {
+  const others = TRACKS.filter((t) => t !== now);
+  return others[Math.floor(Math.random() * others.length)] ?? now;
+}
 
 const KEY = "warsim.sound";
 
@@ -11,9 +20,10 @@ function readSound(): { on: boolean; volume: number } {
   return { on: true, volume: 0.4 };
 }
 
-/** Soundtrack in an endless loop, with a mute button and a volume slider. */
+/** Background music: the main theme first, then the tracks by chance. With a mute button and a volume slider. */
 export default function Sound() {
   const [{ on, volume }, setSound] = useState(readSound);
+  const [track, setTrack] = useState(first);
   const audio = useRef<HTMLAudioElement>(null);
   const audible = on && volume > 0;
 
@@ -30,11 +40,11 @@ export default function Sound() {
     events.forEach((e) => window.addEventListener(e, start));
     start();
     return stop;
-  }, [audible]);
+  }, [audible, track]);
 
   return (
     <span data-tour="music" className="sound">
-      <audio ref={audio} src={track} loop preload="auto" />
+      <audio ref={audio} src={track} preload="auto" onEnded={() => setTrack(nextTrack)} />
       <button aria-pressed={!audible} aria-label="Mute music" title={audible ? "Turn the music off" : "Turn the music on"}
         onClick={() => setSound({ on: !audible, volume: volume || 0.4 })}>{audible ? "🔊" : "🔇"}</button>
       <input type="range" min={0} max={100} value={on ? Math.round(volume * 100) : 0} aria-label="Music volume" title="Music volume"

@@ -190,7 +190,7 @@ Changes can be undone.
 
 ### Music
 
-A soundtrack plays in a loop. The speaker button in the top bar turns it off, the slider next to it sets the volume, and the game
+The game starts with its main theme, then seven tracks follow each other by chance, never the same one twice in a row. The speaker button in the top bar turns it off, the slider next to it sets the volume, and the game
 remembers both. Browsers allow sound only after the first click or key press on the page.
 
 The scenes of a day have sounds of their own: marches, engines, shots, impacts, alarms, crowds. There are 43 kinds,
@@ -226,7 +226,7 @@ The game is released under the [MIT licence](LICENSE). Map data, fonts and libra
 
 ## Credits
 
-Soundtrack: generated with Google AI. Sounds of the scenes: from CC0 recordings on OpenGameArt, see [PROVENANCE.md](frontend/src/assets/sfx/PROVENANCE.md).
+Soundtracks: generated with Google AI. Sounds of the scenes: from CC0 recordings on OpenGameArt, see [PROVENANCE.md](frontend/src/assets/sfx/PROVENANCE.md).
 Map data: [Natural Earth](https://www.naturalearthdata.com/) (public domain), [GeoNames](https://www.geonames.org/) (CC BY 4.0),
 NOAA ETOPO1 (public domain); details in [world/PROVENANCE.md](world/PROVENANCE.md). Fonts: [PROVENANCE.md](frontend/public/fonts/PROVENANCE.md).
 Built with FastAPI, React, MapLibre, H3 and milsymbol.
