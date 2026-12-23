@@ -12,6 +12,7 @@ from ..core.schemas import (AddMarker, CreateEntity, MARKER_TTL, MoveEntity, Rem
                             UpdateEntity, WorldState)
 from ..core.world import WorldBase
 from . import adjudicate as A
+from . import information as I
 from . import special as S
 from . import total_war as T
 from .events import draw_events, draw_weather, load_table
@@ -97,6 +98,7 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     if st.extended:
         minors.update(T.rule_neighbours(world, st, set(minors), rng))
         T.persuade(c, orders)
+        informed = I.spread(c, orders)
         T.force_help(st, minors)
     messages = apply_minors(c, minors)
     if st.extended:
@@ -145,12 +147,14 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
         warnings.extend(res.warnings)
     res_state.date = fmt_date(end)
     if st.extended:
-        for k in ("wars", "factions", "baseline", "pressure", "arsenal", "influence", "incidents"):
+        for k in ("wars", "factions", "baseline", "pressure", "arsenal", "influence", "credibility", "incidents"):
             setattr(res_state, k, getattr(st, k))
     for f, od in orders.items():
         if od.get("notebook_update"):
             res_state.notebooks[f] = od["notebook_update"]
         messages += od.get("communications", [])
+    if st.extended:
+        messages += informed
     for f, d in minors.items():
         if d.get("notebook_update"):
             res_state.notebooks[f] = d["notebook_update"]
@@ -161,6 +165,8 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     # P6 observations and knowledge, P7 intelligence reports
     obs_log = observe(world, res_state, res_state.date, days, weather["type"], random.Random(seed ^ 0x9E3779),
                       engaged_pairs(c.outcomes), flights=flights)
+    if st.extended:
+        I.plant(world, res_state, orders, random.Random(seed ^ 0x1F0))
     for f in obs_log:
         res_state.intel_reports[f] = rule_intel_report(world, res_state, f, obs_log[f])
     if agents is not None:

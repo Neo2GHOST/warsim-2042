@@ -164,6 +164,7 @@ class WorldState(Strict):
     pressure: dict[str, dict] = {}                         # side -> level 0..3, score and what it comes from
     arsenal: dict[str, dict[str, int]] = {}                # side -> nuclear and biological warheads left
     influence: dict[str, dict[str, float]] = {}            # neighbour -> warring side -> -1..1
+    credibility: dict[str, float] = {}                     # warring side -> how far its word is trusted, 0.1..0.9
     incidents: list[dict] = []                             # date, by, against, kind, text: reasons to enter the war
 
 

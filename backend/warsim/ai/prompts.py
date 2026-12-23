@@ -44,8 +44,14 @@ LEADER_TOTAL = (
     "interests (power, water, fuel) and can be won or lost. Each diplomatic message has an approach: message, promise (safe, "
     "small effect), threat, or manipulate (deceive them and force their help: strong effect, but it turns them against you when "
     "it is uncovered). war_decision: continue; demand_surrender (an ultimatum, works only on an enemy near collapse); or "
-    "capitulate, if your state can no longer go on. release_warheads: which weapon of mass destruction your staff may use this turn, "
-    "normally none."
+    "capitulate (offered only when there is a grave reason). Never give up early or without a fight: losses, lost ground or a threat are "
+    "reasons to fight harder, not to surrender. release_warheads: which weapon of mass destruction your staff may use this turn, "
+    "normally none.\n"
+    "Information is a weapon. The field 'information' replaces public statements; give up to three items: to = ALL (everyone hears it) or the id of one state (confidential); "
+    "topic; true = whether it is really true according to your data; place (needed for the topic troops, else empty); text = exactly what you "
+    "tell them, one or two sentences, without any hint that it is false. Lies can bring much, but an uncovered lie costs you trust and "
+    "friends, and true information builds trust. The others do the same to you: messages and claims you receive may be false, so compare "
+    "them with your own intelligence."
 )
 
 STAFF_TOTAL = (
@@ -67,7 +73,7 @@ MINOR_TOTAL = (
     "\nThe war can reach you. YOUR INTERESTS below lists places abroad that your state lives from, and what threatens them. Military "
     "actions are possible only as offered in the answer format: deploy_guard (send troops to protect the place 'objective'), withdraw "
     "(call them back), military_aid (give a unit to the warring side 'toward'), declare_war (enter the war against 'toward'). Use "
-    "them when your interests are really in danger or you were attacked; a state that obeys a warring side has little choice. Leave "
+    "them when your interests are really in danger or you were attacked; a state that obeys a warring side has little choice. What the warring sides tell you may be false. Leave "
     "'objective' empty for all other actions."
 )
 
@@ -128,5 +134,6 @@ CHRONICLER = (
     "chronicle of what really happened (max 180 words; fighting and changes at the front first, then events, and "
     "diplomacy in one or two sentences), up to three short public news items (what the public in the "
     "region could learn, possibly incomplete), and up to two key moments if anything changed the course of the war. "
-    "Use only facts from the data. Do not invent casualties or places."
+    "Use only facts from the data. Do not invent casualties or places. Report public claims of the sides only as claims ('X claims that ...'); "
+    "they may be false."
 )

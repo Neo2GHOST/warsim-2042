@@ -14,6 +14,7 @@ from ..core.world import WorldBase, haversine_km
 from ..engine.factions_rule import faction_orders as rule_orders
 from ..engine.adjudicate import GOD_LOSS, day_factor
 from ..engine.rules import COMBAT_TYPES, FIRE_RANGE, SPEED, enemies_of, unit_type
+from ..engine import information as I
 from ..engine import total_war as T
 from ..engine.world_events import ACTION_TYPES, EFFECTS, EVENT_MARKERS, SEVERITY, THEMES, draw_slots, pick_minors, to_event
 from . import prompts as P
@@ -47,13 +48,14 @@ def _arr(items: dict) -> dict:
 NUM, INT = {"type": "number"}, {"type": "integer"}
 
 
-def leader_schema(others: list[str], warheads: list[str] | None = None, desperate: bool = False, efforts: list[str] | None = None) -> dict:
+def leader_schema(others: list[str], warheads: list[str] | None = None, may_give_up: bool = False, efforts: list[str] | None = None,
+                  places: list[str] = ()) -> dict:
     """warheads: total war rules, None on classic maps."""
     if warheads is not None:
         return _obj(assessment=_s(""), main_effort=_enum(*efforts), supporting_effort=_enum(*efforts), directives=_arr(_s("")),
-                    public_statements=_arr(_obj(medium=_s(""), text=_s(""))),
+                    information=_arr(_obj(to=_enum(I.ALL, *others), topic=_enum(*I.TOPICS), true={"type": "boolean"}, place=_enum("", *places), text=_s(""))),
                     diplomacy=_arr(_obj(to=_enum(*others), approach=_enum("message", "promise", "threat", "manipulate"), text=_s(""))),
-                    war_decision=_enum("continue", "demand_surrender", *(["capitulate"] if desperate else [])),
+                    war_decision=_enum("continue", "demand_surrender", *(["capitulate"] if may_give_up else [])),
                     release_warheads=_enum("none", *warheads), notebook_update=_s(""))
     return _obj(assessment=_s(""), directives=_arr(_s("")), public_statements=_arr(_obj(medium=_s(""), text=_s(""))),
                 diplomacy=_arr(_obj(to=_enum(*others), text=_s(""))), notebook_update=_s(""))
@@ -199,7 +201,7 @@ class AIAgents:
 
     @staticmethod
     def _messages(state: WorldState, f: str) -> str:
-        rows = [m for m in state.messages if m.get("to") == f][-6:]
+        rows = [m for m in state.messages if m.get("to") == f][-8:]
         return "\n".join(f"- {m['date']} from {m['from']} ({m['channel']}): {m['text']}" for m in rows) or "(none)"
 
     @staticmethod
@@ -299,11 +301,11 @@ class AIAgents:
         card = next((c["text"] for c in self.briefing.get("factions", []) if c["id"] == f), "")
         total = state.extended
         stand = "\n\n" + T.briefing_block(world, state, f) + "EFFORTS YOU CAN CHOOSE:\n" + "\n".join(
-            f"- {e}: {T.EFFORTS[e]}" for e in T.efforts(state, f)) if total else ""
+            f"- {e}: {T.EFFORTS[e]}" for e in T.efforts(state, f)) + "\n\n" + I.leader_block(state, f) if total else ""
         role = P.LEADER.format(faction_name=fname) + (P.LEADER_TOTAL if total else "") + (f"\nYOUR STATE (briefing): {card}" if card else "")
         lead = call_json(self.cfg, "faction.leader", [static, campaign, role],
                          situation + stand + f"\n\nTASK: Give your directives for the next {days:g} day(s).", leader_schema(
-                             [x for x in state.factions if x != f], T.may_use(state, f) if total else None, T.level(state, f) >= 3, T.efforts(state, f)),
+                             [x for x in state.factions if x != f], T.may_use(state, f) if total else None, bool(T.reasons_to_capitulate(world, state, f)), T.efforts(state, f), places[:40]),
                          faction=f, log=self._log)
         directives = lead.data if lead.ok else {"assessment": "", "directives": ["Hold the line and keep forces supplied."],
                                                   "public_statements": [], "diplomacy": [], "notebook_update": ""}
@@ -359,6 +361,7 @@ class AIAgents:
                 **({"war_decision": directives.get("war_decision", "continue")} if total else {}),
                 "public_statements": [{"by": f, "medium": s["medium"], "text": s["text"]}
                                       for s in directives.get("public_statements", [])][:2],
+                **({"information": I.items({"faction": f, "information": directives.get("information", [])})} if total else {}),
                 "directives": directives.get("directives", []), "assessment": directives.get("assessment", ""),
                 **({k: directives.get(k) for k in ("main_effort", "supporting_effort")} if total else {}),
                 "intel_requests": [], "notebook_update": directives.get("notebook_update", "")[:1500],
@@ -398,7 +401,7 @@ class AIAgents:
             others = [x for x in state.factions if x != f]
             user = (f"DATE: {state.date}, next {days:g} day(s).\nLAST TURN (public chronicle): {prev_chronicle or '(start of the war)'}\n"
                     f"YOUR NOTEBOOK: {state.notebooks.get(f, '(empty: first turn)')}\nMESSAGES YOU RECEIVED:\n{self._messages(state, f)}\n\n"
-                    + (f"YOUR INTERESTS\n{T.neighbour_block(world, state, f)}\n" if total else "") +
+                    + (f"YOUR INTERESTS\n{T.neighbour_block(world, state, f)}\n{I.claims_block(state, f)}\n" if total else "") +
                     f"TASK: decide for {fac.name} ({f}).")
             return f, call_json(self.cfg, "faction.minor", [P.FICTION, campaign, P.MINOR.format(faction_name=fac.name, description=fac.description) + (P.MINOR_TOTAL if total else "")],
                                 user, minor_schema(others, T.neighbour_options(world, state, f)) if total else minor_schema(others), faction=f, log=self._log)
@@ -579,6 +582,8 @@ class AIAgents:
                 and o["result"] != "secret"]
         evs = [f"- {e.get('text', e['label'])}" for e in events]
         stmts = [f"- {od['faction']} ({s['medium']}): {s['text']}" for od in orders.values() for s in od.get("public_statements", [])]
+        stmts += [f"- {f} (public claim, not verified): {i['text']}" for f, od in orders.items() for i in od.get("information", []) if i["to"] == I.ALL]
+        outs += [f"- {o['type']}: {o['text']}" for o in c.outcomes if o["type"] == "information" and o["result"] == "exposed"]
         user = (f"DATE: {c.date}. WEATHER: {c.weather['type']} ({c.weather['season']}).\nRESULTS:\n" + ("\n".join(outs) or "- no fighting")
                 + "\nEVENTS:\n" + ("\n".join(evs) or "- none") + "\nPUBLIC STATEMENTS BY THE SIDES:\n" + ("\n".join(stmts) or "- none")
                 + "\nKEY MOMENTS FOUND BY THE ENGINE:\n" + ("\n".join(f"- {k}" for k in c.key_moments) or "- none")

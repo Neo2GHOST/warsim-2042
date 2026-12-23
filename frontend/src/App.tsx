@@ -732,6 +732,12 @@ export default function App() {
                   <h4>Statements by the sides</h4>
                   <ul>{Object.values(artifacts.orders as Record<string, any>).flatMap((od: any) => (od.public_statements ?? []).map((s: any, i: number) =>
                     <li key={od.faction + i}><b>{state?.factions[od.faction]?.name}</b> ({s.medium}): {s.text}</li>))}</ul></>}
+                {artifacts.orders && Object.values(artifacts.orders as Record<string, any>).some((od: any) => od.information?.length) && <>
+                  <h4>Information war</h4>
+                  <ul>{Object.values(artifacts.orders as Record<string, any>).flatMap((od: any) => (od.information ?? []).map((x: any, i: number) =>
+                    <li key={od.faction + i}><b>{state?.factions[od.faction]?.name}</b> → {x.to === "ALL" ? "everyone" : state?.factions[x.to]?.name ?? x.to}{" "}
+                      <b style={{ color: x.true ? "#22683f" : "#b3261e" }}>{x.true ? "true" : "false"}</b>
+                      <span className="muted"> ({x.topic.replace("_", " ")}{x.result && `, ${x.result}`})</span>: {x.text}</li>))}</ul></>}
                 {artifacts.warnings?.length ? <p className="muted small">Engine warnings: {artifacts.warnings.join("; ")}</p> : null}
               </>}
             </div>

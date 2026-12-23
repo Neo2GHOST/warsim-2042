@@ -7,6 +7,7 @@ import random
 from ..core.schemas import Entity, WorldState
 from ..core.world import WorldBase, haversine_km
 from .rules import BASES, COMBAT_TYPES, FIRE_RANGE, enemies_of, unit_type
+from .information import rule_items
 from .total_war import enemy_places, level, rule_order
 
 # how often a fit manoeuvre unit attacks when an enemy is close (per day)
@@ -113,4 +114,5 @@ def faction_orders(world: WorldBase, state: WorldState, faction: str, rng: rando
             add(u, "defend", "Defend current positions", None)
     return {"faction": faction, "period": {"from": state.date, "days": days}, "orders": orders,
             "communications": [], "public_statements": [], "intel_requests": [],
+            **({"information": rule_items(world, state, faction, rng, days)} if state.extended else {}),
             "notebook_update": "", "author": "rules"}

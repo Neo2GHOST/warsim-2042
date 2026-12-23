@@ -53,6 +53,7 @@ export type WorldState = {
   wars?: string[][];
   pressure?: Record<string, { level: number; score: number; losses: number; ground: number }>;
   arsenal?: Record<string, Record<string, number>>;
+  credibility?: Record<string, number>;   // how far the word of each warring side is trusted
   influence?: Record<string, Record<string, number>>;
 };
 

@@ -27,7 +27,7 @@ export function significantEvents(art: Record<string, any>, state: WorldState | 
       add(["nuclear", "biological", "strike"].includes(o.kind) ? "strike" : o.kind === "neutral_hit" ? "political" : "covert", s, short, o.text, ...((o.pos ?? []) as [number, number]));
     } else if (o.type === "neighbour") add("political", { war_over: 80, declare_war: 50 }[o.result as string] ?? 11, o.text, o.text, ...((o.pos ?? []) as [number, number]));
     else if (o.type === "strike" && o.result === "hit") add("strike", 4 + sum(o.unit_losses) / 20, short, o.text, ...((o.pos ?? []) as [number, number]));
-    else if (o.type === "diplomacy" && ["sanctions", "border_closure", "mobilise", "exposed"].includes(o.result)) {
+    else if (o.type === "diplomacy" && ["sanctions", "border_closure", "mobilise", "exposed"].includes(o.result) || o.type === "information" && o.result === "exposed") {
       const cap = state.factions[o.factions?.[0]]?.capital;
       const p = cap ? places.find((x) => x.name === cap) : undefined;
       add("political", 4, o.text, o.text, p?.lat, p?.lon);

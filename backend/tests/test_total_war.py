@@ -5,6 +5,7 @@ import pytest
 
 from warsim.core.world import get_world, haversine_km
 from warsim.engine import adjudicate as A
+from warsim.engine import information as I
 from warsim.engine import special as S
 from warsim.engine import total_war as T
 from warsim.engine.rules import unit_type
@@ -193,9 +194,14 @@ def test_persuasion_and_forced_help(world, state):
 
 def test_capitulation_ends_the_war(world, state):
     c = ctx(world, state, luck=0.999)
-    S.capitulation(c, {"DNU": {"war_decision": "capitulate"}})
-    assert state.wars   # not while the state can still fight
-    state.pressure["DNU"]["level"] = 3
+    give_up = {"DNU": {"war_decision": "capitulate"}}
+    state.pressure["DNU"].update(level=3, losses=0.6)
+    S.capitulation(c, give_up)
+    assert state.wars and not T.reasons_to_capitulate(world, state, "DNU")   # heavy losses alone are no reason
+    T.head_of_state(state, "DNU").activity = "destroyed"
+    c.rng = Luck(0.0)
+    S.capitulation(c, {"DNU": {"war_decision": "continue"}})
+    assert state.wars   # the dice do not overrule an AI leader who fights on
     S.capitulation(c, {"DNU": {"war_decision": "capitulate"}})
     assert not state.wars
     r = run_step(world, state, 2, 1.0, 5)
@@ -204,7 +210,7 @@ def test_capitulation_ends_the_war(world, state):
 
 def test_efforts_follow_the_pressure_and_bind_the_staff(monkeypatch, world, state):
     from test_ai import fake_agents
-    state.pressure["DNU"]["level"] = 3
+    state.pressure["DNU"].update(level=3, losses=0.75)
     seen = {}
 
     def answer(role, faction, schema):
@@ -214,7 +220,8 @@ def test_efforts_follow_the_pressure_and_bind_the_staff(monkeypatch, world, stat
             p = schema["properties"]
             assert "eliminate_command" in p["main_effort"]["enum"] and "capitulate" in p["war_decision"]["enum"]
             return {"assessment": "", "main_effort": "eliminate_command", "supporting_effort": "sabotage_and_recruit", "directives": ["strike"],
-                    "public_statements": [], "diplomacy": [{"to": "CRL", "approach": "promise", "text": "Help us."}],
+                    "information": [{"to": "EDR", "topic": "troops", "true": False, "place": "", "text": "Two corps are coming."}],
+                    "diplomacy": [{"to": "CRL", "approach": "promise", "text": "Help us."}],
                     "war_decision": "continue", "release_warheads": "none", "notebook_update": ""}
         orders = {}
         for uid, s in schema["properties"]["orders"]["properties"].items():
@@ -240,3 +247,46 @@ def test_no_warhead_on_own_territory(world, state):
 def test_judge_schema_without_units():
     from warsim.ai.agents import adj_schema   # a sector with only a strike on an installation; servers refuse an empty enum
     assert adj_schema(["E1"], [], [])["properties"]["unit_effects"]["items"]["properties"]["unit_id"]["enum"]
+
+
+def info(to, topic, true, place="", text="x"):
+    return {"to": to, "topic": topic, "true": true, "place": place, "text": text}
+
+
+def test_army_that_is_gone_ends_the_war(world, state):
+    state.pressure["EDR"]["losses"] = 0.9
+    S.capitulation(ctx(world, state, luck=0.999), {"EDR": {"war_decision": "continue"}})
+    assert not state.wars
+
+
+def test_believed_lie_plants_a_force_that_does_not_exist(world, state):
+    od = {"DNU": {"faction": "DNU", "information": [info("EDR", "troops", False, "Poltava")]}}
+    msgs = I.spread(ctx(world, state, luck=0.0), od)
+    before = set(state.knowledge["EDR"])
+    I.plant(world, state, od, random.Random(1))
+    new = [state.knowledge["EDR"][i] for i in set(state.knowledge["EDR"]) - before]
+    assert len(new) == 1 and new[0].is_false and new[0].faction == "DNU"
+    assert msgs[0]["to"] == "EDR" and "false" not in msgs[0]["text"].lower()   # the receiver is not warned
+
+
+def test_uncovered_lie_costs_trust_and_friends(world, state):
+    before = state.influence["MOS"]["EDR"]
+    msgs = I.spread(ctx(world, state, luck=0.999), {"EDR": {"faction": "EDR", "information": [info("MOS", "enemy_conduct", False)]}})
+    assert I.trust(state, "EDR") < I.START_TRUST and state.influence["MOS"]["EDR"] < before and "UNCOVERED" in msgs[0]["text"]
+
+
+def test_truth_builds_trust_and_reaches_everyone(world, state):
+    before = {n: r["EDR"] for n, r in state.influence.items()}
+    msgs = I.spread(ctx(world, state, luck=0.0), {"DNU": {"faction": "DNU", "information": [info(I.ALL, "enemy_conduct", True)]}})
+    assert I.trust(state, "DNU") > I.START_TRUST and all(state.influence[n]["EDR"] < v for n, v in before.items())
+    state.messages = [{**m, "date": state.date} for m in msgs]
+    assert "- none" not in I.claims_block(state, "MOS") and "- none" in I.claims_block(state, "DNU")
+
+
+def test_true_contacts_are_shared_with_an_ally(world, state):
+    state.wars.append(["CRL", "EDR"])
+    od = {"DNU": {"faction": "DNU", "information": [info("CRL", "troops", True)]}}
+    I.spread(ctx(world, state, luck=0.0), od)
+    state.knowledge["CRL"] = {}
+    I.plant(world, state, od, random.Random(1))
+    assert 0 < len(state.knowledge["CRL"]) <= 5

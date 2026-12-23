@@ -23,8 +23,17 @@ The level decides which **main effort** and **supporting effort** the leader can
 | 2 | counterattack, sabotage and recruiting, **eliminate the enemy command and head of state** | general offensive, strike the rear, sabotage and recruiting, eliminate the enemy command |
 | 3 | the same, and all warheads | general offensive, sabotage and recruiting, eliminate the enemy command, and all warheads |
 
-A war ends when a side capitulates: by its own decision or after an ultimatum (level 3 only), or when it has lost 65% of its
-troops, its capital, or both its high command and its head of state.
+### When a side gives up
+
+Nobody surrenders early. A side can capitulate only at level 3, after it has lost at least half of its troops, **and** for a grave reason:
+
+- 70% of its troops are lost,
+- its capital is in enemy hands,
+- its head of state is dead or its high command destroyed,
+- it was hit by nuclear weapons.
+
+With an AI leader the leader alone decides, and may fight on. Dice decide only for sides played by the rules; more reasons and an
+ultimatum raise the chance. A side that has lost 85% of its troops has no army left and capitulates in any case.
 
 ## Units
 
@@ -51,6 +60,22 @@ Each side has very few. The staff can use one only when the leader releases it, 
 The effects are heavy losses in a large area, a zone that stays dangerous for weeks and many civilian casualties. A disease can spread to
 another area. All neighbours turn against the side that used it.
 
+## Information war
+
+Each turn a leader can spread up to three pieces of information, **to everyone** or **in confidence to one state**, neighbour, ally or enemy.
+The leader decides whether each one is true.
+
+| Topic | Effect when it is believed |
+|---|---|
+| troops | a lie to the enemy: a force that does not exist appears among its contacts; the truth to a state fighting the same enemy: it gets the best contacts; the truth to the enemy: it betrays one of the side's own units |
+| conduct of the enemy | neighbours turn against the enemy |
+| own strength | neighbours respect the side more, the morale of enemy units falls a little |
+| other | words only |
+
+Every side has a level of trust, 60% at the start. True information raises it a little and is believed more often. A lie can be believed, doubted
+or uncovered; an uncovered lie costs trust and the favour of neighbours. The receivers do not learn from the game whether something is true.
+You see it in the tab Chronicle, under *Information war*.
+
 ## Neighbours
 
 Every neighbouring state has an attitude to each warring side, from -1 (hostile) to +1 (obedient), and its own units that wait in its headquarters.
@@ -68,5 +93,6 @@ Every neighbouring state has an attitude to each warring side, from -1 (hostile)
 |---|---|
 | `scenarios/start_total_war.yaml` | the start map; it extends `start_dnieper_line.yaml` |
 | `backend/warsim/engine/total_war.py` | pressure, efforts, possible orders, neighbours, texts for the AI |
+| `backend/warsim/engine/information.py` | information and disinformation |
 | `backend/warsim/engine/special.py` | strikes, reconnaissance, covert action, warheads, upkeep, capitulation |
 | `backend/tests/test_total_war.py` | tests |

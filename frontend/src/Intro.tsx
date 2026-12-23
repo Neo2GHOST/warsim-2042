@@ -34,7 +34,8 @@ export const INTRO: IntroStep[] = [
     text: "The harder a side is pressed, the harsher it fights. The defender goes from holding the line to hunting the enemy command and head of state, the attacker from "
       + "step-by-step conquest to a general offensive. In hard times both send saboteurs and win over civilians on enemy ground. Nuclear and biological weapons are few and a last resort.\n"
       + "The neighbours have their own troops and interests. They guard the power plants, dams and refineries they depend on, and can be persuaded, threatened or manipulated into helping.\n"
-      + "The war ends when one side capitulates." },
+      + "Words are weapons too: a side can tell everyone, or one state in confidence, the truth or a lie. An uncovered lie costs it trust.\n"
+      + "The war ends when one side capitulates, but nobody gives up without a grave reason." },
   { title: "Create or open a campaign", campaign: false,
     points: [{ at: '[data-tour="create"]', text: "Name your campaign and create it." },
       { at: '[data-tour="campaign"]', text: `Or open an existing one. Next, we open ${SAMPLE}, a sample already played by AI.` }] },
@@ -58,7 +59,7 @@ export const INTRO: IntroStep[] = [
   TAB("view", "See the map as God or as one side knows it, and switch map layers on and off. It also has a legend of the unit icons and, on the Total War map, shows how hard pressed each side is and where the neighbours stand."),
   TAB("inspect", "Details of whatever you click on the map, and tools to change the world."),
   TAB("briefing", "The story so far: the world, the sides and why they fight."),
-  TAB("chronicle", "What happened on the shown day, told as a news report. You can rewrite it."),
+  TAB("chronicle", "What happened on the shown day, told as a news report, and what the sides told each other, true or false. You can rewrite the report."),
   TAB("orders", "What each side ordered its units to do. You can change the orders and play the day again."),
   TAB("outcomes", "Results of battles, strikes, covert actions and diplomacy, with the dice behind them."),
   TAB("events", "Weather, accidents and other events of the day. Click one to see it on the map."),

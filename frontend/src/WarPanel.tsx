@@ -19,7 +19,7 @@ export function WarSituation({ state }: { state: WorldState }) {
           <b>{state.factions[f]?.name ?? f}</b>{" "}
           {atWar(f) ? <span style={{ color: COLORS[p.level], fontWeight: 600 }}>{LEVELS[p.level]}</span> : <span className="muted">no longer at war</span>}
           <div className="muted small">losses {Math.round(p.losses * 100)}% · ground {p.ground > 0 ? "+" : ""}{p.ground} hexes
-            {state.arsenal?.[f] && <> · warheads: {Object.entries(state.arsenal[f]).map(([k, n]) => `${n} ${k}`).join(", ")}</>}</div>
+            {state.arsenal?.[f] && <> · warheads: {Object.entries(state.arsenal[f]).map(([k, n]) => `${n} ${k}`).join(", ")}</>} · word trusted {Math.round((state.credibility?.[f] ?? 0.6) * 100)}%</div>
         </div>
       ))}
       <table className="grid small" title="Attitude of the neighbours: -1 hostile, +1 obedient">

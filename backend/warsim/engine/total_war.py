@@ -18,6 +18,7 @@ INFILTRATE_KM = 200                # how far from an own unit a team can be brou
 GUARD_KM = 12
 FRIENDLY, OBEDIENT = 0.3, 0.7       # influence from which a neighbour lends troops / can no longer refuse help
 MAX_WAR_SIDES = 4
+COLLAPSE_LOSSES = 0.85              # an army that has lost this share no longer exists
 INCIDENT_DAYS = 30
 HEAD_ROLES = {"president", "head of state"}
 
@@ -28,7 +29,7 @@ STANCE = {
         "saboteurs and win over civilians on enemy territory.",
         "Your losses are severe. Defending the line is no longer enough: your aim is now to break the enemy's will by eliminating its high "
         "command and its head of state. Use every aircraft, missile and covert team for it.",
-        "Your state is about to fall. Destroy the enemy command and head of state or force the enemy to capitulate, by any means you still have.",
+        "Your state is in mortal danger, but as long as you have troops you fight on. Destroy the enemy command and head of state or force the enemy to capitulate, by any means you still have.",
     ],
     "attacker": [
         "You started this war for territory and resources and want them at any price. Take them step by step with repeated attacks on "
@@ -36,7 +37,7 @@ STANCE = {
         "Your advance costs more than planned. Do not stop: attack more often, concentrate your forces and use saboteurs and collaborators.",
         "Your offensive is failing and losses are heavy. Escalate: attack along the whole front, strike the enemy's bases, power and "
         "command, and pull other states to your side by promises, threats or deception.",
-        "Defeat would end your rule. Win at any price with everything you have left.",
+        "Defeat would end your rule. Win at any price with everything you have left; giving up is no option while you can still fight.",
     ],
     "ally": ["You have joined this war to protect your own interests and your allies. Defend them, avoid needless losses."] * 4,
 }
@@ -498,6 +499,24 @@ def guards_at(st: WorldState, lat: float, lon: float, by: str) -> list[Entity]:
             and e.faction != by and haversine_km(e.position.lat, e.position.lon, lat, lon) <= GUARD_KM]
 
 
+def reasons_to_capitulate(world: WorldBase, st: WorldState, f: str) -> list[str]:
+    """Why a side could no longer be blamed for giving up. Empty: it fights on, whatever its losses so far."""
+    losses = st.pressure.get(f, {}).get("losses", 0)
+    if level(st, f) < 3 or losses < 0.5 or not enemies_of(st, f):
+        return []
+    out = [f"{losses:.0%} of the troops are lost"] if losses >= 0.7 else []
+    capital = world.by_name.get((st.factions[f].capital or "").lower())
+    if capital and st.owner.get(world.cell_of(capital["lat"], capital["lon"])) in enemies_of(st, f):
+        out.append("the capital is in enemy hands")
+    if any(e.faction == f and e.role in HEAD_ROLES for e in st.entities.values()) and not head_of_state(st, f):
+        out.append("the head of state is dead")
+    if any(e.faction == f and is_command(e, st) for e in st.entities.values()) and not commands(st, f):
+        out.append("the high command is destroyed")
+    if any(i["kind"] == "nuclear" and i["against"] == f for i in st.incidents):
+        out.append("the country was hit by nuclear weapons")
+    return out
+
+
 def end_war(c, loser: str, how: str) -> None:
     st: WorldState = c.st
     winners = sorted(enemies_of(st, loser))
@@ -526,6 +545,9 @@ def briefing_block(world: WorldBase, st: WorldState, f: str) -> str:
     lv = p.get("level", 0)
     lines = [f"YOUR SITUATION: {LEVEL_NAMES[lv]} (level {lv} of 3; {p.get('losses', 0):.0%} of your troops lost, {p.get('ground', 0):+d} hexes of ground).",
              "YOUR AIM NOW: " + STANCE[fac.war_role or "ally"][lv]]
+    why = reasons_to_capitulate(world, st, f)
+    lines.append("CAPITULATION: " + (f"possible, because {', '.join(why)}. It is the very last step: choose it only when fighting on makes no sense at all."
+                                     if why else "out of the question. Your army can still fight, and nobody would forgive a surrender now."))
     left = ", ".join(f"{n} {k}" for k, n in st.arsenal.get(f, {}).items()) or "none"
     allowed = may_use(st, f)
     lines.append(f"WARHEADS LEFT: {left}. You may release now: {', '.join(allowed) or 'none, you are not desperate enough'}."

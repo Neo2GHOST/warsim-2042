@@ -542,25 +542,24 @@ def _covert_life(c: Ctx, e: Entity, t: str) -> None:
 
 
 def capitulation(c: Ctx, orders: dict[str, dict]) -> None:
-    """A side gives up by its own decision, under an ultimatum, or because nothing is left to fight with."""
+    """Nobody gives up early: a side needs a grave reason (T.reasons_to_capitulate). With an AI leader the leader alone decides;
+    the dice decide only for sides played by the rules. An army that no longer exists ends the war in any case."""
     st = c.st
     for f in sorted(st.baseline):
         foes = enemies_of(st, f)
         if not foes:
             continue
-        p, lv = st.pressure[f], T.level(st, f)
-        capital = c.world.place(st.factions[f].capital) if st.factions[f].capital else None
-        taken = capital and st.owner.get(c.world.cell_of(capital["lat"], capital["lon"])) in foes
-        gone = not T.commands(st, f) and any(e.faction == f and T.is_command(e, st) for e in st.entities.values())
-        headless = gone and T.head_of_state(st, f) is None and any(e.faction == f and e.role in T.HEAD_ROLES for e in st.entities.values())
+        if st.pressure[f]["losses"] >= T.COLLAPSE_LOSSES:
+            T.end_war(c, f, "has no army left and capitulated")
+            continue
+        why = T.reasons_to_capitulate(c.world, st, f)
+        if not why:
+            continue
+        decision = orders.get(f, {}).get("war_decision")
         demanded = any(orders.get(e, {}).get("war_decision") == "demand_surrender" for e in foes)
-        if orders.get(f, {}).get("war_decision") == "capitulate" and lv >= 3:
-            T.end_war(c, f, "capitulated by decision of its leadership")
-        elif p["losses"] >= 0.65 or (taken and lv >= 2):
-            T.end_war(c, f, "collapsed and capitulated")
-        elif headless:
-            T.end_war(c, f, "lost its leadership and capitulated")
-        elif lv >= 3:
-            chance = min(0.5, (0.015 + (0.06 if demanded else 0)) * c.days)
+        if decision == "capitulate":
+            T.end_war(c, f, f"capitulated by decision of its leadership, because {', '.join(why)}")
+        elif decision is None:
+            chance = min(0.5, (0.02 * len(why) + (0.05 if demanded else 0)) * c.days)
             if c.roll(f"capitulation of {f}", chance) < chance:
-                T.end_war(c, f, "gave in to the enemy's demands" if demanded else "asked for terms and capitulated")
+                T.end_war(c, f, f"{'gave in to the demands of the enemy' if demanded else 'asked for terms and capitulated'}, because {', '.join(why)}")
