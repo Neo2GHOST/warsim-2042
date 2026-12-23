@@ -66,23 +66,21 @@ def test_shipped_sample_unpacks_and_never_overwrites(tmp_path):
     from warsim.storage.campaign import Campaign
     from warsim.storage.sample import export_sample, install_samples
     base = tmp_path / "campaigns"
-    assert install_samples(base_dir=base) == ["Campaign 14", "Campaign 6"]
-    assert sorted(p.name for p in base.iterdir()) == ["Campaign 14", "Campaign 6"]      # no temporary files left
+    assert install_samples(base_dir=base) == ["Campaign 14"]
+    assert [p.name for p in base.iterdir()] == ["Campaign 14"]      # no temporary files left
     c = Campaign.open("Campaign 14", base)
     assert c.last_step() == 36 and c.artifacts(36)["final_report"] and c.artifacts(32)["orders"]   # the intro opens day 32
-    c.close()
-    c = Campaign.open("Campaign 6", base)
     last = c.last_step()
-    assert last >= 100 and c.state(last).entities and c.artifacts(last)["chronicle"] and c.tracks()["units"]
+    assert c.state(last).entities and c.artifacts(last)["chronicle"] and c.tracks()["units"]
     c.close()
-    db = base / "Campaign 6" / "campaign.db"
+    db = base / "Campaign 14" / "campaign.db"
     before = db.read_bytes()
     assert install_samples(base_dir=base) == [] and db.read_bytes() == before
     # packing it again gives the same campaign
     export_sample(db, tmp_path / "s" / "Again.warsim.xz")
     assert install_samples(tmp_path / "s", base) == ["Again"]
     a = Campaign.open("Again", base)
-    assert a.last_step() == last and a.state(last) == Campaign.open("Campaign 6", base).state(last)
+    assert a.last_step() == last and a.state(last) == Campaign.open("Campaign 14", base).state(last)
     # a damaged file is reported, not installed
     (tmp_path / "bad").mkdir()
     (tmp_path / "bad" / "Broken.warsim.xz").write_bytes(b"nonsense")
