@@ -85,6 +85,7 @@ const MARKER_GLYPH: Record<string, { color: string; svg: string }> = {
   biological_attack: { color: "#3f6b12", svg: `<circle cx="10" cy="6.4" r="3.1" stroke="#fff" stroke-width="1.6" fill="none"/><circle cx="6.8" cy="12" r="3.1" stroke="#fff" stroke-width="1.6" fill="none"/><circle cx="13.2" cy="12" r="3.1" stroke="#fff" stroke-width="1.6" fill="none"/><circle cx="10" cy="10" r="1.5" fill="#fff"/>` },
   sabotage: { color: "#2b2b3a", svg: `<circle cx="9" cy="12" r="4.6" fill="#fff"/><path d="M12 8.5 L14.5 6 M14.5 6 l2 -.5 M14.5 6 l.6 -2" stroke="#fff" stroke-width="1.5"/>` },
   recruitment: { color: "#8a4a1f", svg: `<circle cx="8" cy="7" r="2.6" fill="#fff"/><path d="M3.5 15.5 Q4 10.5 8 10.5 Q12 10.5 12.5 15.5 Z" fill="#fff"/><path d="M15 6 v5 M12.5 8.5 h5" stroke="#fff" stroke-width="1.6"/>` },
+  flood: { color: "#1f6fb5", svg: `<path d="M2 8 q2-3 4 0 t4 0 t4 0 t4 0 M2 12.5 q2-3 4 0 t4 0 t4 0 t4 0 M2 17 q2-3 4 0 t4 0 t4 0 t4 0" stroke="#fff" stroke-width="1.8" fill="none"/><path d="M6 6 L10 2 L14 6" stroke="#fff" stroke-width="1.8" fill="none"/>` },
   other: { color: "#666", svg: `<circle cx="10" cy="10" r="4" fill="#fff"/>` },
 };
 
@@ -92,18 +93,34 @@ export function markerColor(type: string): string {
   return (MARKER_GLYPH[type] ?? MARKER_GLYPH.other).color;
 }
 
-export function markerIcon(m: Marker, opacity = 1): HTMLElement {
+export const glyph = (type: string, size: number) => {
+  const g = MARKER_GLYPH[type] ?? MARKER_GLYPH.other;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9.5" fill="${g.color}" stroke="#fff" stroke-width="1"/>${g.svg}</svg>`;
+};
+
+const BASE_PX: Record<string, number> = { nuclear_strike: 46, biological_attack: 38, missile_strike: 24, destroyed_target: 22, flood: 24, epidemic: 22, contamination: 24 };
+const QUIET = new Set(["accident", "weather", "refugees", "recruitment", "other"]);
+
+/** Size of a marker in pixels: by the kind of the event, its significance and the losses. */
+export function markerSize(m: Marker): number {
+  const lost = Object.values(m.casualties ?? {}).reduce((a, b) => a + b, 0);
+  return Math.round(Math.min(64, (BASE_PX[m.type] ?? (QUIET.has(m.type) ? 16 : 19)) + 12 * Math.max(0, m.significance - 0.3) + (lost > 20 ? 5 * Math.log10(lost / 20) : 0)));
+}
+
+export function markerIcon(m: Marker, opacity = 1, zoom = 1): HTMLElement {
   const g = MARKER_GLYPH[m.type] ?? MARKER_GLYPH.other;
   const el = document.createElement("div");
-  el.className = "mk-icon";
+  const px = Math.round(markerSize(m) * zoom);
+  el.className = "mk-icon" + (m.type === "nuclear_strike" || m.type === "biological_attack" ? " super" : px >= 34 ? " big" : "");
+  el.style.setProperty("--c", g.color);
   el.style.opacity = String(opacity);
   const n = Object.values(m.casualties ?? {}).reduce((a, b) => a + b, 0);
-  el.innerHTML = `<svg width="22" height="22" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9.5" fill="${g.color}" stroke="#fff" stroke-width="1"/>${g.svg}</svg>`
-    + (n ? `<span class="mk-count">${n}</span>` : "");
+  el.innerHTML = glyph(m.type, px)
+    + (n ? `<span class="mk-count" style="left:${Math.round(px * 0.72)}px">${n}</span>` : "");
   return el;
 }
 
-const OBJ_LETTER: Record<string, string> = { resource: "R", energy: "E", dam: "D", port: "P", rail_hub: "J", silo: "S", strait: "K", city: "C", refinery: "F", water: "W", other: "O" };
+const OBJ_LETTER: Record<string, string> = { resource: "R", energy: "E", dam: "D", port: "P", rail_hub: "J", silo: "S", strait: "K", city: "C", refinery: "F", water: "W", factory: "M", other: "O" };
 
 export function objectiveIcon(o: Objective): HTMLElement {
   const el = document.createElement("div");

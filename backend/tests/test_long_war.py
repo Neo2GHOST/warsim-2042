@@ -97,7 +97,7 @@ def test_an_army_without_troops_ends_the_war(ctx):
 
 
 def test_marks_of_the_timeline():
-    out = [{"type": "special", "kind": "nuclear", "result": "hit", "text": "used", "losses": {"military": 10, "civilian": 900}},
+    out = [{"type": "special", "kind": "nuclear", "result": "hit", "text": "used", "losses": {"military": 10, "civilian": 1900}},
            {"type": "neighbour", "result": "war_over", "text": "over"}]
     assert [f["kind"] for f in step_flags(out, ["Jan Novak, president of X, was killed", "Dam was destroyed"])] == [
         "superweapon", "capitulation", "leader", "massdeath", "destruction"]

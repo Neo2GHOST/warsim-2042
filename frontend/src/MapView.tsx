@@ -2,15 +2,27 @@ import { useEffect, useRef } from "react";
 import maplibregl, { type GeoJSONSource, type MapMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { cellToBoundary, cellsToMultiPolygon, gridDisk, latLngToCell } from "h3-js";
-import { entityIcon, markerColor, markerIcon, objectiveIcon, type IconStyle } from "./icons";
+import { entityIcon, glyph, markerColor, markerIcon, objectiveIcon, type IconStyle } from "./icons";
+import { countState, findSpots, labelElement, type Spot } from "./stateLabels";
+import type { Story } from "./story";
 import { contactSvg } from "./unitIcons";
 import { type Track, type Tracks, TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type KnowledgeItem, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
 
-const PAUSE_MS = 5000;   // rest at the final positions before the movement is shown again
+const IMPACT = 0.6;      // share of a scene at which a weapon hits and a battle breaks out
+const ZONES: Record<string, { color: string; glyph: string }> = {   // disaster areas
+  nuclear: { color: "#e0a800", glyph: "nuclear_strike" }, radiation: { color: "#e0a800", glyph: "contamination" },
+  biological: { color: "#7ab800", glyph: "biological_attack" }, epidemic: { color: "#1f9d68", glyph: "epidemic" },
+  poisoning: { color: "#a020c0", glyph: "contamination" }, flood: { color: "#1470d8", glyph: "flood" }, fire: { color: "#f04a00", glyph: "fire" },
+};
+const ZONE_OF_MARKER: Record<string, string> = { nuclear_strike: "nuclear", biological_attack: "biological", epidemic: "epidemic", contamination: "poisoning", flood: "flood" };
+const ZONE_NAME: Record<string, string> = { nuclear: "Nuclear fallout", radiation: "Radioactive contamination", biological: "Weapon-borne epidemic", epidemic: "Epidemic", poisoning: "Poisoned water and soil", flood: "Flood", fire: "Large fire" };
+const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+const unit = (x: number) => Math.max(0, Math.min(1, x));
 type Way = { pts: [number, number][]; at: number[] };   // [lon, lat] points and the share of the way (0-1) at each
 
-function wayOf(track: [number, number][]): Way {
-  const pts = track.map(([la, lo]) => [lo, la] as [number, number]);
+const wayOf = (track: [number, number][]) => pathWay(track.map(([la, lo]) => [lo, la] as [number, number]));
+
+function pathWay(pts: [number, number][]): Way {
   const at = [0];
   for (let i = 1; i < pts.length; i++) {
     const kx = Math.cos((pts[i][1] * Math.PI) / 180);
@@ -30,7 +42,7 @@ function along({ pts, at }: Way, k: number): [number, number] {
 
 export type Layers = {
   terrain: boolean; owners: boolean; borders: boolean; grey: boolean; grid: boolean; rivers: boolean;
-  labels: boolean; units: boolean; objectives: boolean; markers: boolean; trajectories: boolean; trails: boolean;
+  labels: boolean; units: boolean; objectives: boolean; markers: boolean; trajectories: boolean; trails: boolean; "disaster areas": boolean; "state labels": boolean;
 };
 
 export type Tool = {
@@ -64,9 +76,13 @@ type Props = {
   flyTo: { lat: number; lon: number; zoom?: number; seq: number } | null;
   iconStyle: IconStyle;
   hiddenMarkerTypes: Set<string>;
-  animateMs: number;       // how long the units take to walk the way of the shown day
   step: number;
-  dayKey: string;          // campaign and day: another one starts the movement from the beginning
+  story: Story | null;     // the shown day as scenes (story.ts)
+  scene: number | null;    // the running scene; null = the whole day is shown
+  sceneKey: string;        // another one starts the scene from the beginning
+  speed: number;
+  autoCamera: boolean;     // the map follows the scenes
+  onUserCamera?: () => void;
   tracks: Tracks | null;
   trackOpacity: (step: number) => number;   // 0 = not shown (later than the shown day, or too old)
 };
@@ -103,8 +119,17 @@ export default function MapView(p: Props) {
   const cellIndex = useRef<Map<string, number>>(new Map());
   const painting = useRef<Set<string> | null>(null);
   const pendingStart = useRef<[number, number] | null>(null);
-  const moveStart = useRef<{ key: string; t0: number } | null>(null);
-  const anim = useRef<{ frame: number; timer: number }>({ frame: 0, timer: 0 });
+  const sceneStart = useRef<{ key: string; t0: number } | null>(null);
+  const anim = useRef(0);
+  const unitMks = useRef<Map<string, maplibregl.Marker>>(new Map());
+  const markerEls = useRef<Map<string, HTMLElement>>(new Map());
+  const zoneEls = useRef<Map<string, HTMLElement>>(new Map());
+  const waiting = useRef<Set<string>>(new Set());   // markers of the running and the later scenes that have not happened yet
+  const labelMks = useRef<maplibregl.Marker[]>([]);
+  const spots = useRef<Map<string, Spot & { cell: string }>>(new Map());
+  const home = useRef<{ center: maplibregl.LngLat; zoom: number } | null>(null);   // the user's view, shown again after the scenes
+  const trajCanvas = useRef<HTMLCanvasElement | null>(null);
+  const trajLines = useRef<{ pts: [number, number][]; color: string; width: number; opacity: number }[]>([]);
   const props = useRef(p);
   props.current = p;
 
@@ -130,11 +155,11 @@ export default function MapView(p: Props) {
           land: { type: "geojson", data: p.geo.land },
           lakes: { type: "geojson", data: p.geo.lakes },
           rivers: { type: "geojson", data: p.geo.rivers },
-          hexes: { type: "geojson", data: emptyFC() },
-          borders: { type: "geojson", data: emptyFC() },
+          hexes: { type: "geojson", data: emptyFC(), maxzoom: 6 },
+          borders: { type: "geojson", data: emptyFC(), maxzoom: 7 },
           brush: { type: "geojson", data: emptyFC() },
-          traj: { type: "geojson", data: emptyFC() },
           trails: { type: "geojson", data: emptyFC() },
+          zones: { type: "geojson", data: emptyFC() },
           uncert: { type: "geojson", data: emptyFC() },
           pending: { type: "geojson", data: emptyFC() },
           places: { type: "geojson", data: placeFC },
@@ -152,12 +177,14 @@ export default function MapView(p: Props) {
           { id: "lakes", type: "fill", source: "lakes", paint: { "fill-color": "#9cc3d9" } },
           { id: "rivers", type: "line", source: "rivers", paint: { "line-color": "#5b8fb9", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.6, 8, 1.8] } },
           { id: "borders", type: "line", source: "borders", paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 4, 1.4, 8, 3] } },
+          { id: "zones-fill", type: "fill", source: "zones", paint: { "fill-color": ["get", "color"], "fill-opacity": ["get", "fill"] } },
+          { id: "zones-casing", type: "line", source: "zones", paint: { "line-color": "#fff", "line-width": 5, "line-opacity": 0.75 } },
+          { id: "zones-line", type: "line", source: "zones", paint: { "line-color": ["get", "color"], "line-width": 3, "line-dasharray": [2, 1] } },
           { id: "extent", type: "line", source: "extent", paint: { "line-color": "#333", "line-dasharray": [4, 3], "line-width": 1 } },
           { id: "uncert-fill", type: "fill", source: "uncert", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.08 } },
           { id: "uncert-line", type: "line", source: "uncert", paint: { "line-color": ["get", "color"], "line-width": 1.2, "line-dasharray": [2, 2], "line-opacity": 0.7 } },
           { id: "trails-casing", type: "line", source: "trails", layout: { "line-join": "round" }, paint: { "line-color": "#fff", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 3.6, 8, 7], "line-opacity": ["*", 0.75, ["get", "opacity"]] } },
           { id: "trails", type: "line", source: "trails", layout: { "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 4, 2, 8, 4], "line-opacity": ["get", "opacity"] } },
-          { id: "traj", type: "line", source: "traj", paint: { "line-color": ["get", "color"], "line-width": 2, "line-dasharray": [2, 1.5], "line-opacity": ["get", "opacity"] } },
           { id: "pending", type: "line", source: "pending", paint: { "line-color": "#b3261e", "line-width": 2, "line-dasharray": [1, 1] } },
           { id: "brush", type: "fill", source: "brush", paint: { "fill-color": "#ff0", "fill-opacity": 0.45 } },
           ...[[0.8, 4, 13], [0.6, 6, 12], [0.4, 7.5, 11], [0.0, 9, 10]].map(([imp, minzoom, size], i) => ({
@@ -188,22 +215,33 @@ export default function MapView(p: Props) {
       ready.current = true;
       refreshAll();
     });
+    // the weapon lines have a canvas of their own: their dashes move without redrawing the map
+    const lines = document.createElement("canvas");
+    lines.className = "traj-canvas";
+    map.getCanvas().after(lines);
+    trajCanvas.current = lines;
+    const dashes = window.setInterval(() => { if (trajLines.current.length && !document.hidden) drawTraj(); }, 50);
+    map.on("move", drawTraj);
+    map.on("resize", drawTraj);
     map.on("mousemove", onMove);
     map.on("mousedown", onDown);
     map.on("mouseup", onUp);
     map.on("click", onClick);
     map.on("mouseout", () => props.current.onCursor(null));
     map.on("move", (e) => {
-      if ((e as any).originalEvent && props.current.onCamera) {
+      if (!(e as any).originalEvent) return;
+      home.current = null;
+      props.current.onUserCamera?.();
+      if (props.current.onCamera) {
         const c = map.getCenter();
         props.current.onCamera({ center: [c.lng, c.lat], zoom: map.getZoom() });
       }
     });
     let lastSize = 0;
-    map.on("zoomend", () => { const s = iconSize(); if (s !== lastSize) { lastSize = s; refreshHtml(); } });
+    map.on("zoomend", () => { const s = iconSize(); if (s !== lastSize) { lastSize = s; refreshHtml(); } refreshLabels(); });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(div.current);
-    return () => { ro.disconnect(); props.current.onMap?.(null); map.remove(); mapRef.current = null; ready.current = false; };
+    return () => { window.clearInterval(dashes); cancelAnimationFrame(anim.current); ro.disconnect(); props.current.onMap?.(null); map.remove(); mapRef.current = null; ready.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -263,7 +301,8 @@ export default function MapView(p: Props) {
     vis("hex-grid", L.grid);
     vis("rivers", L.rivers);
     vis("lakes", L.rivers);
-    vis("traj", L.trajectories && L.markers);
+    refreshTraj();
+    for (const id of ["zones-fill", "zones-casing", "zones-line"]) vis(id, L["disaster areas"]);
     vis("trails-casing", L.trails && L.units);
     vis("trails", L.trails && L.units);
     for (let i = 0; i < 4; i++) { vis(`places-${i}`, L.labels); vis(`place-dots-${i}`, L.labels); }
@@ -347,9 +386,11 @@ export default function MapView(p: Props) {
     for (const m of htmlMarkers.current) m.remove();
     htmlMarkers.current = [];
     hideTooltip();
-    const { state, viewer, layers, tool, selection, tracks, step } = props.current;
-    stopMoving();
-    const moving: { mk: maplibregl.Marker; way: Way }[] = [];
+    const { state, viewer, layers, tool, selection } = props.current;
+    unitMks.current = new Map();
+    markerEls.current = new Map();
+    zoneEls.current = new Map();
+    const zoom = Math.max(0.75, Math.min(1.25, iconSize() / 22));
 
     if (layers.objectives) {
       for (const o of Object.values(state.objectives)) {
@@ -366,7 +407,9 @@ export default function MapView(p: Props) {
     if (layers.markers) {
       for (const m of Object.values(state.markers)) {
         if (!visibleMarker(m)) continue;
-        const el = markerIcon(m, props.current.markerOpacity(m));
+        if (layers["disaster areas"] && state.hazards?.[`hz-${m.id}`] && !m.path?.length && m.step !== props.current.step) continue;   // its area has a label of its own
+        const el = markerIcon(m, props.current.markerOpacity(m), zoom);
+        markerEls.current.set(m.id, el);
         if (selection?.type === "marker" && selection.id === m.id) el.classList.add("selected");
         const cas = Object.entries(m.casualties ?? {}).map(([k, v]) => `${esc(k.toUpperCase())} ${v}`).join(", ");
         el.addEventListener("mouseenter", () => showTooltip([m.position.lon, m.position.lat],
@@ -400,10 +443,7 @@ export default function MapView(p: Props) {
         const ax = Number(el.dataset.anchorX ?? 13), ay = Number(el.dataset.anchorY ?? 13);
         const mk = new maplibregl.Marker({ element: el, draggable: tool.mode === "move", anchor: "top-left", offset: [-ax, -ay] })
           .setLngLat([e.position.lon, e.position.lat]).addTo(map);
-        // the way of this day; not while icons can be dragged, nor when the unit was moved by an edit since
-        const pts = tool.mode === "move" ? undefined : tracks?.units[e.id]?.find(([n]) => n === step)?.[1];
-        const end = pts?.[pts.length - 1];
-        if (pts && end && end[0] === e.position.lat && end[1] === e.position.lon) moving.push({ mk, way: wayOf(pts) });
+        unitMks.current.set(e.id, mk);
         mk.on("dragend", () => {
           const ll = mk.getLngLat();
           props.current.onOps([{ op: "move_entity", id: e.id, position: { lat: round(ll.lat), lon: round(ll.lng) } }], `move ${e.id}`);
@@ -441,54 +481,221 @@ export default function MapView(p: Props) {
     }
     (map.getSource("uncert") as GeoJSONSource).setData({ type: "FeatureCollection", features: uncert });
 
-    // trajectories of visible markers
-    const feats: GeoJSON.Feature[] = [];
-    for (const m of Object.values(state.markers)) {
-      if (!visibleMarker(m) || !m.path || m.path.length < 2) continue;
-      const coords = ["missile_strike", "artillery_fire", "nuclear_strike", "biological_attack"].includes(m.type)
-        ? arc(m.path[0], m.path[m.path.length - 1], 0.18)
-        : m.path.map(([la, lo]) => [lo, la] as [number, number]);
-      feats.push({ type: "Feature", properties: { color: markerColor(m.type), opacity: props.current.markerOpacity(m) },
-        geometry: { type: "LineString", coordinates: coords } });
+    for (const z of layers["disaster areas"] ? shownZones() : []) {
+      const el = document.createElement("div");
+      el.className = "zone-label";
+      el.style.setProperty("--c", z.color);
+      const big = iconSize() >= 18;
+      el.innerHTML = glyph(z.glyph, big ? 24 : 19) + (big && z.phase ? `<span>${esc(z.phase)} · ${Math.max(1, Math.round(z.left))} d</span>` : "");
+      zoneEls.current.set(z.marker, el);
+      const top: [number, number] = [z.lon, z.lat + z.km / 110.57];
+      el.addEventListener("mouseenter", () => showTooltip(top, z.tip));
+      el.addEventListener("mouseleave", hideTooltip);
+      htmlMarkers.current.push(new maplibregl.Marker({ element: el }).setLngLat(top).addTo(map));
     }
-    (map.getSource("traj") as GeoJSONSource).setData({ type: "FeatureCollection", features: feats });
-    if (moveStart.current?.key !== props.current.dayKey) moveStart.current = null;
-    if (moving.length) {
-      // walk, stay PAUSE_MS at the final positions, walk again; a redraw of the icons goes on where it was
-      const start = (moveStart.current ??= { key: props.current.dayKey, t0: performance.now() });
-      const tick = () => {
-        const dur = props.current.animateMs, at = performance.now() - start.t0;
-        if (at >= dur + PAUSE_MS) start.t0 = performance.now();
-        const k = at >= dur + PAUSE_MS ? 0 : Math.min(1, at / dur);
-        const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-        for (const m of moving) m.mk.setLngLat(along(m.way, e));
-        if (k < 1) anim.current.frame = requestAnimationFrame(tick);
-        else anim.current.timer = window.setTimeout(tick, Math.max(0, dur + PAUSE_MS - at));
-      };
-      tick();
+    playScene();
+  }
+
+  /** Areas of lasting disasters; in campaigns of older versions the areas of the shown markers. */
+  function shownZones() {
+    const { state, markerOpacity } = props.current;
+    if (state.hazards && Object.keys(state.hazards).length) return Object.values(state.hazards).map((h) => {
+      const left = h.days - h.age, z = ZONES[h.type] ?? ZONES.epidemic;
+      return { ...z, marker: h.id.replace(/^hz-/, ""), lat: h.position.lat, lon: h.position.lon, km: h.radius_km, strength: h.intensity, phase: h.phase, left,
+        tip: `<b>${esc(h.label)}</b><br><i>${esc(ZONE_NAME[h.type] ?? h.type)}</i><br>${esc(h.phase)} · day ${Math.round(h.age)} of about ${Math.round(h.days)}`
+          + `<br>recovery in about ${Math.max(1, Math.round(left))} days · radius ${Math.round(h.radius_km)} km${h.civilians ? `<br>civilian casualties so far: ${h.civilians}` : ""}` };
+    });
+    return Object.values(state.markers).filter((m) => ZONE_OF_MARKER[m.type] && visibleMarker(m)).map((m) => {
+      const type = ZONE_OF_MARKER[m.type], km = m.radius_km || 15;
+      return { ...ZONES[type], marker: m.id, lat: m.position.lat, lon: m.position.lon, km, strength: markerOpacity(m) * 0.7, phase: "", left: 0,
+        tip: `<b>${esc(m.label)}</b><br><i>${ZONE_NAME[type]}</i> · radius ${Math.round(km)} km` };
+    });
+  }
+
+  function refreshZones() {
+    const map = mapRef.current;
+    if (!map || !ready.current) return;
+    (map.getSource("zones") as GeoJSONSource).setData({ type: "FeatureCollection", features: shownZones().filter((z) => !waiting.current.has(z.marker)).map((z) => {
+      const f = circle(z.lat, z.lon, z.km, z.color);
+      f.properties!.fill = 0.16 + 0.26 * z.strength;
+      return f;
+    }) });
+  }
+
+  /** Short name and forces of every state in its free space; only the name where the space is narrow (the rest on hover). */
+  function refreshLabels(anew = false) {
+    const map = mapRef.current;
+    if (!map || !ready.current) return;
+    for (const m of labelMks.current) m.remove();
+    labelMks.current = [];
+    const { state, layers } = props.current;
+    if (!layers["state labels"]) return;
+    if (anew || !spots.current.size) spots.current = findSpots(state, spots.current);
+    const own = viewFaction();
+    for (const [f, s] of spots.current) {
+      const fac = state.factions[f];
+      if (!fac) continue;
+      const px = (s.freeKm * 512 * 2 ** map.getZoom()) / (40075 * Math.cos((s.lat * Math.PI) / 180));
+      const el = labelElement(fac.short || f, fac.name, fac.color, own && own !== f ? [] : countState(state, f), px < 42);
+      labelMks.current.push(new maplibregl.Marker({ element: el }).setLngLat([s.lon, s.lat]).addTo(map));
     }
   }
 
-  function stopMoving() {
-    cancelAnimationFrame(anim.current.frame);
-    window.clearTimeout(anim.current.timer);
+  /** Lines of the weapons. In the running scene they grow (k = 0-1), those of later scenes are not shown yet. */
+  function refreshTraj(k = 1) {
+    const { state, story, scene, layers } = props.current;
+    const out: typeof trajLines.current = [];
+    if (layers.trajectories && layers.markers) for (const m of Object.values(state.markers)) {
+      const sc = scene === null ? -1 : story?.markerScene.get(m.id) ?? -1;
+      if (!visibleMarker(m) || !m.path || m.path.length < 2 || sc > (scene ?? 0)) continue;
+      let coords = ["missile_strike", "artillery_fire", "nuclear_strike", "biological_attack"].includes(m.type)
+        ? arc(m.path[0], m.path[m.path.length - 1], 0.18)
+        : m.path.map(([la, lo]) => [lo, la] as [number, number]);
+      if (sc >= 0 && sc === scene && k < 1) {
+        const way = pathWay(coords);
+        coords = [...coords.filter((_, i) => way.at[i] < k), along(way, k)];
+        if (coords.length < 2) continue;
+      }
+      const width = m.type === "nuclear_strike" || m.type === "biological_attack" ? 5 : m.type === "missile_strike" ? 3.2 : 2.4;
+      out.push({ pts: coords, color: markerColor(m.type), opacity: props.current.markerOpacity(m), width });
+    }
+    trajLines.current = out;
+    drawTraj();
+  }
+
+  /** Dashes and arrow heads that run from the weapon to the target. */
+  function drawTraj() {
+    const map = mapRef.current, cv = trajCanvas.current;
+    if (!map || !cv) return;
+    const w = map.getCanvas().clientWidth, h = map.getCanvas().clientHeight, r = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) {
+      cv.width = Math.round(w * r); cv.height = Math.round(h * r);
+      cv.style.width = `${w}px`; cv.style.height = `${h}px`;
+    }
+    const g = cv.getContext("2d")!;
+    g.setTransform(r, 0, 0, r, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const run = performance.now() * 0.04;   // pixels moved so far
+    for (const l of trajLines.current) {
+      const p = l.pts.map((q) => map.project(q));
+      if (p.every((q) => q.x < 0) || p.every((q) => q.x > w) || p.every((q) => q.y < 0) || p.every((q) => q.y > h)) continue;
+      const path = new Path2D();
+      p.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y)));
+      g.globalAlpha = l.opacity * 0.75;
+      g.setLineDash([]);
+      g.strokeStyle = "#fff"; g.lineWidth = l.width + 2.5;
+      g.stroke(path);
+      g.globalAlpha = l.opacity;
+      g.setLineDash([l.width * 4, l.width * 2.6]);
+      g.lineDashOffset = -run;
+      g.strokeStyle = l.color; g.lineWidth = l.width;
+      g.stroke(path);
+      g.setLineDash([]);
+      const step = 80, a = 4 + l.width * 1.7;
+      let next = run % step, gone = 0;
+      for (let i = 1; i < p.length; i++) {
+        const dx = p[i].x - p[i - 1].x, dy = p[i].y - p[i - 1].y, d = Math.hypot(dx, dy);
+        for (; next <= gone + d && d > 0; next += step) {
+          const f = (next - gone) / d;
+          g.save();
+          g.translate(p[i - 1].x + dx * f, p[i - 1].y + dy * f);
+          g.rotate(Math.atan2(dy, dx));
+          g.beginPath(); g.moveTo(a, 0); g.lineTo(-a * 0.8, -a * 0.85); g.lineTo(-a * 0.35, 0); g.lineTo(-a * 0.8, a * 0.85); g.closePath();
+          g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.lineJoin = "round"; g.stroke();
+          g.fillStyle = l.color; g.fill();
+          g.restore();
+        }
+        gone += d;
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
+  /** Puts units and markers where they are in the running scene and lets the scene run. */
+  function playScene() {
+    cancelAnimationFrame(anim.current);
+    if (!ready.current) return;
+    const { story, scene, sceneKey, speed, tool } = props.current;
+    const key = `${sceneKey}:${scene}`, sc = scene === null || tool.mode === "move" ? null : story?.scenes[scene] ?? null;
+    const now = scene === null || !sc ? Infinity : scene;
+    if (sceneStart.current?.key !== key) sceneStart.current = { key, t0: performance.now() + (sc ? sc.camMs / speed : 0) };
+    const walking: { mk: maplibregl.Marker; way: Way; from: number; to: number }[] = [];
+    for (const [id, pts] of story?.ways ?? []) {
+      const mk = unitMks.current.get(id), n = story!.unitScene.get(id) ?? -1;
+      if (!mk) continue;
+      const p = n > now ? pts[0] : pts[pts.length - 1];
+      mk.setLngLat([p[1], p[0]]);
+      if (n === now && sc) {
+        // units of a battle go together, otherwise one after another
+        const i = sc.units.indexOf(id), w = sc.kind === "battle" ? IMPACT : 1 / (1 + (sc.units.length - 1) * 0.75);
+        const from = sc.kind === "battle" ? 0 : i * 0.75 * w;
+        walking.push({ mk, way: wayOf(pts), from, to: from + w });
+      }
+    }
+    const hits: HTMLElement[] = [];
+    waiting.current = new Set([...(story?.markerScene ?? [])].filter(([, n]) => n >= now).map(([id]) => id));
+    for (const els of [markerEls.current, zoneEls.current]) for (const [id, el] of els) {
+      el.style.display = waiting.current.has(id) ? "none" : "";
+      if (story?.markerScene.get(id) === now) hits.push(el);
+    }
+    refreshZones();
+    if (!sc) { refreshTraj(); return; }
+    const t0 = sceneStart.current.t0, dur = sc.playMs / speed, impact = sc.kind === "event" ? 0 : IMPACT;
+    const lines = sc.kind === "strike" || sc.markers.length > 0;
+    let shown = false, drawn = -1;
+    const tick = () => {
+      const k = unit((performance.now() - t0) / dur);
+      for (const m of walking) m.mk.setLngLat(along(m.way, ease(unit((k - m.from) / (m.to - m.from)))));
+      const line = Math.min(1, k / IMPACT);
+      if (lines && line !== drawn) refreshTraj(drawn = line);
+      if (!shown && k >= impact && performance.now() >= t0) {
+        shown = true;
+        for (const id of sc.markers) waiting.current.delete(id);
+        if (sc.markers.some((id) => zoneEls.current.has(id))) refreshZones();
+        hits.forEach((el) => { el.style.display = ""; el.classList.add("hit"); });
+      }
+      if (k < 1) anim.current = requestAnimationFrame(tick);
+    };
+    if (!lines) refreshTraj();
+    tick();
+  }
+
+  /** The camera of the running scene: shifts for a near one, zooms out and in for a distant one, and goes home at the end. */
+  function moveCamera() {
+    const map = mapRef.current;
+    const { story, scene, speed, autoCamera } = props.current;
+    if (!map || !autoCamera) return;
+    if (scene === null) {
+      if (home.current) map.easeTo({ ...home.current, duration: 900 / speed });
+      return;
+    }
+    const s = story?.scenes[scene];
+    if (!s) return;
+    home.current ??= { center: map.getCenter(), zoom: map.getZoom() };
+    const box = map.getContainer(), pad = Math.min(110, box.clientWidth * 0.16, box.clientHeight * 0.16);
+    const cam = map.cameraForBounds([[s.box[0], s.box[1]], [s.box[2], s.box[3]]], { padding: pad, maxZoom: 8.3 });
+    if (!cam?.center || cam.zoom === undefined) return;
+    const duration = s.camMs / speed, z = map.getZoom();
+    if (s.near && scene > 0) map.easeTo({ center: cam.center, zoom: cam.zoom < z ? cam.zoom : Math.max(z, cam.zoom - 1), duration });
+    else map.flyTo({ center: cam.center, zoom: cam.zoom, duration });
   }
 
   /** The way every shown unit (and contact) came, in the colour of its side, fading with age. */
   function refreshTrails() {
     const map = mapRef.current;
     if (!map || !ready.current) return;
-    const { state, tracks, trackOpacity, viewer, beliefsOf } = props.current;
+    const { state, tracks, trackOpacity, viewer, beliefsOf, story, scene, step: today } = props.current;
     const feats: GeoJSON.Feature[] = [];
-    const add = (segs: Track[] | undefined, faction: string | null | undefined) => {
+    const add = (segs: Track[] | undefined, faction: string | null | undefined, id?: string) => {
       for (const [step, pts] of segs ?? []) {
+        if (id && scene !== null && step === today && (story?.unitScene.get(id) ?? -1) > scene) continue;   // comes in a later scene
         const opacity = trackOpacity(step);
         if (opacity > 0) feats.push({ type: "Feature", properties: { color: state.factions[faction ?? ""]?.color ?? "#777", opacity, step },
           geometry: { type: "LineString", coordinates: pts.map(([la, lo]) => [lo, la]) } });
       }
     };
     if (tracks) {
-      for (const e of Object.values(state.entities)) if (visibleEntity(e) && !e.off_map_region) add(tracks.units[e.id], e.faction);
+      for (const e of Object.values(state.entities)) if (visibleEntity(e) && !e.off_map_region) add(tracks.units[e.id], e.faction, e.id);
       const known = shownKnowledge();
       const observer = viewer ? (state.knowledge?.[viewer] ? viewer : state.entities[viewer]?.faction) : beliefsOf;
       for (const k of Object.values(known)) if (observer && k.confidence >= 0.05) add(tracks.contacts[observer]?.[k.id], k.faction);
@@ -503,7 +710,7 @@ export default function MapView(p: Props) {
   }
 
   function refreshAll() {
-    for (const f of [refreshHexes, applyLayerVisibility, refreshHtml, refreshTrails]) {
+    for (const f of [refreshHexes, applyLayerVisibility, refreshHtml, refreshTrails, refreshZones, () => refreshLabels(true)]) {
       try { f(); } catch (e) { console.error(`${f.name} failed`, e); }
     }
   }
@@ -610,9 +817,12 @@ export default function MapView(p: Props) {
   // ------------------------------------------------------------ react to prop changes
   useEffect(() => { refreshHexes(); }, [p.state.owner, p.state.terrain, p.state.control, p.state.factions, p.viewer, p.state.entities]);
   useEffect(() => { applyLayerVisibility(); }, [p.layers]);
-  useEffect(() => { refreshTrails(); }, [p.tracks, p.trackOpacity, p.state.entities, p.state.knowledge, p.state.factions, p.viewer, p.beliefsOf]);
-  useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity, p.iconStyle, p.hiddenMarkerTypes, p.beliefsOf, p.tracks]);
-  useEffect(() => stopMoving, []);
+  useEffect(() => { refreshTrails(); }, [p.tracks, p.trackOpacity, p.state.entities, p.state.knowledge, p.state.factions, p.viewer, p.beliefsOf, p.scene, p.story]);
+  useEffect(() => { refreshZones(); }, [p.state.hazards, p.state.markers, p.markerOpacity, p.viewer, p.hiddenMarkerTypes]);
+  useEffect(() => { refreshLabels(true); }, [p.state.entities, p.state.owner, p.state.objectives, p.state.totals, p.state.factions, p.viewer, p.layers]);
+  useEffect(() => { refreshHtml(); }, [p.state.entities, p.state.markers, p.state.objectives, p.viewer, p.layers, p.tool.mode, p.selection, p.markerOpacity, p.iconStyle, p.hiddenMarkerTypes, p.beliefsOf]);
+  useEffect(() => { playScene(); }, [p.scene, p.sceneKey, p.story, p.speed]);
+  useEffect(() => { moveCamera(); }, [p.scene, p.sceneKey, p.autoCamera]);
   useEffect(() => {
     if (!PAINT_MODES.has(p.tool.mode) && mapRef.current && ready.current) showBrush([]);
     if (p.tool.mode !== "add_marker" && pendingStart.current && mapRef.current) {

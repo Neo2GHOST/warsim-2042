@@ -36,6 +36,11 @@ export type KnowledgeItem = {
   activity?: string | null; confidence: number; first_seen: string; last_seen: string; method: string; sources: string[];
 };
 
+export type Hazard = {
+  id: string; type: string; label: string; position: LatLon; severity: number; start: string; days: number; age: number;
+  phase: string; intensity: number; max_radius_km: number; radius_km: number; civilians: number;
+};
+
 export type WorldState = {
   date: string;
   knowledge?: Record<string, Record<string, KnowledgeItem>>;
@@ -55,6 +60,9 @@ export type WorldState = {
   arsenal?: Record<string, Record<string, number>>;
   credibility?: Record<string, number>;   // how far the word of each warring side is trusted
   influence?: Record<string, Record<string, number>>;
+  baseline?: Record<string, { personnel?: number; vehicles?: number }>;
+  hazards?: Record<string, Hazard>;      // disaster areas with their schedule
+  totals?: Record<string, { personnel: number; vehicles: number; bases: number; warheads: number; civilians: number; civilians_lost: number }>;
 };
 
 export type WorldBase = {
@@ -74,7 +82,7 @@ export type Place = { id: string; name: string; type: string; lat: number; lon: 
 export type Track = [number, [number, number][]];
 export type Tracks = { units: Record<string, Track[]>; contacts: Record<string, Record<string, Track[]>> };
 
-export type StepInfo = { step_no: number; date_from: string; date_to: string; days: number; status: string; edits: number; key_moments: string[]; final?: boolean };   // final: the report after a war
+export type StepInfo = { step_no: number; date_from: string; date_to: string; days: number; status: string; edits: number; key_moments: string[]; final?: boolean; flags?: { kind: string; text: string }[] };   // final: the report after a war
 
 export const MARKER_GROUPS: Record<string, string[]> = {
   "strikes": ["missile_strike", "artillery_fire"],
@@ -88,7 +96,7 @@ export const MARKER_GROUPS: Record<string, string[]> = {
   "military casualties": ["military_casualties"],
   "civilian casualties": ["civilian_casualties"],
   "refugees": ["refugees"],
-  "epidemics & contamination": ["epidemic", "contamination"],
+  "epidemics, floods & contamination": ["epidemic", "contamination", "flood"],
   "weather": ["weather"],
   "political & other": ["political", "other"],
 };
@@ -103,7 +111,7 @@ export const TERRAIN_COLORS: Record<string, string> = {
 export const MARKER_TYPES = [
   "missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "fire", "destroyed_target",
   "military_casualties", "civilian_casualties", "battle", "explosion", "accident", "epidemic", "contamination",
-  "refugees", "weather", "political", "other", "nuclear_strike", "biological_attack", "sabotage", "recruitment",
+  "refugees", "weather", "political", "other", "nuclear_strike", "biological_attack", "sabotage", "recruitment", "flood",
 ] as const;
 
 export const TRAJECTORY_TYPES = new Set(["nuclear_strike", "biological_attack", "missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "refugees"]);

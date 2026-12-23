@@ -244,6 +244,9 @@ def options(world: WorldBase, st: WorldState, f: str, u: Entity, known: dict, pl
             still = person or hq or k.unit_type in BASES
             if not still and k.error_km > 20:   # an old report of a unit that moves is not worth a missile
                 continue
+            cell = world.cell_of(k.position.lat, k.position.lon)
+            if all(st.owner.get(x) == f for x in h3.grid_disk(cell, 3)):   # deep in the own country: false reports and saboteurs, not for missiles
+                continue
             if d > rng_km or (k.kind == "person" and not person) or (person and lv < DECAPITATE_LEVEL) or k.confidence < 0.2:
                 continue
             first = 0 if (person or k.echelon == "command") and lv >= DECAPITATE_LEVEL else 1 if k.unit_type in BASES else 2 if hq else 3

@@ -33,7 +33,8 @@ Nobody surrenders early. A side can capitulate only at level 3, after it has los
 - it was hit by nuclear weapons.
 
 With an AI leader the leader alone decides, and may fight on. Dice decide only for sides played by the rules; more reasons and an
-ultimatum raise the chance. A side that has lost 85% of its troops has no army left and capitulates in any case.
+ultimatum raise the chance. A side that has lost 85% of its troops, or whose ground army is down to 6% of what it had, has no army left and
+capitulates in any case.
 
 ### The final report
 
@@ -42,13 +43,14 @@ AI historian (role `god.chronicler`) writes who lost and why, what led to it, ho
 other states stand. The code counts the losses, the ground, the destroyed units and the larger weapons used, so the numbers never come
 from the AI. Without an AI the rules write a shorter text.
 
-The run then stops, an unlimited one too. The report opens in a window over the map of the final state. Close it to see the map;
+The report belongs to the run in which the war ended, also when you asked that run to stop. The run then stops, an unlimited one too. The report opens in a window over the map of the final state. Close it to see the map;
 click the last day or its event in the timeline to open it again. **Continue the game** goes on with ordinary turns.
 
 ## Units
 
 | Unit | What it does | Range |
 |---|---|---|
+| Army depot | holds reserve units and recruits | |
 | Air base, missile base | home of aircraft and missiles; its condition (0 to 100%) falls when hit and is slowly repaired | |
 | Fighters | patrol: stop aircraft, UAVs and missiles | 300 km |
 | Strike aircraft | attack units and installations | 350 km |
@@ -61,14 +63,46 @@ click the last day or its event in the timeline to open it again. **Continue the
 Sorties and missiles are limited and come back slowly. Air defence within 45 km of the target can stop an attack. Security
 forces hunt covert groups all the time.
 
+### Reserves
+
+Nobody stays in the rear while the front breaks.
+
+- **Reserve units** wait in the depots. At level 1 one of them leaves for the front each turn, at level 2 two, at level 3 all; at any level when the enemy is near.
+- **Recruits and replacements** go from the depots to worn-out units that are not in contact with the enemy.
+- **Guard battalions**: at level 2 a base within 150 km of the enemy arms almost half of its people, at level 3 every base does.
+- **Units far from the front** march to the enemy. A third of the ground units, those nearest to the high command, may stay as a guard.
+- Troops that rest and have supplies slowly regain their morale.
+
 Units that wait inside a base or a headquarters have no icon of their own. Point at the host or select it to see them.
 
 ## Nuclear and biological weapons
 
 Each side has very few. The staff can use one only when the leader releases it, and the leader can do that only at level 3
-(biological: level 2) or after the enemy used the same kind. A warhead can be aimed only at enemy territory, never where it would hit the side's own troops.
-The effects are heavy losses in a large area, a zone that stays dangerous for weeks and many civilian casualties. A disease can spread to
+(biological: level 2) or after the enemy used the same kind, and only after real losses (15% of the troops, 30% for nuclear weapons). The worse the war goes, the more
+often the **war council** insists: then the leader only chooses which weapon. A warhead can be aimed only at enemy territory, never where it would hit the side's own troops.
+The effects are heavy losses in a large area, an area that stays dangerous for months or years and many civilian casualties. A disease can spread to
 another area. All neighbours turn against the side that used it.
+
+## Disasters and repairs
+
+A disaster holds its area for a time that depends on its kind and severity, and fades in phases. The map shows the area, the phase
+and the days that are left. Fighting within 25 km slows the recovery down.
+
+| Disaster | Days (low, medium, high) | Phases |
+|---|---|---|
+| Nuclear fallout | 365, 730, 1460 | fallout, evacuation zone, restricted zone |
+| Radioactive contamination | 120, 365, 1095 | the same |
+| Weapon-borne epidemic | 90, 120, 180 | spreading, peak, under control, aftercare |
+| Epidemic | 28, 60, 120 | the same |
+| Poisoned water and soil | 10, 30, 75 | leak, clean-up, water ban |
+| Flood | 10, 25, 50 | rising water, standing water, draining, clean-up |
+| Large fire | 2, 7, 14 | burning, under control |
+
+Troops in the area lose people and morale and march slowly; civilians suffer too. Hit installations cause disasters of their own: a
+dam a flood, waterworks poisoned water, a refinery, factory or silo a fire, a nuclear plant contamination.
+
+A damaged installation works again after a repair (a railway junction 14 days, a power plant 60, a dam 150). A destroyed one needs three
+times as long to work in part. Nobody repairs under fire, and a destroyed nuclear plant stays a ruin.
 
 ## Information war
 
@@ -105,4 +139,8 @@ Every neighbouring state has an attitude to each warring side, from -1 (hostile)
 | `backend/warsim/engine/total_war.py` | pressure, efforts, possible orders, neighbours, texts for the AI |
 | `backend/warsim/engine/information.py` | information and disinformation |
 | `backend/warsim/engine/special.py` | strikes, reconnaissance, covert action, warheads, upkeep, capitulation |
-| `backend/tests/test_total_war.py` | tests |
+| `backend/warsim/engine/reserves.py` | reserves, replacements, guard battalions, rest |
+| `backend/warsim/engine/disasters.py` | disaster areas, their schedules, repairs |
+| `backend/warsim/engine/census.py` | people and equipment of every state over the whole game |
+| `backend/warsim/storage/flags.py` | marks of the days that stand out |
+| `backend/tests/test_total_war.py`, `test_long_war.py` | tests |

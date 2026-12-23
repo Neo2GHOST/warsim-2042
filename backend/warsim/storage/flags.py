@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 HEAVY_LOSSES = 1500      # military casualties of one turn
-MASS_DEATH = 300         # civilian casualties of one turn
+MASS_DEATH = 1000      # civilian casualties of one turn; those of a lasting disaster count only when they are many at once
 BIG_WEAPONS = {"missile_medium", "missile_long", "strike_aircraft"}
 
 
@@ -24,7 +24,8 @@ def step_flags(outcomes: list[dict], key_moments: list[str], days: float = 1) ->
             add("disaster", o["text"])
         elif res == "hit" and (kind in BIG_WEAPONS or o.get("weapon") in BIG_WEAPONS or (kind == "strike" and "issile" in o["text"])):
             strikes += 1
-        civilian += losses.get("civilian", 0)
+        dead = losses.get("civilian", 0)
+        civilian += dead if o.get("result") != "ongoing" or dead >= 300 else 0
         military += sum((o.get("unit_losses") or {}).values())
     for k in key_moments or []:
         if ", was killed" in k or " was killed" in k and " of " in k:

@@ -7,8 +7,9 @@ import PromptsView from "./PromptsView";
 import OrdersEditor from "./OrdersEditor";
 import { UnitLegend, WarSituation } from "./WarPanel";
 import Briefing, { type BriefingData } from "./Briefing";
+import { buildStory, seesAs } from "./story";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
-import Timeline, { EventLines, significantEvents } from "./Timeline";
+import Timeline, { DayFlags, EventLines, significantEvents } from "./Timeline";
 import Intro, { INTRO, SAMPLE } from "./Intro";
 import type maplibregl from "maplibre-gl";
 import Inspector from "./Inspector";
@@ -21,15 +22,13 @@ type Loaded = { base: WorldBase; places: Place[]; geo: Record<string, GeoJSON.Fe
 
 const DEFAULT_LAYERS: Layers = {
   terrain: true, owners: true, borders: true, grey: true, grid: false, rivers: true, labels: true,
-  units: true, objectives: true, markers: true, trajectories: true, trails: true,
+  units: true, objectives: true, markers: true, trajectories: true, trails: true, "disaster areas": true, "state labels": true,
 };
 
 const DEFAULT_TOOL: Tool = {
   mode: "select", owner: "DNU", terrain: "forest", control: "grey", radius: 0, markerType: "fire",
   entity: { faction: "DNU", kind: "unit", name: "", echelon: "brigade", symbol: "SFGPUCI----H---", unit_type: "infantry" },
 };
-
-const MOVE_MS = 1200;   // movement of the icons within the shown day; repeated after a pause (MapView)
 
 /** Days the user has not shown yet, kept per campaign: `last` = newest day known here, later ones are new. */
 const seenKey = (campaign: string) => `warsim.days.${campaign}`;
@@ -73,8 +72,16 @@ export default function App() {
   const [run, setRun] = useState<RunStatus | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const playMs = Math.max(300, 3200 / speed);   // one day of the playback
-  const animateMs = playing ? playMs * 0.8 : MOVE_MS;
+  // the shown day is played scene by scene (story.ts); null = the whole day is shown
+  const [scene, setScene] = useState<number | null>(null);
+  const [sceneSeq, setSceneSeq] = useState(0);
+  const [follow, setFollow] = useState(() => localStorage.getItem("warsim.camera") !== "off");   // the map follows the scenes
+  const [ownCamera, setOwnCamera] = useState(false);   // the user moved the map: it stays theirs until the next day
+  const storyBusy = useRef(false);
+  const liveFollow = useRef(false);   // days made by the running simulation meanwhile are shown one after another
+  storyBusy.current = scene !== null;
+  useEffect(() => { localStorage.setItem("warsim.camera", follow ? "on" : "off"); }, [follow]);
+  const startStory = () => { setSceneSeq((n) => n + 1); setOwnCamera(false); setScene(0); };
   const [unseen, setUnseen] = useState<Set<number>>(new Set());
   const [blink, setBlink] = useState(false);
   const target = useRef(0);      // day shown or being loaded
@@ -169,6 +176,7 @@ export default function App() {
     newest.current = last;
     target.current = s;
     noteDays(name, last, s);
+    setScene(null);
     setStep(s);
     setState(await api.state(name, s));
     api.artifacts(name, 0).then((a) => setBriefing(a.briefing ?? null)).catch(() => setBriefing(null));
@@ -254,6 +262,7 @@ export default function App() {
     const seq = ++navSeq.current;
     target.current = s;
     setHoverEvent(null);
+    setScene(null);
     let st, ed, art;
     try {
       [st, ed, art] = await Promise.all([api.state(campaign, s), api.edits(campaign, s), api.artifacts(campaign, s)]);
@@ -268,7 +277,10 @@ export default function App() {
     setEdits(ed);
     setArtifacts(art);
     setReportOpen(true);
+    startStory();
   };
+  /** The user chooses a day: stops the playback and the following of new days. */
+  const pickStep = (s: number) => { setPlaying(false); liveFollow.current = false; goStep(s); };
 
   // ------------------------------------------------------------ runs (design 3.3)
   const startRun = async (p: RunParams) => {
@@ -303,9 +315,9 @@ export default function App() {
           // go on to the new day only from the newest one with the timeline open; otherwise the user picks the days.
           // The shown day itself was generated again: load it anew.
           const again = target.current === made;
-          const follow = (again || (timelineShown.current && target.current === before))
-            && !document.querySelector("textarea.bigtext, .orders-editor");
-          if (follow) {
+          const wants = timelineShown.current && target.current === before && !document.querySelector("textarea.bigtext, .orders-editor");
+          if (wants && storyBusy.current) liveFollow.current = true;   // the shown day is still being played: this one comes after it
+          if (again || (wants && !storyBusy.current)) {
             const seq = ++navSeq.current;
             target.current = made;
             try {
@@ -320,6 +332,7 @@ export default function App() {
                 setState(st);
                 setArtifacts(art);
                 setReportOpen(true);
+                startStory();
               } else noteDays(campaign, newest.current, target.current, [made]);
             } catch (e) {
               if (seq === navSeq.current) target.current = before;
@@ -352,11 +365,38 @@ export default function App() {
   useEffect(() => {
     if (!playing) return;
     const last = steps[steps.length - 1]?.step_no ?? 0;
-    if (step >= last) { setPlaying(false); return; }
-    const id = window.setTimeout(() => goStep(step + 1), playMs);
+    if (step >= last) { setPlaying(false); liveFollow.current = !!run?.running; return; }
+    if (scene !== null) return;
+    const id = window.setTimeout(() => goStep(step + 1), 1100 / speed);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, step, speed, steps]);
+  }, [playing, step, speed, steps, scene]);
+
+  const lastStep = steps[steps.length - 1]?.step_no ?? 0;
+  useEffect(() => {   // new days wait until the shown one has been played
+    if (!liveFollow.current || scene !== null || playing) return;
+    if (step >= lastStep) { liveFollow.current = false; return; }
+    if (!timelineShown.current || document.querySelector("textarea.bigtext, .orders-editor")) return;
+    const id = window.setTimeout(() => goStep(step + 1), 700);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene, step, lastStep, playing]);
+
+  const story = useMemo(() => {
+    if (!state || step === 0) return null;
+    const a = seesAs(viewer, state), b = split ? seesAs(viewer2, state) : a;
+    const shown = (m: Marker) => !hiddenMarkers.has(m.type);
+    return buildStory(artifacts, state, tracks, step, { unit: (e) => a.unit(e) || b.unit(e), marker: (m) => shown(m) && (a.marker(m) || b.marker(m)) });
+  }, [artifacts, state, tracks, step, viewer, viewer2, split, hiddenMarkers]);
+  const storyRef = useRef(story);
+  storyRef.current = story;
+  const storySpeed = speed * (liveFollow.current ? 1 + Math.max(0, lastStep - step - 1) * 0.5 : 1);   // catches up with the simulation
+  useEffect(() => {
+    if (scene === null) return;
+    const s = storyRef.current?.scenes[scene];
+    const id = window.setTimeout(() => setScene(s ? scene + 1 : null), (s ? s.camMs + s.playMs + 200 : 500) / storySpeed);
+    return () => window.clearTimeout(id);
+  }, [scene, sceneSeq, storySpeed]);
 
   const saveArtifact = async (kind: string, data: unknown, confirmDiscard = false, atStep?: number): Promise<boolean> => {
     if (!campaign) return false;
@@ -463,8 +503,8 @@ export default function App() {
       if (ev.ctrlKey && ev.key.toLowerCase() === "z") { ev.preventDefault(); undoRedo("undo"); }
       if (ev.ctrlKey && ev.key.toLowerCase() === "y") { ev.preventDefault(); undoRedo("redo"); }
       if (ev.key === "Escape") { setTool((t) => ({ ...t, mode: "select" })); if (reportOpen && artifacts.final_report) setReportOpen(false); else setPresent(false); }
-      if (ev.key === "ArrowLeft" && step > 0) goStep(step - 1);
-      if (ev.key === "ArrowRight" && step < steps.length - 1) goStep(step + 1);
+      if (ev.key === "ArrowLeft" && step > 0) pickStep(step - 1);
+      if (ev.key === "ArrowRight" && step < steps.length - 1) pickStep(step + 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -506,11 +546,13 @@ export default function App() {
 
   const playControls = (
     <div className="playctl">
-      <button onClick={() => goStep(0)} disabled={step === 0} title="First step">⏮</button>
+      <button onClick={() => pickStep(0)} disabled={step === 0} title="First step">⏮</button>
       <button onClick={() => setPlaying(!playing)} disabled={steps.length < 2} title={playing ? "Pause" : "Play the days one after another"}>{playing ? "⏸" : "▶"}</button>
       <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Playback speed">
-        {[1, 2, 4, 8, 16].map((s) => <option key={s} value={s}>×{s}</option>)}
+        {[0.5, 1, 2, 4, 8, 16].map((s) => <option key={s} value={s}>×{s}</option>)}
       </select>
+      <button onClick={() => (scene === null ? startStory() : setScene(null))} disabled={step === 0} title={scene === null ? "Play the shown day again, scene by scene" : "Show the end of the day at once"}>{scene === null ? "↻ day" : "⏭ skip"}</button>
+      <label className="check" title="The map moves and zooms to every scene of the day. Moving the map yourself stops it until the next day."><input type="checkbox" checked={follow} onChange={(e) => { setFollow(e.target.checked); setOwnCamera(false); }} /> camera</label>
     </div>
   );
 
@@ -526,9 +568,9 @@ export default function App() {
           {campaigns.map((c) => <option key={c}>{c}</option>)}
         </select>
         {campaign && <>
-          <button disabled={step <= 0} onClick={() => goStep(step - 1)}>◀</button>
+          <button disabled={step <= 0} onClick={() => pickStep(step - 1)}>◀</button>
           <span className="date" data-tour="date">{state?.date?.replace("T", " ")} · step {step}</span>
-          <button disabled={step >= steps.length - 1} onClick={() => goStep(step + 1)}>▶</button>
+          <button disabled={step >= steps.length - 1} onClick={() => pickStep(step + 1)}>▶</button>
           {run?.running ? (
             <>
               <RunProgress run={run} />
@@ -563,7 +605,7 @@ export default function App() {
               <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} beliefsOf={beliefsOf}
                 layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                 onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} step={step} dayKey={`${campaign}:${step}`} tracks={tracks} trackOpacity={trackOpacity} camera={cam1} onMap={setMap}
+                hiddenMarkerTypes={hiddenMarkers} step={step} story={story} scene={scene} sceneKey={`${campaign}:${step}:${sceneSeq}`} speed={storySpeed} autoCamera={follow && !ownCamera} onUserCamera={() => { if (storyBusy.current) setOwnCamera(true); }} tracks={tracks} trackOpacity={trackOpacity} camera={cam1} onMap={setMap}
                 onCamera={split ? (c) => setCam2({ ...c, seq: Date.now() }) : undefined} />
               {split && <div className="maplabel">{viewer ? (state.factions[viewer]?.name ?? state.entities[viewer]?.name) : "Truth (God)"}</div>}
             </div>
@@ -572,13 +614,19 @@ export default function App() {
                 <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer2} beliefsOf={null}
                   layers={layers} tool={{ ...tool, mode: "select" }} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                   onOps={() => notify("Edit on the left map", "warn")} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                  hiddenMarkerTypes={hiddenMarkers} animateMs={animateMs} step={step} dayKey={`${campaign}:${step}`} tracks={tracks} trackOpacity={trackOpacity} camera={cam2}
+                  hiddenMarkerTypes={hiddenMarkers} step={step} story={story} scene={scene} sceneKey={`${campaign}:${step}:${sceneSeq}`} speed={storySpeed} autoCamera={follow && !ownCamera} onUserCamera={() => { if (storyBusy.current) setOwnCamera(true); }} tracks={tracks} trackOpacity={trackOpacity} camera={cam2}
                   onCamera={(c) => setCam1({ ...c, seq: Date.now() })} />
                 <div className="maplabel">{viewer2 ? state.factions[viewer2]?.name : "Truth (God)"}</div>
               </div>
             )}
           </div>
         ) : <div className="splash">Create or open a campaign.</div>}
+        {scene !== null && story?.scenes[scene] && (
+          <div className={`storybar ${story.scenes[scene].kind}`}>
+            <span>{story.scenes[scene].title}</span><small>{scene + 1}/{story.scenes.length}</small>
+            <button onClick={() => setScene(null)} title="Show the end of the day at once" aria-label="Skip">⏭</button>
+          </div>
+        )}
         {present && state && (
           <div className="present-overlay">
             <div className="present-date">
@@ -612,10 +660,10 @@ export default function App() {
         <div className="ticks">
           {steps.map((s) => (
             <span key={s.step_no} className={"tick" + (s.step_no === step ? " current" : "") + (s.key_moments?.length ? " key" : "") + (unseen.has(s.step_no) ? " unseen" : "")}
-              onClick={() => { setPlaying(false); goStep(s.step_no); }}
+              onClick={() => pickStep(s.step_no)}
               title={`step ${s.step_no}: ${s.date_from} → ${s.date_to}${s.edits ? `, ${s.edits} edit(s)` : ""}`
                 + (s.key_moments?.length ? "\n◆ " + s.key_moments.join("\n◆ ") : "")}>
-              {s.key_moments?.length ? "◆" : "●"}<small>{s.date_to.slice(5).replace("T", " ")}</small></span>
+              {s.flags?.length ? <DayFlags flags={s.flags} max={1} /> : s.key_moments?.length ? "◆" : "●"}<small>{s.date_to.slice(5).replace("T", " ")}</small></span>
           ))}
         </div>
       </div>}
@@ -642,7 +690,7 @@ export default function App() {
         {campaign && <div className="tabbody">
             {tab === "timeline" && state && (
               <Timeline steps={steps} step={step} unseen={unseen} events={dayEvents} hover={hoverEvent} onHover={setHoverEvent}
-                onPick={(s) => { setPlaying(false); goStep(s); }} onFly={(e) => setFlyTo({ lat: e.lat, lon: e.lon, seq: Date.now() })} onReport={() => setReportOpen(true)}>
+                onPick={pickStep} onFly={(e) => { setOwnCamera(true); setFlyTo({ lat: e.lat, lon: e.lon, seq: Date.now() }); }} onReport={() => setReportOpen(true)}>
                 {playControls}
               </Timeline>
             )}
@@ -917,7 +965,7 @@ export default function App() {
         </div>}
       </aside>
 
-      {tab === "timeline" && !present && state && <EventLines map={map} events={dayEvents} hover={hoverEvent} />}
+      {tab === "timeline" && !present && state && scene === null && <EventLines map={map} events={dayEvents} hover={hoverEvent} />}
       {intro !== null && <Intro index={intro} atStart={introAtStart} onGo={setIntro} onClose={closeIntro}
         onAtStart={(v) => { setIntroAtStart(v); localStorage.setItem("warsim.intro", v ? "on" : "off"); }} />}
       {settingsOpen && <AISettings onClose={() => setSettingsOpen(false)} notify={notify} />}

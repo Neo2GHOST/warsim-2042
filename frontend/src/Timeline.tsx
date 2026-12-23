@@ -9,6 +9,23 @@ const KIND: Record<DayEvent["kind"], { color: string; label: string }> = {
   change: { color: "#1d5fa8", label: "Front" }, event: { color: "#7b3fa0", label: "Event" }, political: { color: "#2f7d4f", label: "Politics" },
   covert: { color: "#2b2b3a", label: "Covert" },
 };
+/** Marks of the days that stand out (backend/warsim/storage/flags.py). */
+const FLAGS: Record<string, { sign: string; color: string; label: string }> = {
+  superweapon: { sign: "☢", color: "#111", label: "Nuclear or biological weapon used" },
+  capitulation: { sign: "⚑", color: "#6a1b9a", label: "Capitulation, end of a war" },
+  war: { sign: "⚔", color: "#8b1a1a", label: "A state entered the war" },
+  leader: { sign: "♛", color: "#7a4b8c", label: "A leader was killed" },
+  massdeath: { sign: "✝", color: "#b3261e", label: "Mass civilian casualties" },
+  losses: { sign: "✖", color: "#c2410c", label: "Heavy military losses" },
+  destruction: { sign: "✹", color: "#a35200", label: "Great damage" },
+  disaster: { sign: "☣", color: "#2e7d5b", label: "Disaster" },
+  missiles: { sign: "➹", color: "#1d5fa8", label: "Missile and air strikes" },
+};
+export function DayFlags({ flags, max = 9 }: { flags?: StepInfo["flags"]; max?: number }) {
+  if (!flags?.length) return null;
+  return <span className="day-flags">{flags.slice(0, max).map((f) => FLAGS[f.kind] && (
+    <span key={f.kind} className="day-flag" style={{ background: FLAGS[f.kind].color }} title={`${FLAGS[f.kind].label}\n${f.text}`} aria-label={FLAGS[f.kind].label}>{FLAGS[f.kind].sign}</span>))}</span>;
+}
 const MAX_EVENTS = 6;
 const sum = (o: Record<string, number> | undefined) => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
 
@@ -22,6 +39,8 @@ export function significantEvents(art: Record<string, any>, state: WorldState | 
   for (const o of art.outcomes ?? []) {
     const short = o.edited ? o.text : o.mechanics ?? o.text;
     if (o.type === "battle") add("battle", 10 + sum(o.losses) / 100 + (o.result === "attacker_won" ? 3 : 0), short, o.text, ...((o.pos ?? []) as [number, number]));
+    else if (o.type === "special" && o.kind === "reserve") { if (o.result !== "replacements") add("change", 5, o.text, o.text, ...((o.pos ?? []) as [number, number])); }
+    else if (o.type === "disaster") { if (o.result === "start" || o.result === "over") add("event", o.result === "start" ? 6 + 6 * (o.severity ?? 0) : 3, o.text, o.text, ...((o.pos ?? []) as [number, number])); }
     else if (o.type === "special" && o.result !== "secret" && o.result !== "miss" && o.result !== "failed" && o.result !== "empty_position") {
       const s = { nuclear: 60, biological: 45, strike: 7, neutral_hit: 9, sabotage: 7 }[o.kind as string] ?? 4;
       add(["nuclear", "biological", "strike"].includes(o.kind) ? "strike" : o.kind === "neutral_hit" ? "political" : "covert", s, short, o.text, ...((o.pos ?? []) as [number, number]));
@@ -60,6 +79,7 @@ export default function Timeline({ steps, step, unseen, events, hover, onHover, 
             <span className={s.key_moments?.length ? "day-key" : "muted"}>{s.key_moments?.length ? "◆" : "●"}</span>
             <b>{s.date_to.replace("T", " ")}</b>
             <span className="muted">{s.step_no === 0 ? "start" : s.final ? "end of the war" : `step ${s.step_no}`}{s.edits ? ` · ✎ ${s.edits}` : ""}</span>
+            <DayFlags flags={s.flags} />
             {s.step_no !== step && unseen.has(s.step_no) && <span className="day-new">new</span>}
           </button>
           {s.step_no === step && s.final && <button className="day-ev" style={{ borderLeftColor: "#8a6d1f" }} onClick={onReport}>

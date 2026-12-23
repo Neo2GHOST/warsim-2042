@@ -129,6 +129,11 @@ One step can cover hours, a day or a week. The run can pause by itself at a key 
 ### Follow the war
 
 - **Timeline** lists the days. The chosen day shows its main events, with lines to the places on the map.
+  Round signs mark days with nuclear or biological weapons, a capitulation, a killed leader, mass casualties, great damage or a disaster.
+- **Every day plays scene by scene**: units march, weapons strike, battles are fought. The map moves and zooms to each scene by itself. Move the map
+  to take over, switch *camera* off to keep it still, or skip to the end of the day. New days wait until the shown one has been played.
+- **Labels** in the free space of each state show its troops, vehicles, bases, warheads and civilians: what is left and what there was in the whole game.
+- **Disaster areas** are marked with their phase and the days left until recovery.
 - **Units** leave trails in the colour of their side, which fade with age. Fires, battles and refugees stay on the map for a while.
 - **Borders** move as the war goes on.
 - **Chronicle** tells the day as a news report; **Orders** and **Outcomes** show what was planned and what came of it.

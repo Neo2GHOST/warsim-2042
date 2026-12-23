@@ -8,7 +8,7 @@ export const UNIT_TYPES = [
   "armor", "mechanized", "motorized", "infantry", "marines", "airborne", "artillery", "rocket_artillery",
   "air_defense", "recon", "engineers", "hq", "supply", "partisans", "civilian", "ship", "air", "drone",
   "air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike", "missile_medium", "missile_long",
-  "saboteur", "collaborator",
+  "saboteur", "collaborator", "army_base",
 ] as const;
 export type UnitType = (typeof UNIT_TYPES)[number];
 
@@ -205,6 +205,7 @@ const PICTURES: Record<UnitType, () => string> = {
   missile_long: () => launcher(4, 4, 0.98, true),
   saboteur: () => saboteur(8, 3.5, 1.15) + charge(26, 6, 1.15),
   collaborator: () => twoFaced(10, 3, 1.15) + waves(25, 5, 1.1),
+  army_base: () => hangar(2, 3, 0.95) + truck(22, 1, 0.75) + soldier(22, 12, 0.7) + soldier(29, 12, 0.7) + soldier(36, 12, 0.7),
 };
 
 const UNKNOWN_PICTURE = () =>
@@ -268,5 +269,5 @@ export const UNIT_TYPE_LABEL: Record<UnitType, string> = {
   partisans: "Partisans", civilian: "Civilians", ship: "Naval", air: "Aircraft", drone: "Drones",
   air_base: "Air base", missile_base: "Missile base", fighter: "Fighters", strike_aircraft: "Strike aircraft", spy_plane: "Spy plane",
   uav_recon: "UAV unit (reconnaissance)", uav_strike: "UAV unit (strike)", missile_medium: "Medium-range missiles",
-  missile_long: "Long-range missiles", saboteur: "Saboteurs", collaborator: "Collaborators",
+  missile_long: "Long-range missiles", saboteur: "Saboteurs", collaborator: "Collaborators", army_base: "Army depot (reserves, recruits)",
 };
