@@ -21,6 +21,7 @@ from pathlib import Path
 from .. import CAMPAIGN_DIR
 from ..core.schemas import WorldState
 from ..core.world import haversine_km
+from .flags import step_flags
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -66,6 +67,9 @@ def _base() -> Path:
 
 def _hash(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+_FLAGS: dict[tuple, list[dict]] = {}   # (outcomes, key moments, days) -> marks of the timeline
 
 
 class Campaign:
@@ -150,6 +154,11 @@ class Campaign:
             km = self.db.execute("SELECT blob FROM artifacts WHERE step_no = ? AND phase = 'P8' AND kind = 'key_moments'",
                                  (r["step_no"],)).fetchone()
             d["key_moments"] = self.get_blob(km["blob"]) if km else []
+            out_blob = self.db.execute("SELECT blob FROM artifacts WHERE step_no = ? AND kind = 'outcomes'", (r["step_no"],)).fetchone()
+            key = (out_blob["blob"] if out_blob else "", km["blob"] if km else "", r["days"])
+            if key not in _FLAGS:   # blobs never change, so neither do the marks
+                _FLAGS[key] = step_flags(self.get_blob(key[0]) if out_blob else [], d["key_moments"], r["days"])
+            d["flags"] = _FLAGS[key]
             d["final"] = self.db.execute("SELECT 1 FROM artifacts WHERE step_no = ? AND kind = 'final_report'", (r["step_no"],)).fetchone() is not None
             out.append(d)
         return out

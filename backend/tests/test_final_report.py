@@ -91,3 +91,21 @@ def test_a_long_war_is_sampled_evenly():
 def test_ids_become_names():
     names = {"DNU": "Dnieper Union", "EDR": "Eastern Directorate"}
     assert F._full_names("The Dnieper Union (DNU) lost; the EDR's army won.", names) == "The Dnieper Union lost; the Eastern Directorate's army won."
+
+
+def test_report_comes_in_the_same_run_after_stop_and_after_a_failure(tmp_path, monkeypatch):
+    """A stop request or a crash of the writer must not leave the war without its report."""
+    from warsim.engine import runner as RR
+    c = Campaign.create("c", build_initial_state(get_world(), load_yaml("start_total_war.yaml")), {"seed": 1}, base_dir=tmp_path)
+    r = RR.Runner(c)
+    real = RR.run_step
+
+    def ends(world, state, n, days, seed, *a, **kw):
+        res = real(world, state, n, days, seed, *a, **kw)
+        res.artifacts["outcomes"].append({"type": "neighbour", "result": "war_over", "units": [], "factions": ["EDR", "DNU"], "text": "Over."})
+        r.stop()
+        return res
+    monkeypatch.setattr(RR, "run_step", ends)
+    r.start(7, "7d", [])
+    r._thread.join(60)
+    assert r.status.stop_reason == "stopped, the war is over" and c.steps()[-1]["final"] and c.steps()[-2]["flags"]

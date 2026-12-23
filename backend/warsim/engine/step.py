@@ -12,6 +12,7 @@ from ..core.schemas import (AddMarker, CreateEntity, MARKER_TTL, MoveEntity, Rem
                             UpdateEntity, WorldState)
 from ..core.world import WorldBase
 from . import adjudicate as A
+from . import census, disasters, reserves
 from . import information as I
 from . import special as S
 from . import total_war as T
@@ -104,6 +105,9 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     if st.extended:
         T.apply_neighbours(c, minors)
     A.apply_events(c, events, "before")
+    if st.extended:
+        disasters.slow_down(c)
+        reserves.call_up(c)
 
     # P3-P5: movement, fires, attacks, skirmishes, events, upkeep
     attacks = A.execute_movement(c, all_orders)
@@ -124,9 +128,13 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
         for eid in [i for i, e in state.entities.items() if e.activity == "destroyed" and unit_type(e, state) in COVERT]:
             st.entities.pop(eid, None)   # a covert group leaves no wreck on the map
         S.upkeep(c)
+        reserves.upkeep(c)
+        disasters.upkeep(c)
         c.key_moments += T.update_pressure(st)
         S.capitulation(c, orders)
     _objective_changes(c, state)
+    if st.extended:
+        census.upkeep(c, state)
     _prune_markers(c, end)
 
     ops = diff_ops(state, c.st)
@@ -147,7 +155,7 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
         warnings.extend(res.warnings)
     res_state.date = fmt_date(end)
     if st.extended:
-        for k in ("wars", "factions", "baseline", "pressure", "arsenal", "influence", "credibility", "incidents"):
+        for k in ("wars", "factions", "baseline", "pressure", "arsenal", "influence", "credibility", "incidents", "hazards", "totals"):
             setattr(res_state, k, getattr(st, k))
     for f, od in orders.items():
         if od.get("notebook_update"):
@@ -250,7 +258,7 @@ def diff_ops(a: WorldState, b: WorldState) -> list:
             ops.append(AddMarker(op="add_marker", marker=m))
     for mid in a.markers:
         if mid not in b.markers:
-            ops.append(RemoveMarker(op="remove_marker", id=mid))
+            ops.append(RemoveMarker(op="remove_marker", id=mid, reason="faded"))
     by_owner: dict[str | None, list[str]] = {}
     for cell in set(a.owner) | set(b.owner):
         if a.owner.get(cell) != b.owner.get(cell):
@@ -264,8 +272,8 @@ def diff_ops(a: WorldState, b: WorldState) -> list:
     for ctl, cells in by_ctl.items():
         ops.append(SetControl(op="set_control", cells=sorted(cells), control=ctl))
     for oid, o in b.objectives.items():
-        if a.objectives.get(oid) and a.objectives[oid].status != o.status:
-            ops.append(SetObjective(op="set_objective", id=oid, fields={"status": o.status}))
+        if a.objectives.get(oid) and (a.objectives[oid].status, a.objectives[oid].repair_days) != (o.status, o.repair_days):
+            ops.append(SetObjective(op="set_objective", id=oid, fields={"status": o.status, "repair_days": o.repair_days}))
     return ops
 
 
@@ -283,7 +291,7 @@ def write_chronicle(world: WorldBase, before: WorldState, after: WorldState, c: 
     sk = [o for o in c.outcomes if o["type"] == "skirmish"]
     if sk:
         lines.append(f"{len(sk)} minor exchanges of fire along the line of contact.")
-    lines += [o["text"] for o in c.outcomes if o["type"] in ("special", "neighbour") and o["result"] not in ("secret", "miss", "empty_position")]
+    lines += [o["text"] for o in c.outcomes if o["type"] in ("special", "neighbour", "disaster") and o["result"] not in ("secret", "miss", "empty_position", "ongoing", "replacements")]
     for ev in events:
         lines.append(ev.get("text", ev["label"]))
     for f, od in orders.items():

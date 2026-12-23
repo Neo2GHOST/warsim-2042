@@ -46,7 +46,7 @@ LEADER_TOTAL = (
     "it is uncovered). war_decision: continue; demand_surrender (an ultimatum, works only on an enemy near collapse); or "
     "capitulate (offered only when there is a grave reason). Never give up early or without a fight: losses, lost ground or a threat are "
     "reasons to fight harder, not to surrender. release_warheads: which weapon of mass destruction your staff may use this turn, "
-    "normally none.\n"
+    "none while the war can be won without it. At level 3 this is what the weapon was kept for: weigh it every turn, and say in your assessment why you use it or not.\n"
     "Information is a weapon. The field 'information' replaces public statements; give up to three items: to = ALL (everyone hears it) or the id of one state (confidential); "
     "topic; true = whether it is really true according to your data; place (needed for the topic troops, else empty); text = exactly what you "
     "tell them, one or two sentences, without any hint that it is false. Lies can bring much, but an uncovered lie costs you trust and "
@@ -95,7 +95,7 @@ WORLD = (
     "situation. It may help or harm either side, or nobody; be fair over time. Sometimes the consequence is odd or ironic.\n"
     "For each slot give: title (max 8 words); description (max 60 words, neutral, name the place and who is "
     "concerned); place (from the slot); marker (kind of map symbol); affected_unit (a unit listed in the slot, or "
-    "empty); effect on that unit, or none; severity; affected_objective (only with the effect objective_damaged); "
+    "empty); effect on that unit, or none; severity (given; high means a disaster for the whole area, with matching civilian_casualties); affected_objective (only with the effect objective_damaged); "
     "civilian_casualties (usually 0). The description must agree with the effect: only the chosen effect really happens. "
     "Do not describe battles, attacks by the warring armies or changes of territory. Do not repeat recent events."
 )

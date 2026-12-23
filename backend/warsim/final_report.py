@@ -56,11 +56,19 @@ def collect(world: WorldBase, c, last: int) -> dict:
         for i, e in {**prev, **cur}.items():
             if i not in types:
                 types[i] = (e["faction"], unit_type(Entity.model_validate(e), start))
+        moved: dict[str, int] = {}                        # sent from a depot to other units, not lost
+        for o in art.get("outcomes") or []:
+            for i, k in (o.get("moved") or {}).items():
+                moved[i] = moved.get(i, 0) + k
+            if o.get("type") == "disaster" and (o.get("losses") or {}).get("civilian"):
+                owner = raw["owner"].get(world.cell_of(*o["pos"]))
+                if owner:
+                    side(owner)["civilian"] += o["losses"]["civilian"]
         for i, old in prev.items():
             new, f = cur.get(i), old["faction"]
             if new is None and types[i][1] not in COVERT:
                 continue                                  # sent home or removed by the user, not lost
-            lost = _troops(old) - _troops(new)
+            lost = _troops(old) - _troops(new) - moved.get(i, 0)
             if lost > 0:
                 side(f)["military"] += lost
                 side(f)["vehicles"] += max(0, old["strength"]["vehicles"] - (new["strength"]["vehicles"] if new and _alive(new) else 0))

@@ -105,15 +105,16 @@ class Runner:
             budget = (cfg or {}).get("budget", {})
             self._t0 = time.time()
             for i in itertools.count():
-                if self._stop.is_set():
-                    s.stop_reason = "stopped by user"
-                    break
                 with self.c.lock:
                     last = self.c.last_step()
                     state = self.c.state(last)
                     seed = self.c.step_seed(last + 1, reroll)
                     prev = self.c.artifacts(last).get("chronicle", "") if last > 0 else ""
                     ended = war_over(self.c.artifacts(last)) if last > 0 else []
+                # the final report of a war belongs to the run that ended it, also after a stop request
+                if self._stop.is_set() and not (ended and i):
+                    s.stop_reason = "stopped by user"
+                    break
                 step_no = last + 1
                 if n is not None and i >= n and not ended:
                     s.stop_reason = "finished"
@@ -143,7 +144,12 @@ class Runner:
                     agents = AIAgents(cfg, meta, log, phase, briefing=briefing)
                 if ended:   # a side has capitulated: one more turn tells the story of the war, then the game stops
                     s.phase = f"step {step_no}: final report of the war"
-                    end, art = write(world, self.c, last, agents)
+                    try:
+                        end, art = write(world, self.c, last, agents)
+                    except Exception as ex:  # noqa: BLE001 - the war must not stay without its report
+                        s.log.append(traceback.format_exc(limit=4))
+                        end, art = write(world, self.c, last, None)
+                        art["warnings"].append(f"the final report was written by the rules: {type(ex).__name__}: {ex}")
                     if agents is not None:
                         s.cost_usd = round(s.cost_usd + agents.cost, 4)
                         art["agents"] = {"cost_usd": round(agents.cost, 4), "authors": agents.authors, "notes": agents.notes}

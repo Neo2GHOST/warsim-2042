@@ -3,11 +3,11 @@ recruiting, warheads, and the upkeep of bases, sorties and covert units (docs/TO
 Abstract game pieces: every effect is a table value and a dice roll."""
 from __future__ import annotations
 
-import datetime as dt
-
 from ..core.schemas import Entity, LatLon, Strength
 from ..core.world import destination, haversine_km
+from . import reserves
 from . import total_war as T
+from .disasters import is_nuclear_plant, start_repair
 from .adjudicate import Ctx, _bearing, _check_destroyed, _civilian_harm, _losses
 from .rules import AIRCRAFT, BASES, COVERT, at_war, enemies_of, unit_type
 
@@ -23,7 +23,6 @@ RECON_RADIUS = {"uav_recon": 35, "spy_plane": 60}
 MARKER = {"uav_strike": "drone_activity", "strike_aircraft": "air_sortie", "missile_medium": "missile_strike", "missile_long": "missile_strike"}
 ARMED_AT = 60                                           # collaborators who reach this number take up arms
 AREA = {"nuclear": (15, 30), "biological": (40, 40)}    # km: core and edge of the affected area
-LINGER_DAYS = {"nuclear_strike": 30, "biological_attack": 20}
 
 
 def _out(c: Ctx, kind: str, result: str, units: list[str], pos, text: str, **kw) -> dict:
@@ -151,13 +150,13 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
             if civ:
                 text += f" {civ} civilian casualties were reported."
             c.marker(MARKER[t], f"Attack on {obj.name}", *aim, path=path, faction=u.faction, significance=0.6, description=text, visible_to_public=True)
-            _out(c, "strike", "hit", [u.id], aim, text, objective=obj.id)
+            _out(c, "strike", "hit", [u.id], aim, text, objective=obj.id, weapon=t)
         _hit_guards(c, aim, u.faction, text)
         return
     tgt = st.entities.get(k.about) if k.about else None
     if tgt and tgt.base:
         tgt = st.entities.get(tgt.base) or tgt
-    if not tgt or tgt.activity == "destroyed" or haversine_km(*_start(tgt), *aim) > k.error_km + 3:
+    if not tgt or tgt.activity == "destroyed" or haversine_km(*_start(tgt), *aim) > k.error_km + 3 + 4 * min(c.days, 7):   # missiles and aircraft look for a target that moved a little
         text = f"{u.name} attacked the reported position of {label}; no target was there."
         c.marker(MARKER[t], "Attack on an empty position", *aim, path=path, faction=u.faction, significance=0.2, description=text)
         _civilian_harm(c, *aim, scale=0.5)
@@ -171,7 +170,7 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
         c.marker(MARKER[t], f"Attack on {tgt.name}", *pos, path=[path[0], pos], faction=u.faction, significance=0.9 if hit else 0.5,
                  key_moment=hit, visible_to_public=True, description=text)
         _civilian_harm(c, *pos, scale=0.8)
-        _out(c, "strike", "hit" if hit else "miss", [u.id, tgt.id], pos, text, person=tgt.id)
+        _out(c, "strike", "hit" if hit else "miss", [u.id, tgt.id], pos, text, person=tgt.id, weapon=t)
         return
     p = accuracy * c.weather["fire"] * (1.0 if k.error_km < 6 else 0.75)
     hit = c.roll(f"{t} {u.id}->{tgt.id}", p) < p
@@ -214,17 +213,14 @@ def damage_objective(c: Ctx, o, by: str) -> str:
     st = c.st
     o.status = "destroyed" if o.status == "damaged" else "damaged"
     owner = T.objective_owner(c.world, st, o)
-    if owner and at_war(st, owner, by) and o.kind in ("energy", "dam", "refinery", "water", "rail_hub", "silo"):
+    if owner and at_war(st, owner, by) and o.kind in ("energy", "dam", "refinery", "water", "rail_hub", "silo", "factory", "port"):
         for e in st.entities.values():
             if e.faction == owner and e.kind != "person" and e.activity != "destroyed":
                 e.strength.supply_days = round(max(0.0, e.strength.supply_days - 0.4), 2)
     text = f"It is now {o.status}."
     if o.status == "destroyed":
         c.key_moments.append(f"{o.name} was destroyed")
-        if o.kind == "energy" and "nuclear" in o.name.lower():
-            c.marker("contamination", f"Contamination around {o.name}", o.position.lat, o.position.lon, radius_km=30, ttl_days=60, significance=0.9,
-                     key_moment=True, visible_to_public=True, description=f"The area around {o.name} is contaminated.")
-            text += " The surroundings are contaminated."
+    text += _after_effects(c, o)
     for n in o.feeds:
         if n == by or n not in st.influence:
             continue
@@ -233,6 +229,27 @@ def damage_objective(c: Ctx, o, by: str) -> str:
             T.shift(st, n, e, 0.05)
         T.incident(st, by, n, "interest_hit", f"{o.name}, which we depend on, was {o.status} by {st.factions[by].name}.")
     return text
+
+
+def _after_effects(c: Ctx, o) -> str:
+    """What a hit installation does to its surroundings (the area and its schedule: disasters.py)."""
+    start_repair(o)
+    lost = o.status == "destroyed"
+    at = (o.position.lat, o.position.lon)
+    kw = {"visible_to_public": True, "key_moment": lost, "significance": 0.8 if lost else 0.4}
+    if is_nuclear_plant(o):
+        c.marker("contamination", f"Radioactive contamination around {o.name}", *at, description=f"{o.name} is {o.status} and releases radioactive material.", **kw)
+        return " The surroundings are contaminated."
+    if o.kind == "dam":
+        c.marker("flood", f"Flood below {o.name}", *at, description=f"{o.name} is {o.status}; the valley is under water.", **kw)
+        return " The valley below is flooded."
+    if o.kind == "water":
+        c.marker("contamination", f"Poisoned water around {o.name}", *at, description=f"{o.name} is {o.status}; the tap water is not safe.", **{**kw, "significance": 0.6 if lost else 0.3})
+        return " The drinking water of the area is unsafe."
+    if o.kind in ("refinery", "silo", "factory"):
+        c.marker("fire", f"Fire at {o.name}", *at, description=f"{o.name} is burning.", **{**kw, "key_moment": False, "significance": 0.8 if lost else 0.5})
+        return " It is burning."
+    return ""
 
 
 def damage_base(c: Ctx, b: Entity, pct: float) -> str:
@@ -336,6 +353,7 @@ def _mass_destruction(c: Ctx, u: Entity, kind: str, aim, label: str, path) -> No
         for o in st.objectives.values():
             if haversine_km(o.position.lat, o.position.lon, *aim) <= 12:
                 o.status = "destroyed"
+                start_repair(o)
     place = c.world.describe(*aim)
     text = (f"{st.factions[u.faction].name} used a {kind} weapon against {label} near {place}: about {lost} military and {civ} civilian casualties.")
     mtype = "nuclear_strike" if kind == "nuclear" else "biological_attack"
@@ -488,7 +506,6 @@ def upkeep(c: Ctx) -> None:
     st = c.st
     if not st.extended:
         return
-    now = dt.datetime.fromisoformat(st.date)
     for e in list(st.entities.values()):
         t = unit_type(e, st)
         if e.activity == "destroyed":
@@ -503,14 +520,6 @@ def upkeep(c: Ctx) -> None:
         if t in COVERT:
             e.strength.supply_days = 7
             _covert_life(c, e, t)
-    # places poisoned by weapons keep taking lives
-    zones = [m for m in st.markers.values() if m.type in LINGER_DAYS and m.date and m.step != c.step_no
-             and (now - dt.datetime.fromisoformat(m.date)).days <= LINGER_DAYS[m.type]]
-    for m in zones:
-        for e in st.entities.values():
-            if e.kind != "person" and e.activity != "destroyed" and haversine_km(*_start(e), m.position.lat, m.position.lon) <= (m.radius_km or 20):
-                _losses(e, 0.5 * min(c.days, 7), 0)
-                _check_destroyed(c, e)
     for e in list(st.entities.values()):   # guests of a headquarters or base that was lost in any other way
         if e.activity == "destroyed" and any(x.base == e.id for x in st.entities.values()):
             ruin(c, e)
@@ -531,7 +540,9 @@ def _covert_life(c: Ctx, e: Entity, t: str) -> None:
         _caught(c, e, (30, 80))
         return
     if t == "collaborator":
-        e.strength.personnel += int(e.strength.personnel * 0.05 * min(c.days, 7) + c.rng.random())
+        more = int(e.strength.personnel * 0.05 * min(c.days, 7) + c.rng.random())
+        e.strength.personnel += more
+        reserves.joined(st, e.faction, more)
         if e.strength.personnel >= ARMED_AT:
             place = (e.near_anchor or "").split(" of ")[-1]
             e.unit_type, e.name, e.activity = "partisans", f"{place} Partisans", "holding"
@@ -549,7 +560,7 @@ def capitulation(c: Ctx, orders: dict[str, dict]) -> None:
         foes = enemies_of(st, f)
         if not foes:
             continue
-        if st.pressure[f]["losses"] >= T.COLLAPSE_LOSSES:
+        if st.pressure[f]["losses"] >= T.COLLAPSE_LOSSES or reserves.no_army(st, f):
             T.end_war(c, f, "has no army left and capitulated")
             continue
         why = T.reasons_to_capitulate(c.world, st, f)

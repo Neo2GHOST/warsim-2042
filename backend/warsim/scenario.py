@@ -128,6 +128,8 @@ def build_initial_state(world: WorldBase, start: dict, catastrophe: dict | None 
     if start.get("rules") == "total_war":
         from .engine.total_war import set_up
         set_up(st, start)
+        from .engine.census import start as count_people
+        count_people(world, st)
 
     # what each side knows at the start (pre-war reconnaissance)
     import random

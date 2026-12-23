@@ -17,19 +17,19 @@ UnitType = Literal["armor", "mechanized", "motorized", "infantry", "marines", "a
                    "rocket_artillery", "air_defense", "recon", "engineers", "hq", "supply", "partisans", "civilian",
                    "ship", "air", "drone",
                    # total war rules (docs/TOTAL_WAR.md)
-                   "air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike",
+                   "air_base", "missile_base", "army_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike",
                    "missile_medium", "missile_long", "saboteur", "collaborator"]
 MarkerType = Literal["missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track", "fire",
                      "destroyed_target", "military_casualties", "civilian_casualties", "battle", "explosion",
                      "accident", "epidemic", "contamination", "refugees", "weather", "political", "other",
-                     "nuclear_strike", "biological_attack", "sabotage", "recruitment"]
+                     "nuclear_strike", "biological_attack", "sabotage", "recruitment", "flood"]
 
 # Default display time in days per marker type (design 2.3).
 MARKER_TTL = {
     "missile_strike": 2, "artillery_fire": 1, "air_sortie": 1, "drone_activity": 1, "naval_track": 3, "fire": 2,
     "destroyed_target": 7, "military_casualties": 3, "civilian_casualties": 5, "battle": 3, "explosion": 2,
     "accident": 2, "epidemic": 30, "contamination": 30, "refugees": 3, "weather": 2, "political": 3, "other": 3,
-    "nuclear_strike": 60, "biological_attack": 20, "sabotage": 3, "recruitment": 4,
+    "nuclear_strike": 60, "biological_attack": 20, "sabotage": 3, "recruitment": 4, "flood": 10,
 }
 
 
@@ -109,13 +109,31 @@ class Marker(Strict):
 class Objective(Strict):
     id: str
     name: str
-    kind: Literal["resource", "energy", "dam", "port", "rail_hub", "silo", "strait", "city", "refinery", "water", "other"]
+    kind: Literal["resource", "energy", "dam", "port", "rail_hub", "silo", "strait", "city", "refinery", "water", "factory", "other"]
     resource: str | None = None
     position: LatLon
     importance: float = Field(0.5, ge=0, le=1)
     status: Literal["intact", "damaged", "destroyed"] = "intact"
+    repair_days: float | None = None    # days of undisturbed work until its status gets one step better; None = nobody repairs it
     feeds: list[str] = []               # other states that live from it and may defend it
     description: str = ""
+
+
+class Hazard(Strict):
+    """A disaster that keeps hold of an area and fades by a simple schedule (engine/disasters.py)."""
+    id: str
+    type: Literal["nuclear", "radiation", "biological", "epidemic", "poisoning", "flood", "fire"]
+    label: str
+    position: LatLon
+    severity: int = Field(1, ge=0, le=2)
+    start: str                          # date
+    days: float                         # length of the whole schedule
+    age: float = 0                      # days of the schedule that are over; fighting nearby slows it down
+    phase: str = ""
+    intensity: float = 1.0              # 0..1 now
+    max_radius_km: float = 20
+    radius_km: float = 20               # now
+    civilians: int = 0                  # civilian casualties so far
 
 
 class KnowledgeItem(Strict):
@@ -165,6 +183,8 @@ class WorldState(Strict):
     arsenal: dict[str, dict[str, int]] = {}                # side -> nuclear and biological warheads left
     influence: dict[str, dict[str, float]] = {}            # neighbour -> warring side -> -1..1
     credibility: dict[str, float] = {}                     # warring side -> how far its word is trusted, 0.1..0.9
+    hazards: dict[str, Hazard] = {}                        # areas held by a disaster
+    totals: dict[str, dict] = {}                           # state -> people and equipment over the whole game (engine/census.py)
     incidents: list[dict] = []                             # date, by, against, kind, text: reasons to enter the war
 
 

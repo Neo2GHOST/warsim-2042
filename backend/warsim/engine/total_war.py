@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import random
 
+import h3
+
 from ..core.schemas import Entity, Objective, WorldState
 from ..core.world import WorldBase, haversine_km
 from .rules import AIRCRAFT, BASES, COMBAT_TYPES, COVERT, DEEP_RANGE, RECON_RANGE, enemies_of, unit_type
@@ -162,9 +164,34 @@ def level(st: WorldState, f: str) -> int:
 def may_use(st: WorldState, f: str) -> list[str]:
     """Warheads the leader may release now: under heavy pressure, or in answer to the same weapon."""
     hit_by = {i["kind"] for i in st.incidents if i["against"] == f}
-    have = st.arsenal.get(f, {})
-    return [k for k, lv in (("biological", BIO_LEVEL), ("nuclear", NUCLEAR_LEVEL))
-            if have.get(k, 0) > 0 and (level(st, f) >= lv or k in hit_by)]
+    have, lost = st.arsenal.get(f, {}), st.pressure.get(f, {}).get("losses", 0)
+    return [k for k, lv, least in (("biological", BIO_LEVEL, 0.15), ("nuclear", NUCLEAR_LEVEL, 0.3))
+            if have.get(k, 0) > 0 and (level(st, f) >= lv and lost >= least or k in hit_by)]
+
+
+def last_resort(st: WorldState, f: str) -> list[str]:
+    """Warheads the war council insists on this turn. The worse the situation, the more likely; after a strike with such a
+    weapon very likely. Empty: the leader decides freely."""
+    kinds = may_use(st, f)
+    if not kinds:
+        return []
+    p = st.pressure.get(f, {})
+    chance = 0.03 if p.get("level", 0) < 3 else 0.08 + 0.5 * max(0.0, p.get("losses", 0) - 0.4)
+    if any(i["kind"] in ("nuclear", "biological") for i in recent_incidents(st, f)):
+        chance = 0.5
+    return kinds if random.Random(f"{st.date}|{f}|{p.get('score')}").random() < chance else []
+
+
+def march_goals(world: WorldBase, st: WorldState, f: str, u: Entity, known: dict, places: list[dict]) -> list[str]:
+    """Where a ground unit far from the enemy is needed: towns at the nearest enemy contacts and on enemy ground."""
+    foes = [k for k in known.values() if k.kind != "person"]
+    if any(_km(u, k) <= 40 for k in foes) or not enemies_of(st, f):
+        return []
+    near = sorted(places, key=lambda p: haversine_km(p["lat"], p["lon"], u.position.lat, u.position.lon))[:5]
+    for k in sorted(foes, key=lambda k: _km(u, k))[:3]:
+        near.append(min((p for p in world.gazetteer if p["type"] in ("city", "town")),
+                        key=lambda p: haversine_km(p["lat"], p["lon"], k.position.lat, k.position.lon)))
+    return list(dict.fromkeys(p["name"] for p in near))
 
 
 def area_targets(world: WorldBase, st: WorldState, f: str, kind: str, ids: list[str], known: dict) -> list[str]:
@@ -182,7 +209,11 @@ def enemy_places(world: WorldBase, st: WorldState, f: str, min_importance: float
 
 
 def objective_owner(world: WorldBase, st: WorldState, o: Objective) -> str | None:
-    return st.owner.get(world.cell_of(o.position.lat, o.position.lon))
+    cell = world.cell_of(o.position.lat, o.position.lon)
+    if cell in st.owner:
+        return st.owner[cell]
+    near = [st.owner[x] for x in sorted(h3.grid_disk(cell, 1)) if x in st.owner]   # a port or a dam may lie in a water cell
+    return max(near, key=near.count) if near else None
 
 
 def _km(a, b) -> float:
@@ -210,6 +241,9 @@ def options(world: WorldBase, st: WorldState, f: str, u: Entity, known: dict, pl
         for k in known.values():
             d = _km(u, k)
             person, hq = k.kind == "person" and is_head(st, k), k.unit_type == "hq" or k.echelon == "command"
+            still = person or hq or k.unit_type in BASES
+            if not still and k.error_km > 20:   # an old report of a unit that moves is not worth a missile
+                continue
             if d > rng_km or (k.kind == "person" and not person) or (person and lv < DECAPITATE_LEVEL) or k.confidence < 0.2:
                 continue
             first = 0 if (person or k.echelon == "command") and lv >= DECAPITATE_LEVEL else 1 if k.unit_type in BASES else 2 if hq else 3
@@ -275,9 +309,9 @@ def rule_order(world: WorldBase, st: WorldState, f: str, u: Entity, known: dict,
         x = {"type": "strike", "objective": "Strike behind the front", "target": None}
         if t in ("missile_medium", "missile_long") and rng.random() < 0.15:
             for w in reversed(may_use(st, f)):
-                aims = area_targets(world, st, f, w, o["strike"], known)
+                aims = area_targets(world, st, f, w, o["strike"] + o["strike_objective"], known)
                 if aims:
-                    return {**x, "target_unit": aims[0], "warhead": w}
+                    return {**x, "target_unit" if aims[0] in known else "target_objective": aims[0], "warhead": w}
         if o["strike"] and (lv >= DECAPITATE_LEVEL or not o["strike_objective"] or rng.random() < 0.5):
             return {**x, "target_unit": rng.choice(o["strike"][:3 if lv >= DECAPITATE_LEVEL else 4])}
         return {**x, "target_objective": rng.choice(o["strike_objective"][:4])}
@@ -551,7 +585,9 @@ def briefing_block(world: WorldBase, st: WorldState, f: str) -> str:
     left = ", ".join(f"{n} {k}" for k, n in st.arsenal.get(f, {}).items()) or "none"
     allowed = may_use(st, f)
     lines.append(f"WARHEADS LEFT: {left}. You may release now: {', '.join(allowed) or 'none, you are not desperate enough'}."
-                 + (" Their use turns every other state against you and invites the same in return." if allowed else ""))
+                 + (" Their use turns every other state against you and invites the same in return, but it can save a war that is being lost." if allowed else ""))
+    if last_resort(st, f):
+        lines.append("WAR COUNCIL: your generals see no other way to stop the defeat and demand the release now. You have agreed; choose which weapon.")
     rows = []
     for n, row in st.influence.items():
         if st.factions[n].playable:

@@ -17,7 +17,7 @@ SENSORS = {
     "rocket_artillery": (6, 30, 0), "air_defense": (10, 0, 60), "engineers": (6, 10, 0), "hq": (5, 15, 80),
     "supply": (4, 0, 0), "partisans": (10, 8, 0), "ship": (25, 0, 60), "air": (60, 0, 0), "drone": (0, 50, 0),
     "civilian": (3, 0, 0), "person": (2, 0, 0),
-    "air_base": (10, 0, 0), "missile_base": (8, 0, 0), "uav_recon": (3, 60, 0), "uav_strike": (3, 30, 0), "missile_medium": (4, 0, 0),
+    "air_base": (10, 0, 0), "missile_base": (8, 0, 0), "army_base": (8, 0, 0), "uav_recon": (3, 60, 0), "uav_strike": (3, 30, 0), "missile_medium": (4, 0, 0),
     "missile_long": (4, 0, 0), "saboteur": (12, 0, 0), "collaborator": (10, 0, 0),
 }
 CONCEAL = {"forest": 0.55, "urban": 0.7, "marsh": 0.75, "mountains": 0.65, "hills": 0.85, "plains": 1.0,

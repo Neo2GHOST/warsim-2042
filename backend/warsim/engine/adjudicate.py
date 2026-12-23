@@ -11,6 +11,7 @@ import h3
 
 from ..core.schemas import Entity, LatLon, Marker, WorldState  # noqa: F401
 from ..core.world import WorldBase, destination, haversine_km
+from .disasters import OF_MARKER, start_repair
 from .movement import advance
 from .rules import BASES, COVERT, DEEP_RANGE, DEFENSE, FIRE_RANGE, SMALL_FLOOR, SPEED, at_war, combat_power, unit_type
 
@@ -129,9 +130,16 @@ def execute_movement(c: Ctx, orders: list[dict]) -> list[dict]:
             t = unit_type(u, c.st)
             if u.base or SPEED.get(t) == 0:
                 continue
-            pos, path, _ = advance(c.world, c.st.terrain, (u.position.lat, u.position.lon), goal, t, budget_km(c, u))
+            reach = budget_km(c, u)
+            pos, path, _ = advance(c.world, c.st.terrain, (u.position.lat, u.position.lon), goal, t, reach)
             if pos != (u.position.lat, u.position.lon):
                 _set_pos(c, u, pos[0], pos[1], path)
+            # in a turn of several days the attacker follows an enemy who has moved a little
+            if (c.st.extended and c.days >= 2 and typ == "attack" and target_unit and target_unit.activity != "destroyed" and not target_unit.base
+                    and CONTACT_KM < _dist(u, target_unit) <= 10 + 4 * min(c.days, 7) and haversine_km(*pos, *goal) < 2):
+                pos, path, _ = advance(c.world, c.st.terrain, pos, (target_unit.position.lat, target_unit.position.lon), t, reach * 0.5)
+                if _dist(u, target_unit) > haversine_km(*pos, target_unit.position.lat, target_unit.position.lon):
+                    _set_pos(c, u, pos[0], pos[1], path)
             u.activity = "attacking" if typ == "attack" else "moving"
             u.destination = LatLon(lat=round(goal[0], 4), lon=round(goal[1], 4))
             if typ == "attack" and target_unit and _dist(u, target_unit) <= CONTACT_KM:
@@ -455,7 +463,11 @@ def apply_events(c: Ctx, events: list[dict], phase: str) -> list[dict]:
                     e.strength.supply_days = max(0.0, e.strength.supply_days + eff["faction_supply_days"])
         if eff.get("objective_status") and ev.get("objective") in c.st.objectives:
             c.st.objectives[ev["objective"]].status = eff["objective_status"]
-        c.marker(ev["marker"], ev["label"], ev["lat"], ev["lon"], faction=ev.get("faction"), significance=0.3,
+            start_repair(c.st.objectives[ev["objective"]])
+        if ev["marker"] in OF_MARKER and not ev.get("severity"):   # events of the table have no severity of their own
+            ev["severity"] = c.rng.choices(["low", "medium", "high"], (0.5, 0.35, 0.15))[0]
+        c.marker(ev["marker"], ev["label"], ev["lat"], ev["lon"], faction=ev.get("faction"),
+                 significance={"medium": 0.5, "high": 0.8}.get(ev.get("severity"), 0.3),
                  description=ev.get("text", ""), casualties=ev.get("casualties", {}),
                  visible_to_public=ev["marker"] in ("political", "fire") or ev.get("author") == "ai")
         applied.append(ev)

@@ -203,6 +203,8 @@ def apply_ops(state: WorldState, ops: list, world: WorldBase, *, strict: bool = 
             elif isinstance(op, RemoveMarker):
                 if st.markers.pop(op.id, None) is None:
                     errors.append(f"op {i}: unknown marker {op.id}")
+                elif op.reason != "faded":
+                    st.hazards.pop(f"hz-{op.id}", None)
 
             elif isinstance(op, SetObjective):
                 o = st.objectives.get(op.id)

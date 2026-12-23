@@ -100,10 +100,10 @@ def test_leaders_and_warheads_only_under_pressure(world, state):
     head = contact(state, "DNU", "EDR-DIR").id
     assert head not in T.options(world, state, "DNU", u, known)["strike"]
     assert T.may_use(state, "DNU") == []
-    state.pressure["DNU"]["level"] = 2
+    state.pressure["DNU"].update(level=2, losses=0.2)
     assert head in T.options(world, state, "DNU", u, known)["strike"]
     assert T.may_use(state, "DNU") == ["biological"]
-    state.pressure["DNU"]["level"] = 3
+    state.pressure["DNU"].update(level=3, losses=0.4)
     assert set(T.may_use(state, "DNU")) == {"nuclear", "biological"}
 
 
@@ -123,7 +123,7 @@ def test_nuclear_strike_costs_the_world(world, state):
     c = ctx(world, state)
     S.execute(c, [o])   # not desperate enough: an ordinary warhead is used
     assert state.arsenal["EDR"]["nuclear"] == 2 and not [m for m in state.markers.values() if m.type == "nuclear_strike"]
-    state.pressure["EDR"]["level"] = 3
+    state.pressure["EDR"].update(level=3, losses=0.5)
     before = dict(state.influence["VIS"])
     S.execute(c, [o])
     assert state.arsenal["EDR"]["nuclear"] == 1 and [m for m in state.markers.values() if m.type == "nuclear_strike"]

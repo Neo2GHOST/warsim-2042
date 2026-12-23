@@ -8,7 +8,7 @@ from ..core.schemas import Entity, WorldState
 from ..core.world import WorldBase, haversine_km
 from .rules import BASES, COMBAT_TYPES, FIRE_RANGE, enemies_of, unit_type
 from .information import rule_items
-from .total_war import enemy_places, level, rule_order
+from .total_war import enemy_places, level, march_goals, rule_order
 
 # how often a fit manoeuvre unit attacks when an enemy is close (per day)
 AGGRESSION = {"EDR": 0.35, "DNU": 0.22}
@@ -80,6 +80,14 @@ def faction_orders(world: WorldBase, state: WorldState, faction: str, rng: rando
         if x:
             add(u, x.pop("type"), x.pop("objective"), x.pop("target"), **x)
             continue
+        if u.base:
+            add(u, "hold", "Wait in reserve", None)
+            continue
+        if state.extended and t in COMBAT_TYPES and u.strength.supply_days >= 3 and u.strength.morale > 0.3 and (level(state, faction) or rng.random() < 0.4):
+            goals = march_goals(world, state, faction, u, {k.id: k for k in foes}, places)
+            if goals:
+                add(u, "move", "March to the front", {"anchor": goals[0]})
+                continue
         if not foes:
             add(u, "hold", "Hold current positions", None)
             continue

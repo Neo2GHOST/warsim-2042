@@ -32,7 +32,7 @@ THEMES = {
     "old_munitions": "an old unexploded munition or an abandoned minefield",
     "sky": "something in the sky: an aurora, a falling satellite, a lost balloon",
 }
-EVENT_MARKERS = ["accident", "fire", "explosion", "epidemic", "contamination", "refugees", "political", "weather",
+EVENT_MARKERS = ["accident", "fire", "explosion", "epidemic", "contamination", "flood", "refugees", "political", "weather",
                  "civilian_casualties", "other"]
 SEVERITY = ["low", "medium", "high"]
 EFFECTS = ["none", "vehicles_lost", "sickness", "desertion", "morale_drop", "morale_rise", "supply_loss", "supply_gain",
@@ -78,6 +78,7 @@ def draw_slots(world: WorldBase, state: WorldState, days: float, rng: random.Ran
         slots.append({
             "id": f"EV{i + 1}", "theme": theme, "places": [p["name"] for p in near],
             "units": around, "must_affect": bool(around) and rng.random() < 0.6,
+            "severity": rng.choices(SEVERITY, (0.4, 0.42, 0.18))[0],
             "objectives": [o.id for o in state.objectives.values() if km(centre, o) <= 40 and o.status == "intact"],
         })
     return slots

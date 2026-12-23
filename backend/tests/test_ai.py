@@ -70,7 +70,7 @@ def test_agents_orders_world_minor_states_and_fallback(monkeypatch, start):
         if role == "world.events":
             return {k: {"title": "Wolves", "description": "Wolves near the camp.", "place": s["properties"]["place"]["enum"][0],
                         "marker": "other", "affected_unit": s["properties"]["affected_unit"]["enum"][-1], "effect": "morale_drop",
-                        "severity": "high", "affected_objective": "", "civilian_casualties": 5000} for k, s in schema["properties"].items()}
+                        "severity": s["properties"]["severity"]["enum"][0], "affected_objective": "", "civilian_casualties": 5000} for k, s in schema["properties"].items()}
         if role == "faction.minor":
             return {"intent": "profit", "actions": [{"type": "aid", "toward": "DNU", "description": "Medicine."}],
                     "public_statement": "We are neutral.", "notebook_update": f"plan of {faction}"}
