@@ -17,7 +17,7 @@ from .world import WorldBase, haversine_km, interpolate
 
 # Maximum movement in km per day (road-assisted, good weather). Refined by terrain in M2.
 SPEED_KM_DAY = {
-    "unit": 35, "detachment": 50, "person": 400, "convoy": 150, "ship": 450, "air_group": 2000,
+    "unit": 55, "detachment": 50, "person": 400, "convoy": 150, "ship": 450, "air_group": 2000,
     "drone_group": 600, "civilian_group": 25, "base": 0,
 }
 WATER_KINDS = {"ship", "air_group", "drone_group", "person"}   # may be over water

@@ -12,7 +12,7 @@ from ..core.schemas import (AddMarker, CreateEntity, MARKER_TTL, MoveEntity, Rem
                             UpdateEntity, WorldState)
 from ..core.world import WorldBase
 from . import adjudicate as A
-from . import census, disasters, reserves
+from . import census, disasters, logistics, reserves
 from . import information as I
 from . import special as S
 from . import total_war as T
@@ -68,6 +68,8 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     start = parse_date(state.date)
     end = start + dt.timedelta(days=days)
     st = state.model_copy(deep=True)
+    if st.extended:
+        logistics.prepare(st)   # campaigns from older versions and states that enter the war
     weather = draw_weather(table, state.date, rng)
     c = A.Ctx(world=world, st=st, rng=rng, days=days, step_no=step_no, date=fmt_date(end), weather=weather)
 
@@ -113,6 +115,7 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
     attacks = A.execute_movement(c, all_orders)
     if st.extended:
         T.move_neighbours(c)
+        logistics.run(c, all_orders)
     A.execute_fires(c, all_orders)
     flights = S.execute(c, all_orders)
     A.execute_attacks(c, attacks)
@@ -129,14 +132,19 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
             st.entities.pop(eid, None)   # a covert group leaves no wreck on the map
         S.upkeep(c)
         reserves.upkeep(c)
+        logistics.upkeep(c)
         disasters.upkeep(c)
-        c.key_moments += T.update_pressure(st)
+        c.key_moments += T.update_pressure(st, c.world)
         S.capitulation(c, orders)
     _objective_changes(c, state)
     if st.extended:
         census.upkeep(c, state)
     _prune_markers(c, end)
 
+    if st.extended:
+        for eid, way in c.tracks.items():   # the whole way of the turn, so that the map operation checks the real road
+            if eid in st.entities:
+                st.entities[eid].path = way[-200:]
     ops = diff_ops(state, c.st)
     res = apply_ops(state, ops, world, strict=True, step_days=days)
     warnings = list(c.warnings)
@@ -161,6 +169,8 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
         if od.get("notebook_update"):
             res_state.notebooks[f] = od["notebook_update"]
         messages += od.get("communications", [])
+        if st.extended and od.get("war_decision") == "demand_surrender":
+            messages += [{"from": f, "to": e, "channel": "ultimatum", "text": f"{st.factions[f].name} demands your surrender."} for e in sorted(T.enemies_of(st, f))]
     if st.extended:
         messages += informed
     for f, d in minors.items():
@@ -171,8 +181,11 @@ def run_step(world: WorldBase, state: WorldState, step_no: int, days: float, see
                                                       for e in applied_events if e.get("theme")])[-20:]
 
     # P6 observations and knowledge, P7 intelligence reports
+    for f, cid in c.forget:
+        res_state.knowledge.get(f, {}).pop(cid, None)
+    searching = {f for f, od in orders.items() if "find_command" in (od.get("main_effort"), od.get("supporting_effort"))}
     obs_log = observe(world, res_state, res_state.date, days, weather["type"], random.Random(seed ^ 0x9E3779),
-                      engaged_pairs(c.outcomes), flights=flights)
+                      engaged_pairs(c.outcomes), flights=flights, searching=searching)
     if st.extended:
         I.plant(world, res_state, orders, random.Random(seed ^ 0x1F0))
     for f in obs_log:
@@ -244,7 +257,7 @@ def diff_ops(a: WorldState, b: WorldState) -> list:
             ops.append(MoveEntity(op="move_entity", id=eid, position=e.position, path=e.path, activity=e.activity,
                                   destination=e.destination))
         fields = {}
-        for k in ("activity", "near_anchor", "strength", "destination", "faction", "name", "parent", "base", "ammo", "task", "unit_type"):
+        for k in ("activity", "near_anchor", "strength", "destination", "faction", "name", "parent", "base", "ammo", "cargo", "task", "unit_type"):
             nv, ov = getattr(e, k), getattr(old, k)
             if nv != ov:
                 fields[k] = nv.model_dump() if hasattr(nv, "model_dump") else nv
@@ -291,7 +304,7 @@ def write_chronicle(world: WorldBase, before: WorldState, after: WorldState, c: 
     sk = [o for o in c.outcomes if o["type"] == "skirmish"]
     if sk:
         lines.append(f"{len(sk)} minor exchanges of fire along the line of contact.")
-    lines += [o["text"] for o in c.outcomes if o["type"] in ("special", "neighbour", "disaster") and o["result"] not in ("secret", "miss", "empty_position", "ongoing", "replacements")]
+    lines += [o["text"] for o in c.outcomes if o["type"] in ("special", "neighbour", "disaster") and o["result"] not in ("secret", "miss", "empty_position", "ongoing", "replacements", "on_the_way", "no_source")]
     for ev in events:
         lines.append(ev.get("text", ev["label"]))
     for f, od in orders.items():

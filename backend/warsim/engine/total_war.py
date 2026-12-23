@@ -9,9 +9,12 @@ import h3
 
 from ..core.schemas import Entity, Objective, WorldState
 from ..core.world import WorldBase, haversine_km
+from . import logistics as L
 from .rules import AIRCRAFT, BASES, COMBAT_TYPES, COVERT, DEEP_RANGE, RECON_RANGE, enemies_of, unit_type
 
-LEVELS = (0.12, 0.25, 0.42)        # pressure score where the levels 1, 2 and 3 begin
+LEVELS = (0.12, 0.28, 0.5)         # pressure score where the levels 1, 2 and 3 begin
+LAST_LEVEL_LOSSES = 0.25           # nobody fights for survival while three quarters of the army still stand, unless the capital fell
+LEAD = 0.1                         # lead in losses from which a side that also holds the ground is winning
 LEVEL_NAMES = ["steady", "hard pressed", "desperate", "fighting for survival"]
 COVERT_LEVEL, DECAPITATE_LEVEL, BIO_LEVEL, NUCLEAR_LEVEL = 1, 2, 2, 3
 MAX_COLLABORATORS, MAX_SABOTEURS = 4, 3
@@ -53,6 +56,8 @@ EFFORTS = {
     "strike_rear": "aircraft, missiles and UAVs hit bases, power, fuel and railways behind the front",
     "sabotage_and_recruit": "headquarters sends sabotage teams or wins over civilians on enemy territory; covert groups act",
     "eliminate_command": "missiles, aircraft and covert groups hit the enemy high command and head of state",
+    "find_command": "nobody knows where the enemy high command and head of state are now: reconnaissance flights over the capital, radio "
+                    "intercepts and covert groups look for them, so that they can be hit later",
 }
 EFFORTS_BY_LEVEL = {
     "defender": [["hold_the_line", "counterattack", "strike_rear"],
@@ -72,7 +77,13 @@ def efforts(st: WorldState, f: str) -> list[str]:
     """What the leader can choose as main and supporting effort. The harder pressed, the harsher."""
     if not enemies_of(st, f):
         return ["hold_the_line"]
-    return EFFORTS_BY_LEVEL[st.factions[f].war_role or "ally"][level(st, f)]
+    rows = EFFORTS_BY_LEVEL[st.factions[f].war_role or "ally"][level(st, f)]
+    return rows if command_known(st, f) else ["find_command" if x == "eliminate_command" else x for x in rows]
+
+
+def command_known(st: WorldState, f: str) -> bool:
+    foes = enemies_of(st, f)
+    return any(k.faction in foes and k.confidence >= 0.2 and (k.echelon == "command" or is_head(st, k)) for k in st.knowledge.get(f, {}).values())
 
 
 def narrow(st: WorldState, u: Entity, o: dict, known: dict, chosen: set[str]) -> None:
@@ -84,6 +95,9 @@ def narrow(st: WorldState, u: Entity, o: dict, known: dict, chosen: set[str]) ->
         top = [i for i in o["sabotage"] if known[i].kind == "person" or known[i].echelon == "command"]
         if top:
             o.update(stay=["hide"], sabotage=top, sabotage_objective=[])
+    if "find_command" in chosen and o["recon"]:
+        seats = [st.factions[x].capital for x in enemies_of(st, u.faction)]
+        o.update(stay=[], recon=[p for p in o["recon"] if p in seats] or o["recon"])
     if "sabotage_and_recruit" in chosen:
         if o["recruit"] or o["send_team"]:
             o.update(stay=[], march=False, move=[])
@@ -126,12 +140,29 @@ def set_up(st: WorldState, start: dict) -> None:
     st.extended = True
     st.arsenal = {f: dict(a) for f, a in (start.get("arsenal") or {}).items()}
     st.influence = {f: dict(a) for f, a in (start.get("influence") or {}).items()}
+    L.prepare(st)
     for f in st.factions.values():
         if f.war_role:
             start_war(st, f.id)
 
 
-def update_pressure(st: WorldState) -> list[str]:
+def _ahead(st: WorldState, f: str, losses: float, ground: int) -> bool:
+    theirs = [max(0.0, 1 - _tally(st, e)["personnel"] / max(1, st.baseline[e]["personnel"])) for e in enemies_of(st, f) if e in st.baseline]
+    return bool(theirs) and ground >= 0 and min(theirs) - losses >= LEAD
+
+
+def winning(st: WorldState, f: str) -> bool:
+    """The side holds its ground and has lost clearly less than its enemies."""
+    p = st.pressure.get(f)
+    return bool(p) and _ahead(st, f, p.get("losses", 0), p.get("ground", 0))
+
+
+def _capital_lost(world: WorldBase, st: WorldState, f: str) -> bool:
+    p = world.by_name.get((st.factions[f].capital or "").lower())
+    return bool(p) and st.owner.get(world.cell_of(p["lat"], p["lon"])) in enemies_of(st, f)
+
+
+def update_pressure(st: WorldState, world: WorldBase | None = None) -> list[str]:
     """How hard pressed every side is. Returns lines for sides whose level went up."""
     from .step import parse_date
     news = []
@@ -146,11 +177,17 @@ def update_pressure(st: WorldState) -> list[str]:
         if fac.war_role == "attacker":   # an attacker is pressed by failure too
             score += 0.0 if ground >= 5 or days < 14 else min(0.2, 0.1 + 0.1 * (days - 14) / 60)
         else:
-            score += min(0.3, max(0, -ground) / 60)
+            score += min(0.2, max(0, -ground) / 100)
+        score -= min(0.12, max(0, ground) / 200)   # ground won is a relief
+        if _ahead(st, f, losses, ground):
+            score -= 0.08
         dead = [e for e in st.entities.values() if e.faction == f and e.activity == "destroyed"]
         score += 0.1 * min(2, sum(1 for e in dead if e.role in HEAD_ROLES or is_command(e, st)))
         was = old.get("level", 0)
         level = sum(score >= x - (0.05 if i < was else 0) for i, x in enumerate(LEVELS))   # it takes real relief to calm down
+        capital = _capital_lost(world, st, f) if world else False
+        if level == 3 and losses < LAST_LEVEL_LOSSES and not capital:
+            level = 2
         if level > was:
             news.append(f"{fac.name} is now {LEVEL_NAMES[level]}")
         st.pressure[f] = {"level": level, "score": round(score, 3), "losses": round(losses, 3), "ground": ground}
@@ -162,11 +199,11 @@ def level(st: WorldState, f: str) -> int:
 
 
 def may_use(st: WorldState, f: str) -> list[str]:
-    """Warheads the leader may release now: under heavy pressure, or in answer to the same weapon."""
+    """Warheads the leader may release now: under heavy pressure and not while winning, or in answer to the same weapon."""
     hit_by = {i["kind"] for i in st.incidents if i["against"] == f}
-    have, lost = st.arsenal.get(f, {}), st.pressure.get(f, {}).get("losses", 0)
+    have, lost, wins = st.arsenal.get(f, {}), st.pressure.get(f, {}).get("losses", 0), winning(st, f)
     return [k for k, lv, least in (("biological", BIO_LEVEL, 0.15), ("nuclear", NUCLEAR_LEVEL, 0.3))
-            if have.get(k, 0) > 0 and (level(st, f) >= lv and lost >= least or k in hit_by)]
+            if have.get(k, 0) > 0 and (level(st, f) >= lv and lost >= least and not wins or k in hit_by)]
 
 
 def last_resort(st: WorldState, f: str) -> list[str]:
@@ -242,14 +279,16 @@ def options(world: WorldBase, st: WorldState, f: str, u: Entity, known: dict, pl
             d = _km(u, k)
             person, hq = k.kind == "person" and is_head(st, k), k.unit_type == "hq" or k.echelon == "command"
             still = person or hq or k.unit_type in BASES
-            if not still and k.error_km > 20:   # an old report of a unit that moves is not worth a missile
+            if not still and k.error_km > 14:   # an old report of a unit that moves is not worth a missile
+                continue
+            if k.unit_type == "supply" and t.startswith("missile"):   # a column on the road is a target for aircraft
                 continue
             cell = world.cell_of(k.position.lat, k.position.lon)
             if all(st.owner.get(x) == f for x in h3.grid_disk(cell, 3)):   # deep in the own country: false reports and saboteurs, not for missiles
                 continue
             if d > rng_km or (k.kind == "person" and not person) or (person and lv < DECAPITATE_LEVEL) or k.confidence < 0.2:
                 continue
-            first = 0 if (person or k.echelon == "command") and lv >= DECAPITATE_LEVEL else 1 if k.unit_type in BASES else 2 if hq else 3
+            first = 0 if (person or k.echelon == "command") and lv >= DECAPITATE_LEVEL else 1 if k.unit_type in BASES else 2 if hq or k.unit_type == "supply" else 3
             rows.append((first, d, k.id))
         return [i for _, _, i in sorted(rows)[:10]]
 
@@ -542,8 +581,7 @@ def reasons_to_capitulate(world: WorldBase, st: WorldState, f: str) -> list[str]
     if level(st, f) < 3 or losses < 0.5 or not enemies_of(st, f):
         return []
     out = [f"{losses:.0%} of the troops are lost"] if losses >= 0.7 else []
-    capital = world.by_name.get((st.factions[f].capital or "").lower())
-    if capital and st.owner.get(world.cell_of(capital["lat"], capital["lon"])) in enemies_of(st, f):
+    if _capital_lost(world, st, f):
         out.append("the capital is in enemy hands")
     if any(e.faction == f and e.role in HEAD_ROLES for e in st.entities.values()) and not head_of_state(st, f):
         out.append("the head of state is dead")
@@ -589,6 +627,13 @@ def briefing_block(world: WorldBase, st: WorldState, f: str) -> str:
     allowed = may_use(st, f)
     lines.append(f"WARHEADS LEFT: {left}. You may release now: {', '.join(allowed) or 'none, you are not desperate enough'}."
                  + (" Their use turns every other state against you and invites the same in return, but it can save a war that is being lost." if allowed else ""))
+    if winning(st, f):
+        lines.append("You are winning: you lost clearly less than the enemy and hold your ground. Press on and finish the enemy with your army.")
+    supply = L.block(world, st, f)
+    if supply:
+        lines.append(supply)
+    if why and any(m.get("to") == f and m.get("channel") == "ultimatum" and m.get("date") == st.date for m in st.messages):
+        lines.append("The enemy demands your surrender. Weigh whether more sacrifice still makes sense.")
     if last_resort(st, f):
         lines.append("WAR COUNCIL: your generals see no other way to stop the defeat and demand the release now. You have agreed; choose which weapon.")
     rows = []

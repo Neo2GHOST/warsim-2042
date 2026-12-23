@@ -436,6 +436,7 @@ export default function MapView(p: Props) {
           `<b>${esc(e.name)}</b><br>${esc(state.factions[e.faction]?.name ?? e.faction)} · ${esc(e.echelon)} · ${esc(e.activity)}`
           + `<br>${esc(e.near_anchor ?? "")}` + (e.kind !== "person" ? `<br>${e.strength.personnel} pers · ${e.strength.vehicles} veh · morale ${Math.round(e.strength.morale * 100)}%` : `<br>${esc(e.role ?? "")}`)
           + (e.ammo != null ? `<br>${e.ammo} ready` : "")
+          + (e.cargo != null ? `<br>supplies ${Math.round(e.cargo)}` : e.kind === "unit" && state.extended ? `<br>supplies for ${Math.round(e.strength.supply_days)} days` : "")
           + Object.values(state.entities).filter((x) => x.base === e.id && x.activity !== "destroyed").map((x) =>
             `<br>⌂ ${esc(x.name)} (${x.strength.personnel}${x.ammo != null ? `, ${x.ammo} ready` : ""})`).join("")));
         el.addEventListener("mouseleave", hideTooltip);

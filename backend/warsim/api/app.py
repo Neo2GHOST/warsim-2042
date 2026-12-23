@@ -244,6 +244,10 @@ def _strip(od: dict) -> dict:
     return {k: v for k, v in od.items() if k not in ("edited", "author")}
 
 
+ORDER_TYPES = ("hold", "defend", "move", "attack", "strike", "resupply", "fetch_supply", "supply", "load", "recon", "patrol", "sabotage", "hide",
+               "recruit", "send_team", "rebase")
+
+
 def _check_orders(data) -> None:
     if not isinstance(data, dict):
         raise HTTPException(400, "orders must be an object: faction -> {orders: [...]}")
@@ -251,8 +255,8 @@ def _check_orders(data) -> None:
         if not isinstance(od, dict) or not isinstance(od.get("orders"), list):
             raise HTTPException(400, f"{f}: missing orders list")
         for o in od["orders"]:
-            if not isinstance(o, dict) or not o.get("recipients") or o.get("type") not in ("hold", "defend", "move", "attack", "strike", "resupply"):
-                raise HTTPException(400, f"{f}: each order needs recipients and a type (hold, defend, move, attack, strike, resupply)")
+            if not isinstance(o, dict) or not o.get("recipients") or o.get("type") not in ORDER_TYPES:
+                raise HTTPException(400, f"{f}: each order needs recipients and a type ({', '.join(ORDER_TYPES)})")
             if o.get("target"):
                 try:
                     get_world().resolve(o["target"])

@@ -43,6 +43,7 @@ function EntityForm({ state, id, onOps, onFly }: { state: WorldState; id: string
       <div className="kv">{e.near_anchor} <span className="muted">({e.position.lat.toFixed(4)}, {e.position.lon.toFixed(4)})</span></div>
       {e.base && <div className="kv">stationed in <b>{state.entities[e.base]?.name ?? e.base}</b></div>}
       {e.ammo != null && <div className="kv">missiles or sorties ready: {e.ammo}</div>}
+      {e.cargo != null && <div className="kv" title="1 = what one brigade uses in a day">supplies {e.kind === "convoy" ? "loaded" : "in stock"}: {Math.round(e.cargo)}</div>}
       {guests.length > 0 && <div className="kv">stationed here:<ul>{guests.map((g) => (
         <li key={g.id}>{g.name} · {UNIT_TYPE_LABEL[unitTypeOf(g, state.factions)]} · {g.strength.personnel} pers · {g.strength.vehicles} veh{g.ammo != null ? ` · ${g.ammo} ready` : ""}</li>))}</ul></div>}
       {e.parent && <div className="kv muted">parent: {e.parent}</div>}

@@ -15,7 +15,7 @@ export type Entity = {
   path: [number, number][]; destination?: LatLon | null; activity: string; strength: Strength;
   role?: string | null; significant: boolean; task?: string | null; merge_into?: string | null;
   off_map_region?: string | null; notes: string;
-  base?: string | null; ammo?: number | null;   // total war rules
+  base?: string | null; ammo?: number | null; cargo?: number | null;   // total war rules
 };
 
 export type Marker = {

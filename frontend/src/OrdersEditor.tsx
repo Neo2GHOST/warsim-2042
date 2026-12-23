@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { WorldState } from "./types";
 
 const TYPES = ["hold", "defend", "move", "attack", "strike", "resupply"];
-const SPECIAL = ["recon", "patrol", "sabotage", "hide", "recruit", "send_team", "rebase"];   // total war rules
+const SPECIAL = ["supply", "load", "fetch_supply", "recon", "patrol", "sabotage", "hide", "recruit", "send_team", "rebase"];   // total war rules
 const DIRS = new Set(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]);
 
 export function fmtTarget(o: any): string {
@@ -51,7 +51,9 @@ export default function OrdersEditor({ faction, od, state, onSave, onCancel }: {
       const goal = r.target.trim();
       const site = state.objectives[goal] ? goal : undefined;
       const base = r.type === "rebase" ? goal : undefined;
-      const p = site || base ? { target: null, target_unit: null } : parseTarget(r.target);
+      const own = r.type === "supply" ? goal : undefined;
+      if (own !== undefined && state.entities[own]?.faction !== faction) { setError(`${r.unit}: supply needs the id of a unit of this side`); return; }
+      const p = own ? { target: null, target_unit: own } : site || base ? { target: null, target_unit: null } : parseTarget(r.target);
       if (typeof p === "string") { setError(`${r.unit}: ${p}`); return; }
       if ((r.type === "move") && !p.target) { setError(`${r.unit}: a move needs a target place`); return; }
       if ((r.type === "attack" || r.type === "strike") && !site && !p.target_unit && !p.target) { setError(`${r.unit}: ${r.type} needs a contact (C-xxxx) or a place`); return; }
@@ -79,8 +81,10 @@ export default function OrdersEditor({ faction, od, state, onSave, onCancel }: {
       <datalist id={`contacts-${faction}`}>
         {contacts.map((k) => <option key={k.id} value={k.id}>{k.name} (confidence {Math.round(k.confidence * 100)}%)</option>)}
         {state.extended && Object.values(state.objectives).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+        {state.extended && units.filter((u) => u.kind === "unit" && !u.base).map((u) => <option key={u.id} value={u.id}>{u.name} (own unit, for supply)</option>)}
       </datalist>
-      <p className="muted small">Target: a place name (optionally “, NE 5” = 5 km north-east of it), coordinates “lat, lon”, or a contact id of this side (C-xxxx). Contacts listed are those known at the end of this step.</p>
+      <p className="muted small">Target: a place name (optionally “, NE 5” = 5 km north-east of it), coordinates “lat, lon”, or a contact id of this side (C-xxxx). Contacts listed are those known at the end of this step.
+        {state.extended && " A convoy with the order supply needs the id of an own unit; load sends it back to a depot. fetch_supply sends a unit to the nearest supplies."}</p>
       {error && <p className="bad">{error}</p>}
       <div className="row"><button className="active" onClick={save}>Save orders</button><button onClick={onCancel}>Cancel</button></div>
     </div>

@@ -32,6 +32,7 @@ REPORT_RANGE_KM = 160      # observations reach the faction picture if an own HQ
 REPORT_P_PER_DAY = 0.3     # chance per day that a unit near the front is reported by informants or long-range recon
 REPORT_RANGE_FRONT_KM = 120
 DECAY_PER_DAY = 0.12
+FIND_COMMAND, FIND_SEARCHING, FIND_COVERT, COVERT_EAR_KM = 0.12, 0.35, 0.15, 80   # chance per week to locate a hidden enemy command
 MAX_AGE_DAYS = 21
 
 
@@ -106,7 +107,7 @@ def _belief(t: Entity, st: WorldState, q: float, rng: random.Random, prev: Knowl
 
 def observe(world: WorldBase, st: WorldState, date: str, days: float, weather: str, rng: random.Random,
             engaged: list[tuple[str, str, float]] | None = None, initial: bool = False,
-            flights: list[dict] | None = None) -> dict:
+            flights: list[dict] | None = None, searching: set[str] = frozenset()) -> dict:
     """Update st.knowledge, st.known_markers in place. engaged: (observer entity, target entity, quality) pairs
     from combat this step. Returns a log of observations per faction (step artifact)."""
     log: dict[str, list[dict]] = {}
@@ -146,7 +147,7 @@ def observe(world: WorldBase, st: WorldState, date: str, days: float, weather: s
             for t in targets:
                 if haversine_km(t.position.lat, t.position.lon, *x["pos"]) > x["radius"]:
                     continue
-                p = 0.8 * (0.4 if t.kind == "person" else 0.15 if unit_type(t, st) in COVERT else 1.0) * WEATHER_SEE.get(weather_type, 1.0)
+                p = 0.8 * ((0.7 if f in searching else 0.4) if t.kind == "person" else 0.15 if unit_type(t, st) in COVERT else 1.0) * WEATHER_SEE.get(weather_type, 1.0)
                 q = rng.uniform(0.55, 0.9)
                 if rng.random() < p and (t.id not in best or q > best[t.id][0]):
                     best[t.id] = (q, x["method"], st.entities[x["by"]], True)
@@ -154,6 +155,15 @@ def observe(world: WorldBase, st: WorldState, date: str, days: float, weather: s
             for t in targets:
                 if t.faction in enemies_of(st, f) and (unit_type(t, st) in BASES or t.echelon == "command" or t.kind == "person"):
                     best[t.id] = (0.7, "report", obs[0], True)
+        if not initial and st.extended:   # radio intercepts and informants look for the enemy command wherever it is
+            ears = [o for o in st.entities.values() if o.faction == f and o.activity != "destroyed" and unit_type(o, st) in COVERT]
+            for t in targets:
+                if t.id in best or t.faction not in enemies_of(st, f) or not (t.echelon == "command" or t.kind == "person"):
+                    continue
+                p = (FIND_SEARCHING if f in searching else FIND_COMMAND) + FIND_COVERT * sum(
+                    haversine_km(o.position.lat, o.position.lon, t.position.lat, t.position.lon) <= COVERT_EAR_KM for o in ears)
+                if rng.random() < min(0.8, p) * min(days, 14) / 7:
+                    best[t.id] = (rng.uniform(0.4, 0.65), "report" if t.kind == "person" else "radio_intercept", obs[0], True)
         for a, b, q in engaged or []:
             if b in st.entities and st.entities[b].base in st.entities:   # the enemy traces an attack back to the base
                 b = st.entities[b].base

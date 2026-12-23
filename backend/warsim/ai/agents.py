@@ -16,6 +16,7 @@ from ..engine.adjudicate import GOD_LOSS, day_factor
 from ..engine.rules import COMBAT_TYPES, FIRE_RANGE, SPEED, enemies_of, unit_type
 from ..engine import disasters
 from ..engine import information as I
+from ..engine import logistics as L
 from ..engine import total_war as T
 from ..engine.world_events import ACTION_TYPES, EFFECTS, EVENT_MARKERS, SEVERITY, THEMES, draw_slots, pick_minors, to_event
 from . import prompts as P
@@ -50,10 +51,10 @@ NUM, INT = {"type": "number"}, {"type": "integer"}
 
 
 def leader_schema(others: list[str], warheads: list[str] | None = None, may_give_up: bool = False, efforts: list[str] | None = None,
-                  places: list[str] = (), insist: bool = False) -> dict:
+                  places: list[str] = (), insist: bool = False, supply: bool = False) -> dict:
     """warheads: total war rules, None on classic maps."""
     if warheads is not None:
-        return _obj(assessment=_s(""), main_effort=_enum(*efforts), supporting_effort=_enum(*efforts), directives=_arr(_s("")),
+        return _obj(assessment=_s(""), main_effort=_enum(*efforts), supporting_effort=_enum(*efforts), **({"supply_policy": _enum(*L.POLICIES)} if supply else {}), directives=_arr(_s("")),
                     information=_arr(_obj(to=_enum(I.ALL, *others), topic=_enum(*I.TOPICS), true={"type": "boolean"}, place=_enum("", *places), text=_s(""))),
                     diplomacy=_arr(_obj(to=_enum(*others), approach=_enum("message", "promise", "threat", "manipulate"), text=_s(""))),
                     war_decision=_enum("continue", "demand_surrender", *(["capitulate"] if may_give_up else [])),
@@ -83,6 +84,8 @@ def _special_kinds(o: dict) -> list[dict]:
     for t in ("recon", "recruit", "send_team"):
         if o.get(t):
             kinds.append(_obj(type=_enum(t), objective=aim, target_place=_enum(*o[t])))
+    if o.get("supply"):
+        kinds.append(_obj(type=_enum("supply"), objective=aim, target_unit=_enum(*o["supply"])))
     for t in ("strike", "sabotage"):
         if o.get(t + "_objective"):
             kinds.append(_obj(type=_enum(t), objective=aim, target_objective=_enum(*o[t + "_objective"])))
@@ -216,7 +219,7 @@ class AIAgents:
 
     @staticmethod
     def _options(world: WorldBase, state: WorldState, own: dict, known: dict, places: list[str], days: float,
-                 warhead: str | None = None, efforts: set[str] = frozenset()) -> tuple[dict[str, dict], str]:
+                 warhead: str | None = None, efforts: set[str] = frozenset(), policy: str = "staff_decides") -> tuple[dict[str, dict], str]:
         """What every unit can really do this turn, with distances worked out by code (models guess them badly)."""
         opts, rows = {}, []
         named = [p["name"] for p in AIAgents._named_places(world, own.values(), known.values())]
@@ -269,7 +272,14 @@ class AIAgents:
                     o.update(stay=[], move=goals)
                     can = "far from the front and needed there: must march"
             rows.append([u.id, ", ".join(f"{i} {d:.0f} km" for d, i in near[:3]) or "none", can,
-                         "SUPPLY CRITICAL" if u.strength.supply_days < SUPPLY_CRITICAL else "ok"])
+                         L.note(state, u) if state.extended else "SUPPLY CRITICAL" if u.strength.supply_days < SUPPLY_CRITICAL else "ok"])
+        if state.extended:
+            columns = L.narrow(state, own, opts, policy)
+            rows = [r for r in rows if r[0] not in {c[0] for c in columns}] + columns
+            for r in rows:   # the table must not offer what the policy has just ruled out
+                o = opts[r[0]]
+                if r[2].startswith("attack:") and not o["attack"]:
+                    r[2] = "no attack without supplies" + (f"; strike: {', '.join(o['strike'])}" if o["strike"] else "")
         return opts, _table(rows, ["unit", "nearest contacts", "possible", "supply"])
 
     def _situation(self, world: WorldBase, state: WorldState, f: str, prev_chronicle: str) -> tuple[str, dict, dict, list[str]]:
@@ -328,24 +338,25 @@ class AIAgents:
         role = P.LEADER.format(faction_name=fname) + (P.LEADER_TOTAL if total else "") + (f"\nYOUR STATE (briefing): {card}" if card else "")
         lead = call_json(self.cfg, "faction.leader", [static, campaign, role],
                          situation + stand + f"\n\nTASK: Give your directives for the next {days:g} day(s).", leader_schema(
-                             [x for x in state.factions if x != f], T.may_use(state, f) if total else None, bool(T.reasons_to_capitulate(world, state, f)), T.efforts(state, f), places[:40], total and bool(T.last_resort(state, f))),
+                             [x for x in state.factions if x != f], T.may_use(state, f) if total else None, bool(T.reasons_to_capitulate(world, state, f)), T.efforts(state, f), places[:40], total and bool(T.last_resort(state, f)), total and bool(L.block(world, state, f))),
                          faction=f, log=self._log)
         directives = lead.data if lead.ok else {"assessment": "", "directives": ["Hold the line and keep forces supplied."],
                                                   "public_statements": [], "diplomacy": [], "notebook_update": ""}
         warhead = directives.get("release_warheads", "none")
         chosen = {directives.get(k) or T.efforts(state, f)[0] for k in ("main_effort", "supporting_effort")} if total else set()
-        options, option_table = self._options(world, state, own, known, places, days, warhead if warhead != "none" else None, chosen)
+        policy = directives.get("supply_policy") or "staff_decides"
+        options, option_table = self._options(world, state, own, known, places, days, warhead if warhead != "none" else None, chosen, policy)
         fit = [i for i, u in own.items() if options[i]["attack"] and u.strength.morale > 0.45 and u.strength.fatigue < 0.6
-               and u.strength.supply_days >= SUPPLY_CRITICAL] if chosen & T.GROUND_EFFORTS else []
+               and (u.strength.supply_days >= (L.LOW if total else SUPPLY_CRITICAL) or total and policy == "push_on")] if chosen & T.GROUND_EFFORTS else []
         for i in fit:   # an offensive is not a march: these units attack, or defend where the leader is less resolute
             options[i].update(move=[], stay=[] if "general_offensive" in chosen else ["defend"])
         ground = [f"{i} -> {options[i]['attack'][0]}" for i in fit]
         if total:
-            option_table += (f"\n\nMAIN EFFORT: {directives.get('main_effort')}. SUPPORTING EFFORT: {directives.get('supporting_effort')}."
+            option_table += (f"\n\nMAIN EFFORT: {directives.get('main_effort')}. SUPPORTING EFFORT: {directives.get('supporting_effort')}. SUPPLY POLICY: {policy} ({L.POLICIES[policy]})."
                              + (f"\nFIT TO ATTACK (unit -> nearest contact): {'; '.join(ground)}" if ground else ""))
         # units with nothing to decide (bases, leaders) get their order without asking
         idle = {i: o["stay"][0] for i, o in options.items() if total and len(o["stay"]) == 1 and not any(
-            o.get(k) for k in ("move", "attack", "strike", "strike_objective", "recon", "sabotage", "sabotage_objective", "recruit", "send_team", "rebase"))}
+            o.get(k) for k in ("move", "attack", "strike", "strike_objective", "recon", "sabotage", "sabotage_objective", "recruit", "send_team", "rebase", "supply"))}
         options = {i: o for i, o in options.items() if i not in idle}
         staff_task = (situation + "\n\nLEADER'S DIRECTIVES:\n" + json.dumps(
             {k: directives.get(k) for k in ("assessment", "directives")}, ensure_ascii=False)
@@ -359,7 +370,9 @@ class AIAgents:
         orders, n = [], 0
         for uid, o in [*staff.data["orders"].items(), *((i, {"type": s, "objective": "Stay in place"}) for i, s in idle.items())]:
             target, tid = None, o.get("target_unit")
-            if tid:   # a contact: aim at its believed position
+            if o["type"] == "supply":   # a unit of the own side
+                target = None
+            elif tid:   # a contact: aim at its believed position
                 target = {"lat": known[tid].position.lat, "lon": known[tid].position.lon}
             elif o.get("target_place"):
                 target = {"anchor": o["target_place"]}
@@ -386,7 +399,7 @@ class AIAgents:
                                       for s in directives.get("public_statements", [])][:2],
                 **({"information": I.items({"faction": f, "information": directives.get("information", [])})} if total else {}),
                 "directives": directives.get("directives", []), "assessment": directives.get("assessment", ""),
-                **({k: directives.get(k) for k in ("main_effort", "supporting_effort")} if total else {}),
+                **({k: directives.get(k) for k in ("main_effort", "supporting_effort", "supply_policy") if directives.get(k)} if total else {}),
                 "intel_requests": [], "notebook_update": directives.get("notebook_update", "")[:1500],
                 "author": f"ai ({staff.model})"}
 
@@ -602,7 +615,7 @@ class AIAgents:
     def chronicle(self, c, events: list[dict], orders: dict) -> dict | None:
         self.phase("P8 chronicler")
         outs = [f"- {o['type']}: {o['text']}" for o in c.outcomes if o["type"] in ("battle", "strike", "sector", "friction", "skirmish", "diplomacy", "special", "neighbour", "disaster")
-                and o["result"] not in ("secret", "ongoing", "replacements")]
+                and o["result"] not in ("secret", "ongoing", "replacements", "on_the_way", "no_source")]
         evs = [f"- {e.get('text', e['label'])}" for e in events]
         stmts = [f"- {od['faction']} ({s['medium']}): {s['text']}" for od in orders.values() for s in od.get("public_statements", [])]
         stmts += [f"- {f} (public claim, not verified): {i['text']}" for f, od in orders.items() for i in od.get("information", []) if i["to"] == I.ALL]

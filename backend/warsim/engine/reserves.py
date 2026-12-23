@@ -106,9 +106,18 @@ def upkeep(c) -> None:
                 _out(c, "replacements", [u, d], f"{d.name} sent {n} replacements to {u.name}.", moved={d.id: n})
 
 
-def no_army(st: WorldState, f: str) -> bool:
-    """Bases, aircraft and staffs alone cannot hold a country."""
-    base = st.baseline.get(f, {}).get("personnel", 0)
-    army = sum(e.strength.personnel for e in st.entities.values() if e.faction == f and e.activity != "destroyed" and e.kind == "unit"
+REMNANT, BEATEN = 0.11, 0.17       # shares of the troops at the start of the war that still fight on the ground
+
+
+def army(st: WorldState, f: str) -> int:
+    return sum(e.strength.personnel for e in st.entities.values() if e.faction == f and e.activity != "destroyed" and e.kind == "unit" and not e.off_map_region
                and unit_type(e, st) in COMBAT_TYPES | set(FIRE_RANGE))
-    return base > 0 and T.level(st, f) == 3 and army < 0.06 * base
+
+
+def no_army(st: WorldState, f: str) -> bool:
+    """Bases, aircraft and staffs alone cannot hold a country: a remnant, or a small rest that faces an enemy more than twice as strong, collapses."""
+    base = st.baseline.get(f, {}).get("personnel", 0)
+    if base <= 0 or T.level(st, f) < 3:
+        return False
+    own, foe = army(st, f), max((army(st, e) for e in enemies_of(st, f)), default=0)
+    return own < REMNANT * base and foe > own or own < BEATEN * base and foe > 2.2 * own

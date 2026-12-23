@@ -14,6 +14,8 @@ Every step the code works out a level from 0 to 3 for each warring side.
 |---|---|---|---|
 | lost troops, lost ground (defender), an offensive that takes nothing (attacker), a lost high command or head of state | hard pressed | desperate | fighting for survival |
 
+Ground won and a clear lead in losses bring it down again. Level 3 needs a loss of at least a quarter of the troops, or of the capital.
+
 The level decides which **main effort** and **supporting effort** the leader can choose. The staff has to carry them out.
 
 | Level | Defender | Attacker |
@@ -22,6 +24,9 @@ The level decides which **main effort** and **supporting effort** the leader can
 | 1 | + sabotage and recruiting | + general offensive, sabotage and recruiting |
 | 2 | counterattack, sabotage and recruiting, **eliminate the enemy command and head of state** | general offensive, strike the rear, sabotage and recruiting, eliminate the enemy command |
 | 3 | the same, and all warheads | general offensive, sabotage and recruiting, eliminate the enemy command, and all warheads |
+
+The enemy command can be hit only when somebody knows where it is. Otherwise the effort is **find the enemy command**: flights over the
+capital, radio intercepts and covert groups look for it. A leader or a staff that was attacked moves, and has to be found again.
 
 ### When a side gives up
 
@@ -33,8 +38,8 @@ Nobody surrenders early. A side can capitulate only at level 3, after it has los
 - it was hit by nuclear weapons.
 
 With an AI leader the leader alone decides, and may fight on. Dice decide only for sides played by the rules; more reasons and an
-ultimatum raise the chance. A side that has lost 85% of its troops, or whose ground army is down to 6% of what it had, has no army left and
-capitulates in any case.
+ultimatum raise the chance. A side that has lost 85% of its troops, or whose ground army is a remnant (11% of the troops it started the war with, or 17% against an enemy more
+than twice as strong) capitulates in any case. An AI side that demands surrender sends an ultimatum, which the other leader reads.
 
 ### The final report
 
@@ -63,6 +68,21 @@ click the last day or its event in the timeline to open it again. **Continue the
 Sorties and missiles are limited and come back slowly. Air defence within 45 km of the target can stop an attack. Security
 forces hunt covert groups all the time.
 
+### Supply
+
+Every unit in the field lives from its own supplies, counted in days. A unit that holds uses half a day per day, an attack uses more for its
+first three days. On the ground of its own state most of that arrives by itself, more near a depot or in a town. On enemy ground nothing does.
+
+- **Depots** hold stock. It grows every week, more slowly when silos, refineries, railways, factories and ports are damaged. The railway evens it out
+  between the depots. A hit burns a part of it.
+- **Convoys** carry it to the troops: four columns for each side, about 400 km of road a week, less in mud, snow and disaster areas. One load feeds a full
+  brigade for about 40 days or fills up four or five units nearby.
+- **The command decides.** The leader sets the supply policy: the staff decides for each unit, convoys go to the front, units without supplies march back to
+  the depots, or push on without them. The staff then sends each convoy (`supply`, `load`) and each unit (`fetch_supply`, `resupply`).
+- **Weak points.** Enemy troops, partisans and saboteurs within 12 km of the road can ambush a column; own combat troops nearby halve the danger. Convoys can be
+  bombed and overrun, and the winner takes a part of the load, as in a captured depot. A lost column is replaced only after weeks, with people from a depot.
+- A unit without supplies fights at 60% and loses morale. It attacks only when the leader chose to push on.
+
 ### Reserves
 
 Nobody stays in the rear while the front breaks.
@@ -78,7 +98,7 @@ Units that wait inside a base or a headquarters have no icon of their own. Point
 ## Nuclear and biological weapons
 
 Each side has very few. The staff can use one only when the leader releases it, and the leader can do that only at level 3
-(biological: level 2) or after the enemy used the same kind, and only after real losses (15% of the troops, 30% for nuclear weapons). The worse the war goes, the more
+(biological: level 2) or after the enemy used the same kind, and only after real losses (15% of the troops, 30% for nuclear weapons). A side that is winning may not use them first. The worse the war goes, the more
 often the **war council** insists: then the leader only chooses which weapon. A warhead can be aimed only at enemy territory, never where it would hit the side's own troops.
 The effects are heavy losses in a large area, an area that stays dangerous for months or years and many civilian casualties. A disease can spread to
 another area. All neighbours turn against the side that used it.
@@ -139,8 +159,9 @@ Every neighbouring state has an attitude to each warring side, from -1 (hostile)
 | `backend/warsim/engine/total_war.py` | pressure, efforts, possible orders, neighbours, texts for the AI |
 | `backend/warsim/engine/information.py` | information and disinformation |
 | `backend/warsim/engine/special.py` | strikes, reconnaissance, covert action, warheads, upkeep, capitulation |
+| `backend/warsim/engine/logistics.py` | depots, convoys, ambushes, what the command decides about supply |
 | `backend/warsim/engine/reserves.py` | reserves, replacements, guard battalions, rest |
 | `backend/warsim/engine/disasters.py` | disaster areas, their schedules, repairs |
 | `backend/warsim/engine/census.py` | people and equipment of every state over the whole game |
 | `backend/warsim/storage/flags.py` | marks of the days that stand out |
-| `backend/tests/test_total_war.py`, `test_long_war.py` | tests |
+| `backend/tests/test_total_war.py`, `test_long_war.py`, `test_logistics.py` | tests |

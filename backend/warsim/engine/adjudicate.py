@@ -11,6 +11,7 @@ import h3
 
 from ..core.schemas import Entity, LatLon, Marker, WorldState  # noqa: F401
 from ..core.world import WorldBase, destination, haversine_km
+from . import logistics as L
 from .disasters import OF_MARKER, start_repair
 from .movement import advance
 from .rules import BASES, COVERT, DEEP_RANGE, DEFENSE, FIRE_RANGE, SMALL_FLOOR, SPEED, at_war, combat_power, unit_type
@@ -36,6 +37,7 @@ class Ctx:
     move_factor: dict[str, float] = field(default_factory=dict)
     cancelled: set[str] = field(default_factory=set)
     tracks: dict[str, list[tuple[float, float]]] = field(default_factory=dict)   # whole way of a unit in this step (attack + retreat...)
+    forget: set[tuple[str, str]] = field(default_factory=set)   # (side, contact): nobody was there, or the target moved away
     judge: Callable[[list[dict]], dict[str, dict]] | None = None   # God decides battles (ai.agents.judge_battles)
 
     def roll(self, what: str, p: float | None = None) -> float:
@@ -70,6 +72,8 @@ def _losses(e: Entity, pct: float, veh_pct: float) -> int:
     lost = int(round(e.strength.personnel * pct / 100))
     e.strength.personnel = max(0, e.strength.personnel - lost)
     e.strength.vehicles = max(0, e.strength.vehicles - int(round(e.strength.vehicles * veh_pct / 100)))
+    if e.cargo and e.kind == "convoy":
+        e.cargo = round(e.cargo * max(0.0, 1 - veh_pct / 100), 1)
     return lost
 
 
@@ -147,6 +151,8 @@ def execute_movement(c: Ctx, orders: list[dict]) -> list[dict]:
             elif typ == "attack" and aim:
                 reached = haversine_km(u.position.lat, u.position.lon, *aim) <= CONTACT_KM
                 label = contact.name if contact else (target_unit.name if target_unit else "the enemy")
+                if reached and contact:
+                    c.forget.add((u.faction, contact.id))
                 text = (f"{u.name} reached the reported position of {label} but found no enemy there."
                         if reached else f"{u.name} advanced but did not reach {label}.")
                 c.outcomes.append({"order": o["id"], "type": "attack", "result": "empty_position" if reached else "no_contact",
@@ -191,6 +197,8 @@ def execute_fires(c: Ctx, orders: list[dict]) -> None:
             err = contact.error_km if contact else 0.0
             if not tgt or haversine_km(tgt.position.lat, tgt.position.lon, *aim) > err + 3:
                 # fire at a reported position where nothing is (stale or false contact)
+                if contact:
+                    c.forget.add((u.faction, contact.id))
                 mtype = "missile_strike" if t == "rocket_artillery" else "artillery_fire"
                 text = f"{u.name} fired on the reported position of {label}; no target was there."
                 c.marker(mtype, f"Strike on an empty position", aim[0], aim[1], path=[(u.position.lat, u.position.lon), aim],
@@ -205,7 +213,7 @@ def execute_fires(c: Ctx, orders: list[dict]) -> None:
             path = [(u.position.lat, u.position.lon), (tgt.position.lat, tgt.position.lon)]
             kia = wia = 0
             if hit:
-                pct = c.rng.uniform(0.6, 2.2) * min(c.days, 3) ** 0.7
+                pct = c.rng.uniform(0.6, 2.2) * min(c.days, 3) ** 0.7 * (3 if tgt.kind == "convoy" else 1)   # a column of trucks burns easily
                 lost = _losses(tgt, pct, pct * 1.3)
                 kia, wia = int(lost * 0.25), lost - int(lost * 0.25)
                 tgt.strength.morale = max(0.05, tgt.strength.morale - 0.02)
@@ -350,7 +358,8 @@ def _battle(c: Ctx, atts: list[Entity], d: Entity, v: dict | None = None) -> Non
         for a in atts:
             a.strength.morale = min(1.0, a.strength.morale + 0.03)
         d.strength.morale = max(0.05, d.strength.morale - 0.07)
-        text = f"{names} attacked {d.name} near {place} and {'overran it' if fixed else f'forced it back {back:.0f} km'}; {taken} hexes changed hands."
+        loot = L.overrun(c, atts, d) if c.st.extended else ""
+        text = f"{names} attacked {d.name} near {place} and {'overran it' if fixed else f'forced it back {back:.0f} km'}; {taken} hexes changed hands.{loot}"
     else:
         for a in atts:
             a.strength.morale = max(0.05, a.strength.morale - 0.05)
@@ -416,6 +425,7 @@ def execute_skirmishes(c: Ctx, engaged: set[str]) -> None:
 # ------------------------------------------------------------------ upkeep and events
 
 def upkeep(c: Ctx) -> None:
+    ds: dict = {}
     for e in c.st.entities.values():
         if e.kind == "person" or e.activity == "destroyed":
             continue
@@ -426,7 +436,8 @@ def upkeep(c: Ctx) -> None:
         gain = 2.0 * c.days if e.activity == "resupplying" else 0.0
         own_cell = c.st.owner.get(c.world.cell_of(e.position.lat, e.position.lon)) == e.faction
         gain += 0.45 * c.days if own_cell else 0.0
-        s.supply_days = round(min(15.0, max(0.0, s.supply_days - use + gain)), 2)
+        change = L.balance(c, e, ds) if c.st.extended and not e.base else gain - use
+        s.supply_days = round(min(15.0, max(0.0, s.supply_days + change)), 2)
         if e.activity in ("retreating",) and c.rng.random() < 0.5:
             e.activity = "defending"
 

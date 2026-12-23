@@ -85,6 +85,7 @@ class Entity(Strict):
     off_map_region: str | None = None
     base: str | None = None             # host (base or HQ) the unit is stationed in; then it has no icon of its own
     ammo: int | None = None             # missiles, or sorties an air or UAV unit can fly now
+    cargo: float | None = None          # supplies in a convoy or a depot, 1 = one brigade for one day (engine/logistics.py)
     notes: str = ""
 
 

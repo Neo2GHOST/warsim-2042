@@ -3,6 +3,7 @@ turns the agent's choice into bounded effects; the agent invents what happens. A
 from __future__ import annotations
 
 import random
+import re
 
 from ..core.schemas import WorldState
 from ..core.world import WorldBase, haversine_km
@@ -37,6 +38,38 @@ EVENT_MARKERS = ["accident", "fire", "explosion", "epidemic", "contamination", "
 SEVERITY = ["low", "medium", "high"]
 EFFECTS = ["none", "vehicles_lost", "sickness", "desertion", "morale_drop", "morale_rise", "supply_loss", "supply_gain",
            "slowed", "orders_lost", "objective_damaged"]
+
+
+# A marker of these types opens a disaster area for weeks (disasters.py), so the text must really tell of such a disaster.
+_WATER = r"(water(works)?|reservoir|wells?|rivers?|soil|groundwater|runoff|drain\w*)"
+_PROOF = {
+    "flood": re.compile(r"\bflood(s|ed|ing|waters?)?\b|\binundat|\bsubmerg|breach\w* (its|the) banks|\boverflow|uncontrolled water release|washout", re.I),
+    "contamination": re.compile(rf"(chemical|diesel|oil|fuel|gas|acid) (leak|spill)|\btoxic|\bspill|\bsewage|radioact|radiation|\bpoison|contaminat\w*( \w+){{0,3}} {_WATER}\b"
+                                rf"|\b{_WATER}( \w+){{0,4}} contaminat", re.I),
+    "epidemic": re.compile(r"\bepidemic|\binfluenza|\bflu\b|\bfever|cholera|typh(oid|us)|dysentery|gastro\w+|\binfect(ed|ion|ious)|\billness|\bsickness|\bvirus|\bviral|pathogen", re.I),
+}
+_CROPS = re.compile(r"\b(blight|crops?|wheat|harvest|rye|grain|fung\w+|locusts?)\b", re.I)
+_FITS = {   # subjects that can bring such a disaster at all
+    "flood": {"river", "weather", "industry", "discovery", "old_munitions"},
+    "contamination": {"industry", "railway", "fuel", "disease", "river", "weather", "old_munitions", "power", "food", "animals", "medicine"},
+    "epidemic": {"disease", "medicine", "animals", "refugees", "children", "food", "religion"},
+}
+_INSTEAD = {"weather": "weather", "refugees": "refugees", "protest": "political", "politics": "political", "truce": "political", "religion": "political",
+            "deserters": "political", "industry": "accident", "railway": "accident", "power": "accident", "fuel": "accident", "river": "accident",
+            "old_munitions": "accident"}
+
+
+def true_marker(theme: str, marker: str, title: str, text: str) -> str:
+    """The marker the event really deserves: the agent likes to call a wheat blight or a stolen locomotive a flood."""
+    if marker not in _PROOF:
+        return marker
+    whole = f"{title}. {text}"
+    crops = bool(_CROPS.search(title) or re.search(r"\bshortage", title, re.I))
+    for m in [marker, *(x for x in _PROOF if x != marker)]:
+        told = _PROOF[m].search(title) or theme in _FITS[m] and _PROOF[m].search(whole)
+        if told and theme in _FITS[m] | ({"power", "food"} if m == "flood" and _PROOF[m].search(title) else set()) and not (crops and m != "flood"):
+            return m
+    return _INSTEAD.get(theme, "other")
 
 
 def _effect(kind: str, sev: int) -> dict:
@@ -91,7 +124,7 @@ def to_event(world: WorldBase, state: WorldState, slot: dict, d: dict) -> dict:
     unit = state.entities.get(d["affected_unit"]) if d["affected_unit"] in slot["units"] else None
     eff = _effect(d["effect"], sev) if unit else {}
     rec = {"id": f"world:{slot['theme']}", "theme": slot["theme"], "label": d["title"][:80], "text": d["description"][:500],
-           "marker": d["marker"], "effect": eff, "severity": d["severity"], "lat": p["lat"], "lon": p["lon"],
+           "marker": true_marker(slot["theme"], d["marker"], d["title"], d["description"]), "effect": eff, "severity": d["severity"], "lat": p["lat"], "lon": p["lon"],
            "place": p["name"], "author": "ai"}
     if unit and eff:
         rec.update(unit=unit.id, faction=unit.faction)

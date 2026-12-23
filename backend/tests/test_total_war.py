@@ -219,7 +219,7 @@ def test_efforts_follow_the_pressure_and_bind_the_staff(monkeypatch, world, stat
         if role == "faction.leader":
             p = schema["properties"]
             assert "eliminate_command" in p["main_effort"]["enum"] and "capitulate" in p["war_decision"]["enum"]
-            return {"assessment": "", "main_effort": "eliminate_command", "supporting_effort": "sabotage_and_recruit", "directives": ["strike"],
+            return {"assessment": "", "main_effort": "eliminate_command", "supporting_effort": "sabotage_and_recruit", "supply_policy": "staff_decides", "directives": ["strike"],
                     "information": [{"to": "EDR", "topic": "troops", "true": False, "place": "", "text": "Two corps are coming."}],
                     "diplomacy": [{"to": "CRL", "approach": "promise", "text": "Help us."}],
                     "war_decision": "continue", "release_warheads": "none", "notebook_update": ""}

@@ -15,7 +15,7 @@ from .rules import AIRCRAFT, BASES, COVERT, at_war, enemies_of, unit_type
 WEAPON = {"uav_strike": (0.6, (1.5, 4.0), 1.2), "strike_aircraft": (0.65, (3.0, 8.0), 1.0),
           "missile_medium": (0.65, (4.0, 10.0), 0.7), "missile_long": (0.6, (5.0, 12.0), 0.45)}
 AIR_DEFENCE_KM, FIGHTER_KM, MAX_INTERCEPT = 45, 300, 0.75
-PERSON_HIT = 0.18                                       # chance to hit a person once the strike got through
+PERSON_HIT = 0.1                                        # chance to hit a person once the strike got through
 MAX_AMMO = {"fighter": 4, "strike_aircraft": 4, "spy_plane": 3, "uav_recon": 4, "uav_strike": 4, "missile_medium": 6, "missile_long": 3}
 AMMO_PER_DAY = {"fighter": 1.0, "strike_aircraft": 0.7, "spy_plane": 0.5, "uav_recon": 1.0, "uav_strike": 0.8,
                 "missile_medium": 0.25, "missile_long": 0.08}
@@ -76,6 +76,12 @@ def execute(c: Ctx, orders: list[dict]) -> list[dict]:
                 _send_team(c, u, anchor)
             else:
                 _rebase(c, u, c.st.entities[o["target_base"]])
+    warned = {x for o in c.outcomes if o["type"] in ("strike", "special") and o["result"] in ("hit", "miss", "intercepted") for x in [*o["units"][1:], o.get("aimed")] if x}
+    for f, kn in c.st.knowledge.items():   # a leader or a staff that was attacked changes its quarters and has to be found again
+        for k in kn.values():
+            t = c.st.entities.get(k.about or "")
+            if t and t.id in warned and (t.kind == "person" or T.is_command(t, c.st)):
+                c.forget.add((f, k.id))
     return flights
 
 
@@ -131,7 +137,7 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
             lost = f" {n} aircraft were lost."
         text = f"{what[0].upper()}{what[1:]} by {u.name} on {label} was stopped by air defence.{lost}"
         c.marker(MARKER[t], "Attack intercepted", *aim, path=path, faction=u.faction, significance=0.3, description=text)
-        _out(c, "strike", "intercepted", [u.id], aim, text)
+        _out(c, "strike", "intercepted", [u.id], aim, text, **({"aimed": k.about} if k and k.about else {}))
         if warhead:
             _outrage(c, u.faction, warhead, None, aim, text)
         return
@@ -156,8 +162,10 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
     tgt = st.entities.get(k.about) if k.about else None
     if tgt and tgt.base:
         tgt = st.entities.get(tgt.base) or tgt
-    if not tgt or tgt.activity == "destroyed" or haversine_km(*_start(tgt), *aim) > k.error_km + 3 + 4 * min(c.days, 7):   # missiles and aircraft look for a target that moved a little
+    if not tgt or tgt.activity == "destroyed" or haversine_km(*_start(tgt), *aim) > (
+            k.error_km + 3 + 4 * min(c.days, 7) + (80 if tgt.kind == "convoy" else 0)):   # aircraft hunt a column along its road; missiles and aircraft look for a target that moved a little
         text = f"{u.name} attacked the reported position of {label}; no target was there."
+        c.forget.add((u.faction, k.id))
         c.marker(MARKER[t], "Attack on an empty position", *aim, path=path, faction=u.faction, significance=0.2, description=text)
         _civilian_harm(c, *aim, scale=0.5)
         _out(c, "strike", "empty_position", [u.id], aim, text)
@@ -176,7 +184,7 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
     hit = c.roll(f"{t} {u.id}->{tgt.id}", p) < p
     lost = 0
     if hit:
-        pct = c.rng.uniform(*dmg) * (2.5 if T.is_command(tgt, st) else 1.0)   # a headquarters is a small, fixed target
+        pct = c.rng.uniform(*dmg) * (2.5 if T.is_command(tgt, st) else 3.0 if tgt.kind == "convoy" else 1.0)   # a headquarters is a small, fixed target
         if unit_type(tgt, st) in BASES:
             text = f"{u.name} hit {tgt.name}. " + damage_base(c, tgt, pct * 4)
         else:
@@ -256,6 +264,8 @@ def damage_base(c: Ctx, b: Entity, pct: float) -> str:
     """vehicles of a base = its condition in percent."""
     st = c.st
     b.strength.vehicles = max(0, b.strength.vehicles - int(round(pct)))
+    if b.cargo:   # stores burn with the depot
+        b.cargo = round(b.cargo * max(0.0, 1 - pct / 100), 1)
     _losses(b, pct / 5, 0)
     guests = [e for e in st.entities.values() if e.base == b.id and e.activity != "destroyed"]
     planes = 0
@@ -418,6 +428,8 @@ def _sabotage(c: Ctx, u: Entity, target_unit: str | None, site: str | None) -> N
         s = tgt.strength
         s.supply_days = round(max(0.0, s.supply_days - 1.5), 2)
         s.vehicles = int(s.vehicles * (1 - c.rng.uniform(0.02, 0.07)))
+        if tgt.kind == "convoy" and tgt.cargo:
+            tgt.cargo = round(tgt.cargo * 0.6, 1)
         s.morale = max(0.05, s.morale - 0.04)
         text = f"Saboteurs destroyed stores and vehicles of {tgt.name}."
     else:
@@ -561,7 +573,7 @@ def capitulation(c: Ctx, orders: dict[str, dict]) -> None:
         if not foes:
             continue
         if st.pressure[f]["losses"] >= T.COLLAPSE_LOSSES or reserves.no_army(st, f):
-            T.end_war(c, f, "has no army left and capitulated")
+            T.end_war(c, f, "has only remnants of its army left and capitulated")
             continue
         why = T.reasons_to_capitulate(c.world, st, f)
         if not why:

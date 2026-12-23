@@ -27,8 +27,9 @@ export const INTRO: IntroStep[] = [
     points: [{ at: '[data-tour="catastrophe"] select', text: "Choose the catastrophe the world went through." },
       { at: '[data-tour="start-map"] select', text: "Choose the borders and forces at the start: Total War with all weapons, or the simpler classic war." }] },
   { title: "Total War: the forces", campaign: false,
-    text: "On this map the sides also fight from the air, with missiles and behind the front line. Depots hold reserves for hard times. Units waiting in a base have no icon of their own: point at the base to see them.",
-    icons: ["air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike", "missile_medium", "missile_long", "saboteur", "collaborator", "army_base"],
+    text: "On this map the sides also fight from the air, with missiles and behind the front line. Depots hold reserves for hard times. Units waiting in a base have no icon of their own: point at the base to see them.\n"
+      + "Troops live from supplies. Convoys bring them from the depots and can be ambushed on the road; the command decides whether a convoy goes to a unit or the unit to the supplies.",
+    icons: ["air_base", "missile_base", "fighter", "strike_aircraft", "spy_plane", "uav_recon", "uav_strike", "missile_medium", "missile_long", "saboteur", "collaborator", "army_base", "supply"],
     points: [{ at: '[data-tour="start-map"] select', text: "Choose “Dnieper Line: Total War” here." }] },
   { title: "Total War: how it escalates", campaign: false,
     text: "The harder a side is pressed, the harsher it fights. The defender goes from holding the line to hunting the enemy command and head of state, the attacker from "

@@ -6,6 +6,7 @@ import random
 
 from ..core.schemas import Entity, WorldState
 from ..core.world import WorldBase, haversine_km
+from . import logistics as L
 from .rules import BASES, COMBAT_TYPES, FIRE_RANGE, enemies_of, unit_type
 from .information import rule_items
 from .total_war import enemy_places, level, march_goals, rule_order
@@ -74,9 +75,11 @@ def faction_orders(world: WorldBase, state: WorldState, faction: str, rng: rando
         o.update(extra)
         orders.append(o)
 
+    plan = L.assign(state, faction) if state.extended else {}
     for u in own:
         t = unit_type(u, state)
-        x = rule_order(world, state, faction, u, known, rng, places)
+        x = L.rule_order(state, u, plan) if state.extended and (L.is_convoy(u) or t in COMBAT_TYPES or t in FIRE_RANGE) else None
+        x = x or rule_order(world, state, faction, u, known, rng, places)
         if x:
             add(u, x.pop("type"), x.pop("objective"), x.pop("target"), **x)
             continue
@@ -91,7 +94,7 @@ def faction_orders(world: WorldBase, state: WorldState, faction: str, rng: rando
         if not foes:
             add(u, "hold", "Hold current positions", None)
             continue
-        if u.strength.supply_days < 1.5:
+        if u.strength.supply_days < 1.5 and not state.extended:
             add(u, "resupply", "Rest and resupply in place", None)
             continue
         if t in FIRE_RANGE:
