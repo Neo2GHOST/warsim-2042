@@ -22,7 +22,7 @@ from ..briefing import default_briefing, generate_briefing
 from ..engine.runner import STEP_SIZES, Runner
 from ..storage.campaign import Campaign, CampaignError, DiscardRequired
 
-app = FastAPI(title="WARSIM 2042", version="0.3.0")
+app = FastAPI(title="WARSIM 2042", version="0.3.1")
 _campaigns: dict[str, Campaign] = {}
 _lock = RLock()
 LAYERS = {"land", "lakes", "rivers", "urban"}

@@ -240,9 +240,16 @@ export default function App() {
     const shown = introOpen.current;
     await shown?.done.catch(() => undefined);
     introOpen.current = null;
-    if (introFrom.current && introFrom.current !== SAMPLE) openCampaign(introFrom.current);   // back to the campaign the intro was opened from
-    else if (!shown && campaigns.includes(SAMPLE)) openCampaign(SAMPLE, SAMPLE_STEP);         // skipped before the sample was opened
+    const from = introFrom.current;
     introFrom.current = null;
+    if (from && from !== SAMPLE) { openCampaign(from); return; }   // back to the campaign the intro was opened from
+    if (!campaigns.includes(SAMPLE)) return;
+    if (!shown) await openCampaign(SAMPLE, SAMPLE_STEP);            // skipped before the sample was opened
+    const seq = navSeq.current;
+    await api.tracks(SAMPLE).catch(() => undefined);                // the scenes need the routes
+    if (seq !== navSeq.current) return;                             // another day or campaign was chosen meanwhile
+    setTab("timeline");
+    startStory();
   };
 
   // A click on the map shows the inspector, unless a text or orders are being edited in the panel.
