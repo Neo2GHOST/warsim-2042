@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pictorialSvg, UNIT_TYPE_LABEL } from "./unitIcons";
 
-export const SAMPLE = "Campaign 6";   // shipped with the game (samples/)
+export const SAMPLE = "Campaign 14";   // shipped with the game (samples/)
 
 type Point = { at: string; text: string };   // CSS selector of a control and what it does
 export type IntroStep = {
@@ -49,7 +49,7 @@ export const INTRO: IntroStep[] = [
       + "Strikes and accidents can cause fires, floods, epidemics, poisoned water or fallout. The map shows the area, its phase and the days left until recovery." },
   { title: "Create or open a campaign", campaign: false,
     points: [{ at: '[data-tour="create"]', text: "Name your campaign and create it." },
-      { at: '[data-tour="campaign"]', text: `Or open an existing one. Next, we open ${SAMPLE}, a sample already played by AI. It is from an older version, without air forces, missiles, supply convoys and pressure on the sides.` }] },
+      { at: '[data-tour="campaign"]', text: `Or open an existing one. Next, we open ${SAMPLE}, a sample played by AI.` }] },
   { title: "The map", campaign: true, light: ".maps",
     text: "Icons are the units, the line behind an icon shows how it got there. Labels in the states show their troops, vehicles, bases and people: what is left and what there was. "
       + "Where something is lost, a small window in the colours of the sides counts it.",
