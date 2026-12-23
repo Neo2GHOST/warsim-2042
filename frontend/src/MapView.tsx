@@ -7,7 +7,8 @@ import { countState, findSpots, labelElement, type Spot } from "./stateLabels";
 import { smoothWay } from "./curves";
 import { drawImpact, drawShot, drawSmoke, impactOf, isMissile, shotOf, type Impact, type Shot } from "./effects";
 import { fadeSfx, playSfx } from "./sfx";
-import { callout, INCIDENTS, type Story } from "./story";
+import { callout, INCIDENTS, seesAs, type Story } from "./story";
+import { gather, tollElement } from "./toll";
 import { contactSvg, unitTypeOf } from "./unitIcons";
 import { type Track, type Tracks, TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type KnowledgeItem, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
 
@@ -135,7 +136,7 @@ export default function MapView(p: Props) {
   const cellIndex = useRef<Map<string, number>>(new Map());
   const painting = useRef<Set<string> | null>(null);
   const pendingStart = useRef<[number, number] | null>(null);
-  const sceneStart = useRef<{ key: string; t0: number; heard: Set<number>; ended: boolean } | null>(null);
+  const sceneStart = useRef<{ key: string; t0: number; heard: Set<number>; counted: Set<number>; ended: boolean } | null>(null);
   const shots = useRef<{ kind: Shot; way: Way; k: number }[]>([]);          // weapons in the air
   const impacts = useRef<{ kind: Impact; at: [number, number]; k: number; km: number; seed: number }[]>([]);
   const anim = useRef(0);
@@ -144,6 +145,7 @@ export default function MapView(p: Props) {
   const zoneEls = useRef<Map<string, HTMLElement>>(new Map());
   const waiting = useRef<Set<string>>(new Set());   // markers of the running and the later scenes that have not happened yet
   const labelMks = useRef<maplibregl.Marker[]>([]);
+  const tollMks = useRef<maplibregl.Marker[]>([]);   // windows with the losses of the running scene
   const spots = useRef<Map<string, Spot & { cell: string }>>(new Map());
   const home = useRef<{ center: maplibregl.LngLat; zoom: number } | null>(null);   // the user's view, shown again after the scenes
   const trajCanvas = useRef<HTMLCanvasElement | null>(null);
@@ -667,10 +669,11 @@ export default function MapView(p: Props) {
     const now = scene === null || !sc ? Infinity : scene;
     if (sceneStart.current?.key !== key) {
       if (sceneStart.current && props.current.sounds) fadeSfx(sc ? 1.2 : 2);
-      sceneStart.current = { key, t0: performance.now() + (sc ? sc.camMs / speed : 0), heard: new Set(), ended: false };
+      sceneStart.current = { key, t0: performance.now() + (sc ? sc.camMs / speed : 0), heard: new Set(), counted: new Set(), ended: false };
     }
     const run = sceneStart.current;
     shots.current = []; impacts.current = [];
+    tollMks.current.forEach((m) => m.remove()); tollMks.current = [];
     const cues: { at: number; name: string; volume: number }[] = [];   // sounds
     const cue = (at: number, name: string, volume = 1) => { if (!cues.some((c) => c.name === name && Math.abs(c.at - at) < 0.12)) cues.push({ at, name, volume }); };
     const walking: { mk: maplibregl.Marker; way: Way; from: number; to: number }[] = [];
@@ -719,6 +722,7 @@ export default function MapView(p: Props) {
     refreshZones();
     if (!sc) { refreshTraj(); return; }
     const t0 = run.t0, dur = sc.playMs / speed, open = new Set(sc.markers);
+    const tolls = gather(sc.tolls, (id) => due.get(id) ?? (sc.kind === "event" ? 0 : IMPACT), state, seesAs(props.current.viewer, state)), told = new Set<number>();
     let settled = false;
     const tick = () => {
       const k = unit((performance.now() - t0) / dur);
@@ -754,7 +758,15 @@ export default function MapView(p: Props) {
           el.classList.remove("said"); el.classList.add("told");
         }
       }
-      if (k < 1) anim.current = requestAnimationFrame(tick);
+      if (begun) tolls.forEach((t, i) => {
+        if (k < t.at || told.has(i)) return;
+        told.add(i);
+        const el = tollElement(t, state);
+        if (!run.counted.has(i)) el.classList.add("new");
+        run.counted.add(i);
+        tollMks.current.push(new maplibregl.Marker({ element: el, anchor: "top", offset: [0, 24] }).setLngLat([t.pos[1], t.pos[0]]).addTo(mapRef.current!));
+      });
+      if (k < 1 || performance.now() < t0 + dur + (tolls.length ? sc.holdMs / speed : 0)) anim.current = requestAnimationFrame(tick);
       else if (!run.ended) { run.ended = true; shots.current = []; impacts.current = []; drawTraj(); props.current.onSceneEnd?.(key); }
     };
     tick();

@@ -160,9 +160,10 @@ Every neighbouring state has an attitude to each warring side, from -1 (hostile)
 | `backend/warsim/engine/total_war.py` | pressure, efforts, possible orders, neighbours, texts for the AI |
 | `backend/warsim/engine/information.py` | information and disinformation |
 | `backend/warsim/engine/special.py` | strikes, reconnaissance, covert action, warheads, upkeep, capitulation |
+| `backend/warsim/engine/toll.py` | losses of each incident (before, lost) for the windows on the map |
 | `backend/warsim/engine/logistics.py` | depots, convoys, ambushes, what the command decides about supply |
 | `backend/warsim/engine/reserves.py` | reserves, replacements, guard battalions, rest |
 | `backend/warsim/engine/disasters.py` | disaster areas, their schedules, repairs |
 | `backend/warsim/engine/census.py` | people and equipment of every state over the whole game |
 | `backend/warsim/storage/flags.py` | marks of the days that stand out |
-| `backend/tests/test_total_war.py`, `test_long_war.py`, `test_logistics.py` | tests |
+| `backend/tests/test_total_war.py`, `test_long_war.py`, `test_logistics.py`, `test_toll.py` | tests |

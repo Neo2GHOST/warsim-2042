@@ -15,6 +15,7 @@ from . import logistics as L
 from .disasters import OF_MARKER, start_repair
 from .movement import advance
 from .rules import BASES, COVERT, DEEP_RANGE, DEFENSE, FIRE_RANGE, SMALL_FLOOR, SPEED, at_war, combat_power, unit_type
+from .toll import count, toll
 
 CONTACT_KM = 8.0       # attack reaches its target when within this distance
 SKIRMISH_KM = 5.0      # hostile units this close fight even without orders
@@ -203,15 +204,17 @@ def execute_fires(c: Ctx, orders: list[dict]) -> None:
                 text = f"{u.name} fired on the reported position of {label}; no target was there."
                 c.marker(mtype, f"Strike on an empty position", aim[0], aim[1], path=[(u.position.lat, u.position.lon), aim],
                          faction=u.faction, significance=0.15, description=text)
+                was, mk = count(c), f"s{c.step_no}-m{c.mk_n}"
                 _civilian_harm(c, aim[0], aim[1], scale=0.4)
                 c.outcomes.append({"order": o["id"], "type": "strike", "result": "empty_position", "units": [u.id],
-                                   "pos": list(aim), "place": c.world.describe(*aim), "text": text})
+                                   "pos": list(aim), "place": c.world.describe(*aim), "marker": mk, "toll": toll(c, was), "text": text})
                 continue
             p = 0.55 * c.weather["fire"] * (1.1 if t == "rocket_artillery" else 1.0) * (1.0 if err < 4 else 0.7)
             hit = c.roll(f"fire {u.id}->{tgt.id}", p) < p
             mtype = "missile_strike" if t == "rocket_artillery" else "artillery_fire"
             path = [(u.position.lat, u.position.lon), (tgt.position.lat, tgt.position.lon)]
             kia = wia = 0
+            was = count(c)
             if hit:
                 pct = c.rng.uniform(0.6, 2.2) * min(c.days, 3) ** 0.7 * (3 if tgt.kind == "convoy" else 1)   # a column of trucks burns easily
                 lost = _losses(tgt, pct, pct * 1.3)
@@ -234,7 +237,7 @@ def execute_fires(c: Ctx, orders: list[dict]) -> None:
             c.outcomes.append({"order": o["id"], "type": "strike", "result": "hit" if hit else "miss", "p": round(p, 2),
                                "roll": c.dice[-1]["roll"], "unit_losses": {tgt.id: kia + wia} if hit else {},
                                "pos": [tgt.position.lat, tgt.position.lon], "place": c.world.describe(tgt.position.lat, tgt.position.lon),
-                               "marker": f"s{c.step_no}-m{c.mk_n}",
+                               "marker": f"s{c.step_no}-m{c.mk_n}", "toll": toll(c, was),
                                "units": [u.id, tgt.id], "text": text})
 
 
@@ -328,6 +331,7 @@ def _battle(c: Ctx, atts: list[Entity], d: Entity, v: dict | None = None) -> Non
             att_pct = min(att_pct, def_pct)
         else:
             def_pct = min(def_pct, att_pct)
+    was = count(c)
     unit_losses = {a.id: _losses(a, min(att_pct, 25), min(att_pct * 1.2, 30)) for a in atts}
     att_lost = sum(unit_losses.values())
     def_lost = _losses(d, min(def_pct, 25), min(def_pct * 1.2, 30))
@@ -382,7 +386,7 @@ def _battle(c: Ctx, atts: list[Entity], d: Entity, v: dict | None = None) -> Non
         "decided_by": "dice"}
     c.outcomes.append({"type": "battle", **decided, "result": "attacker_won" if win else "defender_held", "R": round(R, 2), "p": round(p, 2),
                        "roll": roll, "unit_losses": unit_losses, "pos": [round(mid[0], 4), round(mid[1], 4)],
-                       "place": place, "marker": bm.id,
+                       "place": place, "marker": bm.id, "toll": toll(c, was),
                        "units": [a.id for a in atts] + [d.id], "losses": {"attacker": att_lost, "defender": def_lost}, "text": text})
     if key:
         c.key_moments.append(text)
@@ -414,12 +418,14 @@ def execute_skirmishes(c: Ctx, engaged: set[str]) -> None:
             if _dist(a, b) > SKIRMISH_KM:
                 continue
             done.add((a.id, b.id))
+            was = count(c)
             la = _losses(a, c.rng.uniform(0.3, 1.0), 0.8)
             lb = _losses(b, c.rng.uniform(0.3, 1.0), 0.8)
             text = f"Exchange of fire between {a.name} and {b.name} near {c.world.describe(a.position.lat, a.position.lon)}; about {la + lb} casualties."
-            c.marker("battle", "Skirmish", (a.position.lat + b.position.lat) / 2, (a.position.lon + b.position.lon) / 2,
+            m = c.marker("battle", "Skirmish", (a.position.lat + b.position.lat) / 2, (a.position.lon + b.position.lon) / 2,
                      significance=0.2, casualties={"kia": (la + lb) // 4, "wia": la + lb - (la + lb) // 4}, description=text)
-            c.outcomes.append({"type": "skirmish", "result": "exchange", "units": [a.id, b.id], "text": text})
+            c.outcomes.append({"type": "skirmish", "result": "exchange", "units": [a.id, b.id], "marker": m.id,
+                               "pos": [m.position.lat, m.position.lon], "toll": toll(c, was), "text": text})
 
 
 # ------------------------------------------------------------------ upkeep and events
@@ -454,6 +460,7 @@ def apply_events(c: Ctx, events: list[dict], phase: str) -> list[dict]:
             if u and eff.get("move_factor"):
                 c.move_factor[u.id] = eff["move_factor"]
             continue
+        was = count(c)
         if u:
             if eff.get("personnel_pct"):
                 _losses(u, -eff["personnel_pct"], 0)
@@ -477,10 +484,13 @@ def apply_events(c: Ctx, events: list[dict], phase: str) -> list[dict]:
             start_repair(c.st.objectives[ev["objective"]])
         if ev["marker"] in OF_MARKER and not ev.get("severity"):   # events of the table have no severity of their own
             ev["severity"] = c.rng.choices(["low", "medium", "high"], (0.5, 0.35, 0.15))[0]
-        c.marker(ev["marker"], ev["label"], ev["lat"], ev["lon"], faction=ev.get("faction"),
+        m = c.marker(ev["marker"], ev["label"], ev["lat"], ev["lon"], faction=ev.get("faction"),
                  significance={"medium": 0.5, "high": 0.8}.get(ev.get("severity"), 0.3),
                  description=ev.get("text", ""), casualties=ev.get("casualties", {}),
                  visible_to_public=ev["marker"] in ("political", "fire") or ev.get("author") == "ai")
+        lost = toll(c, was, (u.id,) if u else ())
+        if lost:
+            ev["toll"], ev["marker_id"] = lost, m.id
         applied.append(ev)
     return applied
 

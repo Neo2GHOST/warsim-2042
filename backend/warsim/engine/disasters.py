@@ -8,6 +8,7 @@ import datetime as dt
 from ..core.schemas import Hazard, LatLon, Marker, WorldState
 from ..core.world import haversine_km
 from .rules import COMBAT_TYPES, unit_type
+from .toll import count, toll
 
 # days and km for low, medium, high severity; phases: name, share of the schedule at which it ends, intensity
 # toll: percent of a unit lost per week at full intensity; civil: civilian casualties per week and 100 000 inhabitants; move: factor
@@ -111,7 +112,7 @@ def upkeep(c) -> None:
     fresh = {h.id for h in adopt(st, c.date)}
     towns = [p for p in c.world.gazetteer if p["type"] in ("city", "town")]
     for h in list(st.hazards.values()):
-        was, plan, civ = h.phase, PLAN[h.type], 0
+        was, plan, civ, before = h.phase, PLAN[h.type], 0, count(c)
         if h.id not in fresh:
             h.age = round(h.age + c.days * (FIGHTING_SPEED if _fighting(st, h.position) else 1.0), 2)
             if h.age >= h.days:
@@ -128,8 +129,11 @@ def upkeep(c) -> None:
                 _losses(e, plan["toll"] * h.intensity * weeks, 0)
                 e.strength.morale = max(0.05, round(e.strength.morale - 0.03 * h.intensity * weeks, 3))
                 _check_destroyed(c, e)
+        lost = toll(c, before, civilians=civ, pos=(h.position.lat, h.position.lon))
         if civ:
-            _tell(c, h, "ongoing", f"{_name(h)} ({h.phase}): {civ} more civilian casualties.", losses={"civilian": civ})
+            _tell(c, h, "ongoing", f"{_name(h)} ({h.phase}): {civ} more civilian casualties.", losses={"civilian": civ}, toll=lost)
+        elif lost:
+            _tell(c, h, "ongoing", f"{_name(h)} ({h.phase}): about {sum(r['lost'] for r in lost if r['what'] == 'men')} soldiers are out of action.", toll=lost)
         elif h.id in fresh or h.phase != was:
             left = f"about {h.days - h.age:.0f} days until recovery"
             _tell(c, h, "start" if h.id in fresh else "phase", f"{_name(h)}, now {h.phase}, {left}.")

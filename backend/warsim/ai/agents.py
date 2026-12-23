@@ -18,6 +18,7 @@ from ..engine import disasters
 from ..engine import information as I
 from ..engine import logistics as L
 from ..engine import total_war as T
+from ..engine.toll import correct
 from ..engine.world_events import ACTION_TYPES, EFFECTS, EVENT_MARKERS, SEVERITY, THEMES, draw_slots, pick_minors, to_event
 from . import prompts as P
 from .llm import LLMResult, call_json
@@ -548,7 +549,9 @@ class AIAgents:
                 if not ent or not lost:
                     continue
                 delta = int(round(lost * (f - 1)))
-                ent.strength.personnel = max(0, ent.strength.personnel - delta)
+                had = ent.strength.personnel
+                ent.strength.personnel = max(0, had - delta)
+                correct(c, o, uid, "men", had - ent.strength.personnel)
                 o["unit_losses"][uid] = lost + delta
             o["mechanics"] = o["text"]
             o["text"] = _prose(e["narrative"])[:600] or o["text"]
@@ -566,7 +569,11 @@ class AIAgents:
             s = ent.strength
             s.morale = min(1.0, max(0.05, s.morale + max(-0.1, min(0.1, float(u["morale_delta"])))))
             s.supply_days = round(max(0.0, s.supply_days + max(-2.0, min(2.0, float(u["supply_days_delta"])))), 2)
-            s.vehicles = max(0, int(s.vehicles * (1 - max(0.0, min(5.0, float(u["vehicles_lost_pct"]))) / 100)))
+            had = s.vehicles
+            s.vehicles = max(0, int(had * (1 - max(0.0, min(5.0, float(u["vehicles_lost_pct"]))) / 100)))
+            last = next((o for o in reversed(sec) if any(r.get("unit") == ent.id and r["what"] == "vehicles" for r in o.get("toll") or [])), None)
+            if last:
+                correct(c, last, ent.id, "vehicles", had - s.vehicles)
             c.outcomes.append({"type": "friction", "result": "effect", "units": [ent.id], "text": f"{ent.name}: {u['reason']}"})
         lat0, lon0 = sec[0]["pos"]
         for m in d["markers"][:3]:

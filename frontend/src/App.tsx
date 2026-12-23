@@ -412,7 +412,7 @@ export default function App() {
     if (scene === null) return;
     const s = storyRef.current?.scenes[scene];
     // the map reports the end of a scene (sceneEnd); this is for a page in the background, where nothing is drawn
-    nextScene.current = window.setTimeout(() => setScene(s ? scene + 1 : null), s ? (1.5 * (s.camMs + s.playMs)) / storySpeed + 4000 : 500 / storySpeed);
+    nextScene.current = window.setTimeout(() => setScene(s ? scene + 1 : null), s ? (1.5 * (s.camMs + s.playMs + s.holdMs)) / storySpeed + 4000 : 500 / storySpeed);
     return () => window.clearTimeout(nextScene.current);
   }, [scene, sceneSeq, storySpeed]);
 

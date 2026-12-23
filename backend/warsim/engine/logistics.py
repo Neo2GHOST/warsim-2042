@@ -7,6 +7,7 @@ from __future__ import annotations
 from ..core.schemas import Entity, LatLon, Strength, WorldState
 from ..core.world import WorldBase, haversine_km
 from .rules import COMBAT_TYPES, COVERT, FIRE_RANGE, at_war, enemies_of, unit_type
+from .toll import count, toll
 
 BRIGADE = 2800                      # people that use one day of stock per day
 CONVOYS = 4                         # columns a side keeps on the road
@@ -251,6 +252,7 @@ def _ambush(c, u: Entity, way: list[tuple[float, float]]) -> None:
 
 def damage(c, u: Entity, by: Entity, pct: float, what: str) -> None:
     from .adjudicate import _check_destroyed, _losses
+    was = count(c)
     before = u.cargo or 0
     lost = _losses(u, pct, pct)
     loot = _loot(c, by, (before - (u.cargo or 0)) * 0.5)
@@ -258,7 +260,7 @@ def damage(c, u: Entity, by: Entity, pct: float, what: str) -> None:
     m = c.marker("destroyed_target", f"{u.name} ambushed", u.position.lat, u.position.lon, faction=by.faction, significance=0.5,
                  casualties={"kia": lost // 3, "wia": lost - lost // 3}, description=text)
     _check_destroyed(c, u)
-    _out(c, "ambushed", [by, u], text, unit_losses={u.id: lost}, marker=m.id)
+    _out(c, "ambushed", [by, u], text, unit_losses={u.id: lost}, marker=m.id, toll=toll(c, was))
 
 
 def _loot(c, by: Entity, stock: float) -> float:

@@ -262,6 +262,34 @@ export function pictorialSvg(e: Entity, factions: Record<string, Faction>, size:
     + `</svg>`;
 }
 
+export type LossIcon = "soldier" | "civilian" | "person" | "tank" | "gun" | "truck" | "plane" | "drone" | "rocket" | "crate" | "building";
+
+/** What counts as the vehicles of a unit of this type. */
+export function vehicleIcon(t: UnitType | null): LossIcon {
+  switch (t) {
+    case "air": case "fighter": case "strike_aircraft": case "spy_plane": return "plane";
+    case "drone": case "uav_recon": case "uav_strike": return "drone";
+    case "missile_medium": case "missile_long": case "rocket_artillery": case "air_defense": return "rocket";
+    case "artillery": return "gun";
+    case "supply": case "hq": case "engineers": case "army_base": case "partisans": case "civilian": return "truck";
+    default: return "tank";
+  }
+}
+
+/** Small pictures for the windows with losses, 16 px high. */
+export function lossIcon(i: LossIcon): string {
+  const plane = `<path d="M1 7 L8 5.6 L6 .8 H8.6 L13 5.3 H20 Q22.5 7 20 8.7 H13 L8.6 13.2 H6 L8 8.4 L3 8 Z" ${S}/>`;
+  const [w, body] = ({
+    soldier: [11, soldier(0.3, 0, 1)], civilian: [9, `<g transform="translate(.6 0)"><circle cx="4" cy="2.8" r="2.3" ${S}/><path d="M.8 14 L2 6.4 H6 L7.2 14 Z" ${S}/></g>`],
+    person: [12, `<path d="M6 .8 L7.6 4.8 L11.6 5 L8.5 7.7 L9.6 12 L6 9.6 L2.4 12 L3.5 7.7 L.4 5 L4.4 4.8 Z" ${S}/>`],
+    tank: [25, tank(0.5, 0)], gun: [23, howitzer(0, 0)], truck: [22.5, truck(0, 0)], plane: [23, plane], drone: [18, `<g transform="scale(.78) translate(0 1.5)">${plane}</g>`],
+    rocket: [24, truck(0, 2.4, 0.85) + `<path d="M1 4.6 L15 .8 L20 .6 L16.4 4 L2 7.6 Z" ${S}/>`],
+    crate: [14, `<rect x="1" y="2" width="12" height="11.5" ${S}/><path d="M1 2 L13 13.5 M13 2 L1 13.5" stroke="#1b1d21"/>`],
+    building: [16, `<path d="M1 13.6 V5 L6 7.6 V5 L11 7.6 V1 H14.6 V13.6 Z" ${S}/><rect x="3.4" y="9.6" width="2.4" height="2" ${D}/><rect x="8" y="9.6" width="2.4" height="2" ${D}/>`],
+  } as Record<LossIcon, [number, string]>)[i];
+  return `<svg width="${Math.round(w * 1.1)}" height="16" viewBox="0 0 ${w} 14.5">${body}</svg>`;
+}
+
 export const UNIT_TYPE_LABEL: Record<UnitType, string> = {
   armor: "Tank / armour", mechanized: "Mechanized (tanks + APCs)", motorized: "Motorized (trucks + APCs)",
   infantry: "Infantry", marines: "Marines", airborne: "Airborne", artillery: "Artillery", rocket_artillery: "Rocket artillery",

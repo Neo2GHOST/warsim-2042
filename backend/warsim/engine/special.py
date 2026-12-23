@@ -10,6 +10,7 @@ from . import total_war as T
 from .disasters import is_nuclear_plant, start_repair
 from .adjudicate import Ctx, _bearing, _check_destroyed, _civilian_harm, _losses
 from .rules import AIRCRAFT, BASES, COVERT, at_war, enemies_of, unit_type
+from .toll import count, toll
 
 # weapon: accuracy, damage in percent (low, high), how easily it is shot down
 WEAPON = {"uav_strike": (0.6, (1.5, 4.0), 1.2), "strike_aircraft": (0.65, (3.0, 8.0), 1.0),
@@ -129,6 +130,7 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
     if warhead:
         st.arsenal[u.faction][warhead] -= 1
     what = {"uav_strike": "a UAV attack", "strike_aircraft": "an air attack"}.get(t, f"a {warhead} missile" if warhead else "a missile")
+    was = count(c)
     if intercepted(c, u, aim, ease, f"{u.id} -> {label}"):
         lost = ""
         if t == "strike_aircraft":
@@ -136,8 +138,8 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
             u.strength.vehicles -= n
             lost = f" {n} aircraft were lost."
         text = f"{what[0].upper()}{what[1:]} by {u.name} on {label} was stopped by air defence.{lost}"
-        c.marker(MARKER[t], "Attack intercepted", *aim, path=path, faction=u.faction, significance=0.3, description=text)
-        _out(c, "strike", "intercepted", [u.id], aim, text, **({"aimed": k.about} if k and k.about else {}))
+        m = c.marker(MARKER[t], "Attack intercepted", *aim, path=path, faction=u.faction, significance=0.3, description=text)
+        _out(c, "strike", "intercepted", [u.id], aim, text, marker=m.id, toll=toll(c, was), **({"aimed": k.about} if k and k.about else {}))
         if warhead:
             _outrage(c, u.faction, warhead, None, aim, text)
         return
@@ -155,8 +157,8 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
             civ = _civilian_harm(c, *aim, scale=0.8)
             if civ:
                 text += f" {civ} civilian casualties were reported."
-            c.marker(MARKER[t], f"Attack on {obj.name}", *aim, path=path, faction=u.faction, significance=0.6, description=text, visible_to_public=True)
-            _out(c, "strike", "hit", [u.id], aim, text, objective=obj.id, weapon=t)
+            m = c.marker(MARKER[t], f"Attack on {obj.name}", *aim, path=path, faction=u.faction, significance=0.6, description=text, visible_to_public=True)
+            _out(c, "strike", "hit", [u.id], aim, text, objective=obj.id, weapon=t, marker=m.id, toll=toll(c, was))
         _hit_guards(c, aim, u.faction, text)
         return
     tgt = st.entities.get(k.about) if k.about else None
@@ -166,19 +168,19 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
             k.error_km + 3 + 4 * min(c.days, 7) + (80 if tgt.kind == "convoy" else 0)):   # aircraft hunt a column along its road; missiles and aircraft look for a target that moved a little
         text = f"{u.name} attacked the reported position of {label}; no target was there."
         c.forget.add((u.faction, k.id))
-        c.marker(MARKER[t], "Attack on an empty position", *aim, path=path, faction=u.faction, significance=0.2, description=text)
+        m = c.marker(MARKER[t], "Attack on an empty position", *aim, path=path, faction=u.faction, significance=0.2, description=text)
         _civilian_harm(c, *aim, scale=0.5)
-        _out(c, "strike", "empty_position", [u.id], aim, text)
+        _out(c, "strike", "empty_position", [u.id], aim, text, marker=m.id, toll=toll(c, was))
         return
     pos = _start(tgt)
     if tgt.kind == "person":
         p = PERSON_HIT * c.weather["fire"]
         hit = c.roll(f"{t} {u.id}->{tgt.id}", p) < p
         text = f"{u.name} attacked the residence of {tgt.name}. " + (_eliminate(c, tgt) if hit else f"{tgt.name} survived.")
-        c.marker(MARKER[t], f"Attack on {tgt.name}", *pos, path=[path[0], pos], faction=u.faction, significance=0.9 if hit else 0.5,
+        m = c.marker(MARKER[t], f"Attack on {tgt.name}", *pos, path=[path[0], pos], faction=u.faction, significance=0.9 if hit else 0.5,
                  key_moment=hit, visible_to_public=True, description=text)
         _civilian_harm(c, *pos, scale=0.8)
-        _out(c, "strike", "hit" if hit else "miss", [u.id, tgt.id], pos, text, person=tgt.id, weapon=t)
+        _out(c, "strike", "hit" if hit else "miss", [u.id, tgt.id], pos, text, person=tgt.id, weapon=t, marker=m.id, toll=toll(c, was))
         return
     p = accuracy * c.weather["fire"] * (1.0 if k.error_km < 6 else 0.75)
     hit = c.roll(f"{t} {u.id}->{tgt.id}", p) < p
@@ -200,7 +202,7 @@ def _strike(c: Ctx, u: Entity, target_unit: str | None, site: str | None, warhea
     m = c.marker(MARKER[t], f"Attack on {tgt.name}", *pos, path=[path[0], pos], faction=u.faction, significance=0.5 if hit else 0.2,
                  casualties={"kia": lost // 4, "wia": lost - lost // 4} if lost else {}, description=text)
     c.outcomes.append({"type": "strike", "kind": t, "result": "hit" if hit else "miss", "p": round(p, 2), "roll": c.dice[-1]["roll"],
-                       "unit_losses": {tgt.id: lost} if lost else {}, "pos": list(pos), "place": c.world.describe(*pos), "marker": m.id,
+                       "unit_losses": {tgt.id: lost} if lost else {}, "pos": list(pos), "place": c.world.describe(*pos), "marker": m.id, "toll": toll(c, was),
                        "units": [u.id, tgt.id], "text": text})
     _hit_guards(c, pos, u.faction, text)
 
@@ -311,10 +313,12 @@ def _rebase(c: Ctx, u: Entity, b: Entity) -> None:
 
 def _hit_guards(c: Ctx, pos, by: str, what: str) -> None:
     for g in T.guards_at(c.st, *pos, by):
+        was = count(c)
         lost = _losses(g, c.rng.uniform(1, 3), 1)
         T.shift(c.st, g.faction, by, -0.3)
         T.incident(c.st, by, g.faction, "guard_hit", f"Our {g.name} was hit: {what}")
-        _out(c, "neutral_hit", "hit", [g.id], pos, f"{g.name} of {c.st.factions[g.faction].name}, which protects the place, lost about {lost} people.")
+        _out(c, "neutral_hit", "hit", [g.id], pos, f"{g.name} of {c.st.factions[g.faction].name}, which protects the place, lost about {lost} people.",
+             toll=toll(c, was))
 
 
 # ------------------------------------------------------------------ weapons of mass destruction
@@ -333,6 +337,7 @@ def _outrage(c: Ctx, by: str, kind: str, victim: str | None, pos, text: str) -> 
 
 def _mass_destruction(c: Ctx, u: Entity, kind: str, aim, label: str, path) -> None:
     st, (core, edge) = c.st, AREA[kind]
+    was = count(c)
     lost = 0
     for e in list(st.entities.values()):
         if e.activity == "destroyed" or e.off_map_region:
@@ -367,7 +372,7 @@ def _mass_destruction(c: Ctx, u: Entity, kind: str, aim, label: str, path) -> No
     place = c.world.describe(*aim)
     text = (f"{st.factions[u.faction].name} used a {kind} weapon against {label} near {place}: about {lost} military and {civ} civilian casualties.")
     mtype = "nuclear_strike" if kind == "nuclear" else "biological_attack"
-    c.marker(mtype, f"{kind.capitalize()} strike near {place.split(' of ')[-1]}", *aim, path=path, faction=u.faction, significance=1.0,
+    m = c.marker(mtype, f"{kind.capitalize()} strike near {place.split(' of ')[-1]}", *aim, path=path, faction=u.faction, significance=1.0,
              radius_km=edge, key_moment=True, visible_to_public=True, casualties={"kia": lost // 2, "wia": lost - lost // 2, "civilian": civ}, description=text)
     if kind == "biological" and c.rng.random() < 0.35:   # nobody controls where it goes
         pos = destination(*aim, c.rng.uniform(0, 360), c.rng.uniform(60, 130))
@@ -376,7 +381,7 @@ def _mass_destruction(c: Ctx, u: Entity, kind: str, aim, label: str, path) -> No
                      description="The disease released by a weapon has spread to another area.")
             text += " The disease spread beyond the target."
     c.key_moments.append(text)
-    _out(c, kind, "hit", [u.id], aim, text, losses={"military": lost, "civilian": civ})
+    _out(c, kind, "hit", [u.id], aim, text, losses={"military": lost, "civilian": civ}, marker=m.id, toll=toll(c, was))
     _outrage(c, u.faction, kind, None, aim, text)
     _hit_guards(c, aim, u.faction, text)
 
@@ -418,6 +423,7 @@ def _sabotage(c: Ctx, u: Entity, target_unit: str | None, site: str | None) -> N
     skill = 1.0 if unit_type(u, st) == "saboteur" else 0.6
     p = (0.08 if tgt and tgt.kind == "person" else 0.5) * skill
     done = c.roll(f"sabotage {u.id}->{obj.id if obj else tgt.id}", p) < p
+    was = count(c)
     if done and obj:
         text = f"Saboteurs damaged {obj.name}. " + damage_objective(c, obj, u.faction)
     elif done and tgt.kind == "person":
@@ -434,21 +440,23 @@ def _sabotage(c: Ctx, u: Entity, target_unit: str | None, site: str | None) -> N
         text = f"Saboteurs destroyed stores and vehicles of {tgt.name}."
     else:
         text = f"An attempt at sabotage against {label} failed."
-    c.marker("sabotage", f"Sabotage: {label}", *pos, faction=u.faction if done else None, significance=0.6 if done else 0.3,
+    m = c.marker("sabotage", f"Sabotage: {label}", *pos, faction=u.faction if done else None, significance=0.6 if done else 0.3,
              visible_to_public=done, description=text)
-    _out(c, "sabotage", "hit" if done else "failed", [u.id] + ([tgt.id] if tgt else []), pos, text)
+    _out(c, "sabotage", "hit" if done else "failed", [u.id] + ([tgt.id] if tgt else []), pos, text,
+         marker=m.id, toll=toll(c, was, (tgt.id,) if tgt else ()))
     risk = 0.25 if done else 0.45
     if c.roll(f"{u.id} discovered", risk) < risk:
         _caught(c, u, (30, 70))
 
 
 def _caught(c: Ctx, u: Entity, share: tuple[float, float]) -> None:
+    was = count(c)
     lost = max(1, _losses(u, c.rng.uniform(*share), 0))
     text = f"Security forces found {u.name} near {c.world.describe(*_start(u))}: about {lost} people killed or arrested."
     if u.strength.personnel < 8:
         u.activity = "destroyed"
         text += " The group no longer exists."
-    _out(c, "covert", "exposed", [u.id], _start(u), text)
+    _out(c, "covert", "exposed", [u.id], _start(u), text, toll=toll(c, was))
 
 
 def _new_id(c: Ctx, prefix: str) -> str:
