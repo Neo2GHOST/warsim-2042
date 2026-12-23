@@ -79,6 +79,7 @@ first three days. On the ground of its own state most of that arrives by itself,
   brigade for about 40 days or fills up four or five units nearby.
 - **The command decides.** The leader sets the supply policy: the staff decides for each unit, convoys go to the front, units without supplies march back to
   the depots, or push on without them. The staff then sends each convoy (`supply`, `load`) and each unit (`fetch_supply`, `resupply`).
+  When convoys go to the front, a unit without supplies that no convoy is free for may still march to supplies within 150 km.
 - **Weak points.** Enemy troops, partisans and saboteurs within 12 km of the road can ambush a column; own combat troops nearby halve the danger. Convoys can be
   bombed and overrun, and the winner takes a part of the load, as in a captured depot. A lost column is replaced only after weeks, with people from a depot.
 - A unit without supplies fights at 60% and loses morale. It attacks only when the leader chose to push on.

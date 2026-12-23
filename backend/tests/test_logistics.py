@@ -214,3 +214,20 @@ def test_a_beaten_remnant_does_not_fight_for_months(c):
     for e in L.customers(st, "DNU"):
         e.strength.personnel = int(e.strength.personnel * 0.3)
     assert not R.no_army(st, "EDR")               # the enemy is just as worn out
+
+
+def test_units_without_a_free_convoy_may_go_to_the_depot(c):
+    st = c.st
+    for u in L.customers(st, "DNU"):
+        u.strength.supply_days = 0.5
+    for x in L.convoys(st, "DNU")[1:]:            # one column is left, so only one unit is served
+        del st.entities[x.id]
+    near, other, far = L.customers(st, "DNU")[:3]
+    d = L.depots(st, "DNU")[0]
+    near.position, other.position = beside(d, 90), beside(d, 100)
+    if near.id in L.assign(st, "DNU").values():
+        near = other
+    assert near.id not in L.assign(st, "DNU").values()
+    opts = options(c, "DNU", "convoys_forward")[0]
+    assert opts[near.id]["stay"] == ["defend", "fetch_supply"] and "resupply" in opts[far.id]["stay"]
+    assert "No convoy is free for" in L.block(c.world, st, "DNU")

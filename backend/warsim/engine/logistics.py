@@ -11,7 +11,7 @@ from .rules import COMBAT_TYPES, COVERT, FIRE_RANGE, at_war, enemies_of, unit_ty
 BRIGADE = 2800                      # people that use one day of stock per day
 CONVOYS = 4                         # columns a side keeps on the road
 CREW, TRUCKS, PER_TRUCK = 250, 120, 0.35
-MAX_STOCK, START_STOCK, INCOME_PER_WEEK, RAIL_PER_WEEK = 120.0, 80.0, 38.0, 40.0
+MAX_STOCK, START_STOCK, INCOME_PER_WEEK, RAIL_PER_WEEK = 120.0, 80.0, 24.0, 40.0
 WORKING = 40                        # condition of a depot (percent) below which it hands out nothing
 DEPOT_KM, CONVOY_KM, SPILL_KM = 25, 15, 25
 FULL, LOW, CRITICAL = 10.0, 3.0, 1.5
@@ -21,7 +21,7 @@ FEEDERS = {"silo", "refinery", "rail_hub", "factory", "port"}
 
 POLICIES = {
     "staff_decides": "the general staff chooses for every unit",
-    "convoys_forward": "convoys bring supplies to the units, which hold their ground and wait for them",
+    "convoys_forward": "convoys bring supplies to the units, which hold their ground and wait for them; units no convoy is free for may go to a depot",
     "units_to_depots": "units that run out leave the line and march to the nearest supplies; the front gets thinner",
     "push_on": "units attack even without supplies; they fight badly and wear out fast",
 }
@@ -358,9 +358,12 @@ def works(world: WorldBase, st: WorldState, f: str) -> float:
 def block(world: WorldBase, st: WorldState, f: str) -> str:
     us = customers(st, f)
     low = [u for u in us if u.strength.supply_days < LOW]
+    plan = assign(st, f).values()
+    alone = [f"{u.name} ({s.name} is {km:.0f} km away)" for u in low if u.id not in plan for s, km in [nearest_source(st, u)] if s]
     if not us or not (depots(st, f) or convoys(st, f)):
         return ""
     return (f"SUPPLY: {len(low)} of {len(us)} units have less than {LOW:g} days left{': ' + ', '.join(u.name for u in low[:8]) if low else ''}. "
+            + (f"No convoy is free for: {', '.join(alone[:5])}. " if alone else "") +
             f"Depots: {'; '.join(f'{d.name} {d.cargo:.0f}' for d in depots(st, f)) or 'none works'}. "
             f"Convoys: {'; '.join(f'{x.name} {x.cargo:.0f} of {capacity(x):.0f} {x.near_anchor}' for x in convoys(st, f)) or 'none left'} "
             "(1 = one brigade for one day). A unit attacking for a week uses about 5 days, one that holds about 3.5; on own ground most of that arrives by "
@@ -396,9 +399,10 @@ def narrow(st: WorldState, own: dict[str, Entity], opts: dict[str, dict], policy
                 o["stay"] = [x for x in o["stay"] if x != "hold"]
                 if policy == "units_to_depots" and src:
                     o.update(stay=["fetch_supply"], move=[])
-                elif policy == "convoys_forward":
-                    o["stay"] = [x for x in o["stay"] if x != "fetch_supply"]
-                    o["move"] = []
+                elif policy == "convoys_forward" and i in plan.values():
+                    o.update(stay=[x for x in o["stay"] if x != "fetch_supply"], move=[])
+                elif policy == "convoys_forward" and src and km <= 150:   # nobody comes to them in time
+                    o.update(stay=["defend", "fetch_supply"], move=[])
     return rows
 
 
