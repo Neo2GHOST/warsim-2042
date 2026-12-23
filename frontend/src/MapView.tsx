@@ -4,8 +4,11 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { cellToBoundary, cellsToMultiPolygon, gridDisk, latLngToCell } from "h3-js";
 import { entityIcon, glyph, markerColor, markerIcon, objectiveIcon, type IconStyle } from "./icons";
 import { countState, findSpots, labelElement, type Spot } from "./stateLabels";
-import type { Story } from "./story";
-import { contactSvg } from "./unitIcons";
+import { smoothWay } from "./curves";
+import { drawImpact, drawShot, drawSmoke, impactOf, isMissile, shotOf, type Impact, type Shot } from "./effects";
+import { fadeSfx, playSfx } from "./sfx";
+import { callout, INCIDENTS, type Story } from "./story";
+import { contactSvg, unitTypeOf } from "./unitIcons";
 import { type Track, type Tracks, TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type KnowledgeItem, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
 
 const IMPACT = 0.6;      // share of a scene at which a weapon hits and a battle breaks out
@@ -16,6 +19,17 @@ const ZONES: Record<string, { color: string; glyph: string }> = {   // disaster 
 };
 const ZONE_OF_MARKER: Record<string, string> = { nuclear_strike: "nuclear", biological_attack: "biological", epidemic: "epidemic", contamination: "poisoning", flood: "flood" };
 const ZONE_NAME: Record<string, string> = { nuclear: "Nuclear fallout", radiation: "Radioactive contamination", biological: "Weapon-borne epidemic", epidemic: "Epidemic", poisoning: "Poisoned water and soil", flood: "Flood", fire: "Large fire" };
+/** Sound of a unit on the march, and of an event. */
+const MARCH: Record<string, string> = {
+  armor: "tanks", mechanized: "tanks", infantry: "march", marines: "march", airborne: "march", partisans: "march", recon: "trucks", civilian: "crowd", saboteur: "march", collaborator: "march",
+  air: "jet", fighter: "jet", strike_aircraft: "jet", spy_plane: "jet", drone: "drone", uav_recon: "drone", uav_strike: "drone", ship: "flood",
+};
+const EVENT_SOUND: Record<string, string> = {
+  epidemic: "cough", flood: "flood", contamination: "gas", fire: "fire", explosion: "explosion", accident: "siren", refugees: "crowd", civilian_casualties: "panic", weather: "storm",
+  political: "propaganda", recruitment: "propaganda", sabotage: "ambush", battle: "battle", destroyed_target: "explosion", biological_attack: "cough", nuclear_strike: "nuclear", other: "radio",
+};
+const IMPACT_SOUND: Record<Impact, string> = { blast: "explosion", "big blast": "explosion", nuclear: "nuclear", gas: "gas", shells: "shells", stopped: "explosion", missed: "shells", scan: "radio" };
+const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 const unit = (x: number) => Math.max(0, Math.min(1, x));
 type Way = { pts: [number, number][]; at: number[] };   // [lon, lat] points and the share of the way (0-1) at each
@@ -81,6 +95,8 @@ type Props = {
   scene: number | null;    // the running scene; null = the whole day is shown
   sceneKey: string;        // another one starts the scene from the beginning
   speed: number;
+  sounds: boolean;         // only one of two maps plays them
+  onSceneEnd?: (key: string) => void;   // everything in the running scene has been drawn
   autoCamera: boolean;     // the map follows the scenes
   onUserCamera?: () => void;
   tracks: Tracks | null;
@@ -119,7 +135,9 @@ export default function MapView(p: Props) {
   const cellIndex = useRef<Map<string, number>>(new Map());
   const painting = useRef<Set<string> | null>(null);
   const pendingStart = useRef<[number, number] | null>(null);
-  const sceneStart = useRef<{ key: string; t0: number } | null>(null);
+  const sceneStart = useRef<{ key: string; t0: number; heard: Set<number>; ended: boolean } | null>(null);
+  const shots = useRef<{ kind: Shot; way: Way; k: number }[]>([]);          // weapons in the air
+  const impacts = useRef<{ kind: Impact; at: [number, number]; k: number; km: number; seed: number }[]>([]);
   const anim = useRef(0);
   const unitMks = useRef<Map<string, maplibregl.Marker>>(new Map());
   const markerEls = useRef<Map<string, HTMLElement>>(new Map());
@@ -129,6 +147,7 @@ export default function MapView(p: Props) {
   const spots = useRef<Map<string, Spot & { cell: string }>>(new Map());
   const home = useRef<{ center: maplibregl.LngLat; zoom: number } | null>(null);   // the user's view, shown again after the scenes
   const trajCanvas = useRef<HTMLCanvasElement | null>(null);
+  const fxCanvas = useRef<HTMLCanvasElement | null>(null);   // weapons and explosions, over the icons
   const trajLines = useRef<{ pts: [number, number][]; color: string; width: number; opacity: number }[]>([]);
   const props = useRef(p);
   props.current = p;
@@ -220,6 +239,10 @@ export default function MapView(p: Props) {
     lines.className = "traj-canvas";
     map.getCanvas().after(lines);
     trajCanvas.current = lines;
+    const fx = document.createElement("canvas");
+    fx.className = "traj-canvas fx";
+    lines.after(fx);
+    fxCanvas.current = fx;
     const dashes = window.setInterval(() => { if (trajLines.current.length && !document.hidden) drawTraj(); }, 50);
     map.on("move", drawTraj);
     map.on("resize", drawTraj);
@@ -543,25 +566,47 @@ export default function MapView(p: Props) {
   }
 
   /** Lines of the weapons. In the running scene they grow (k = 0-1), those of later scenes are not shown yet. */
-  function refreshTraj(k = 1) {
+  function refreshTraj(shown?: Map<string, number>) {
     const { state, story, scene, layers } = props.current;
     const out: typeof trajLines.current = [];
     if (layers.trajectories && layers.markers) for (const m of Object.values(state.markers)) {
       const sc = scene === null ? -1 : story?.markerScene.get(m.id) ?? -1;
       if (!visibleMarker(m) || !m.path || m.path.length < 2 || sc > (scene ?? 0)) continue;
-      let coords = ["missile_strike", "artillery_fire", "nuclear_strike", "biological_attack"].includes(m.type)
-        ? arc(m.path[0], m.path[m.path.length - 1], 0.18)
-        : m.path.map(([la, lo]) => [lo, la] as [number, number]);
-      if (sc >= 0 && sc === scene && k < 1) {
+      let coords = lineOf(m);
+      const k = sc >= 0 && sc === scene ? shown?.get(m.id) ?? 1 : 1, flying = k < 1 && !!shotOf(m);
+      if (k <= 0) continue;
+      if (k < 1) {
         const way = pathWay(coords);
         coords = [...coords.filter((_, i) => way.at[i] < k), along(way, k)];
         if (coords.length < 2) continue;
       }
       const width = m.type === "nuclear_strike" || m.type === "biological_attack" ? 5 : m.type === "missile_strike" ? 3.2 : 2.4;
-      out.push({ pts: coords, color: markerColor(m.type), opacity: props.current.markerOpacity(m), width });
+      out.push({ pts: coords, color: markerColor(m.type), opacity: props.current.markerOpacity(m) * (flying ? 0.35 : 1), width });
     }
     trajLines.current = out;
     drawTraj();
+  }
+
+  /** The weapons in the air and the effects where they hit; drawn over the lines. */
+  function drawEffects(w: number, h: number, r: number) {
+    const map = mapRef.current!, cv = fxCanvas.current, t = performance.now() / 1000, any = shots.current.length + impacts.current.length > 0;
+    if (!cv || (!any && cv.style.display === "none")) return;
+    cv.style.display = any ? "" : "none";
+    if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) {
+      cv.width = Math.round(w * r); cv.height = Math.round(h * r);
+      cv.style.width = `${w}px`; cv.style.height = `${h}px`;
+    }
+    const g = cv.getContext("2d")!;
+    g.setTransform(r, 0, 0, r, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const px = (at: [number, number], km: number) => (km * 512 * 2 ** map.getZoom()) / (40075 * Math.cos((at[1] * Math.PI) / 180));
+    for (const s of shots.current) {
+      const at = (q: number) => map.project(along(s.way, unit(q)));
+      if (isMissile(s.kind)) drawSmoke(g, at, s.k, s.kind === "biological");
+      const p = at(s.k), a = at(s.k - 0.015), b = at(s.k + 0.015);
+      drawShot(g, s.kind, p.x, p.y, Math.atan2(b.y - a.y, b.x - a.x), s.k, t);
+    }
+    for (const i of impacts.current) { const p = map.project(i.at); drawImpact(g, i.kind, p.x, p.y, i.k, px(i.at, i.km), i.seed, calm); }
   }
 
   /** Dashes and arrow heads that run from the weapon to the target. */
@@ -610,6 +655,7 @@ export default function MapView(p: Props) {
       }
     }
     g.globalAlpha = 1;
+    drawEffects(w, h, r);
   }
 
   /** Puts units and markers where they are in the running scene and lets the scene run. */
@@ -619,7 +665,14 @@ export default function MapView(p: Props) {
     const { story, scene, sceneKey, speed, tool } = props.current;
     const key = `${sceneKey}:${scene}`, sc = scene === null || tool.mode === "move" ? null : story?.scenes[scene] ?? null;
     const now = scene === null || !sc ? Infinity : scene;
-    if (sceneStart.current?.key !== key) sceneStart.current = { key, t0: performance.now() + (sc ? sc.camMs / speed : 0) };
+    if (sceneStart.current?.key !== key) {
+      if (sceneStart.current && props.current.sounds) fadeSfx(sc ? 1.2 : 2);
+      sceneStart.current = { key, t0: performance.now() + (sc ? sc.camMs / speed : 0), heard: new Set(), ended: false };
+    }
+    const run = sceneStart.current;
+    shots.current = []; impacts.current = [];
+    const cues: { at: number; name: string; volume: number }[] = [];   // sounds
+    const cue = (at: number, name: string, volume = 1) => { if (!cues.some((c) => c.name === name && Math.abs(c.at - at) < 0.12)) cues.push({ at, name, volume }); };
     const walking: { mk: maplibregl.Marker; way: Way; from: number; to: number }[] = [];
     for (const [id, pts] of story?.ways ?? []) {
       const mk = unitMks.current.get(id), n = story!.unitScene.get(id) ?? -1;
@@ -631,33 +684,79 @@ export default function MapView(p: Props) {
         const i = sc.units.indexOf(id), w = sc.kind === "battle" ? IMPACT : 1 / (1 + (sc.units.length - 1) * 0.75);
         const from = sc.kind === "battle" ? 0 : i * 0.75 * w;
         walking.push({ mk, way: wayOf(pts), from, to: from + w });
+        const e = props.current.state.entities[id];
+        if (e) cue(from, MARCH[unitTypeOf(e, props.current.state.factions)] ?? "trucks", sc.kind === "battle" ? 0.45 : 0.8);
       }
     }
-    const hits: HTMLElement[] = [];
+    // when each marker of the scene appears: weapons land one after another, events come one by one
+    const { state } = props.current, due = new Map<string, number>(), flights: { m: Marker; kind: Shot; hit: Impact; way: Way; from: number; to: number }[] = [];
+    const news = !sc ? [] : sc.markers.filter((id) => !shotOf(state.markers[id]) && state.markers[id]);
+    const armed = !sc ? [] : sc.markers.filter((id) => state.markers[id] && shotOf(state.markers[id]) && visibleMarker(state.markers[id]) && props.current.layers.markers);
+    const span = IMPACT / (1 + (armed.length - 1) * 0.35);
+    armed.forEach((id, i) => {
+      const m = state.markers[id], kind = shotOf(m)!, hit = impactOf(m, kind), from = i * 0.35 * span, to = from + span;
+      due.set(id, to + (hit === "nuclear" ? 0.2 : hit === "gas" ? 0.12 : 0.05));   // the icon comes out of the explosion
+      flights.push({ m, kind, hit, way: pathWay(lineOf(m)), from, to });
+      cue(from, isMissile(kind) ? "launch" : kind === "shells" ? "cannon" : kind === "drone" ? "drone" : "jet", 0.9);
+      if (isMissile(kind)) cue(from + span * 0.55, "whoosh", 0.7);
+      cue(to, IMPACT_SOUND[hit], hit === "stopped" || hit === "missed" ? 0.5 : hit === "scan" ? 0.6 : 1);
+      if (hit === "nuclear") cue(Math.max(0, to - 0.3), "siren", 0.5);
+    });
+    news.forEach((id, i) => {
+      const m = state.markers[id], at = sc!.kind === "event" ? i / news.length : IMPACT;
+      due.set(id, at);
+      if (sc!.kind === "event" && visibleMarker(m)) cue(at, /ambush/i.test(m.label) ? "ambush" : EVENT_SOUND[m.type] ?? "radio", 0.8);
+    });
+    if (sc?.kind === "battle") cue(news.length || armed.length ? IMPACT * 0.75 : 0.3, "battle");
+    const hits: [string, HTMLElement][] = [];
     waiting.current = new Set([...(story?.markerScene ?? [])].filter(([, n]) => n >= now).map(([id]) => id));
     for (const els of [markerEls.current, zoneEls.current]) for (const [id, el] of els) {
       el.style.display = waiting.current.has(id) ? "none" : "";
-      if (story?.markerScene.get(id) === now) hits.push(el);
+      el.querySelector(".mk-callout")?.remove();
+      el.classList.remove("told");
+      if (story?.markerScene.get(id) === now) hits.push([id, el]);
     }
     refreshZones();
     if (!sc) { refreshTraj(); return; }
-    const t0 = sceneStart.current.t0, dur = sc.playMs / speed, impact = sc.kind === "event" ? 0 : IMPACT;
-    const lines = sc.kind === "strike" || sc.markers.length > 0;
-    let shown = false, drawn = -1;
+    const t0 = run.t0, dur = sc.playMs / speed, open = new Set(sc.markers);
+    let settled = false;
     const tick = () => {
       const k = unit((performance.now() - t0) / dur);
       for (const m of walking) m.mk.setLngLat(along(m.way, ease(unit((k - m.from) / (m.to - m.from)))));
-      const line = Math.min(1, k / IMPACT);
-      if (lines && line !== drawn) refreshTraj(drawn = line);
-      if (!shown && k >= impact && performance.now() >= t0) {
-        shown = true;
-        for (const id of sc.markers) waiting.current.delete(id);
-        if (sc.markers.some((id) => zoneEls.current.has(id))) refreshZones();
-        hits.forEach((el) => { el.style.display = ""; el.classList.add("hit"); });
+      const begun = performance.now() >= t0;
+      if (begun && props.current.sounds) cues.forEach((c, i) => {
+        if (k < c.at || run.heard.has(i)) return;
+        run.heard.add(i);
+        if (k < c.at + 0.25 || k * dur < c.at * dur + 400) playSfx(c.name, c.volume);   // not what was missed while the page was hidden
+      });
+      if (flights.length) {
+        const part = new Map(flights.map((f): [string, number] => [f.m.id, begun ? unit((k - f.from) / (f.to - f.from)) : 0]));
+        shots.current = flights.filter((f) => { const q = part.get(f.m.id)!; return begun && q > 0 && q < (f.hit === "stopped" ? 0.86 : 1); }).map((f) => ({ kind: f.kind, way: f.way, k: isMissile(f.kind) ? fly(part.get(f.m.id)!) : part.get(f.m.id)! }));
+        impacts.current = flights.filter((f) => k > (f.hit === "stopped" ? f.from + 0.86 * (f.to - f.from) : f.to)).map((f, i) => {
+          const from = f.hit === "stopped" ? f.from + 0.86 * (f.to - f.from) : f.to;
+          return { kind: f.hit, at: f.hit === "stopped" ? along(f.way, isMissile(f.kind) ? fly(0.86) : 0.86) : f.way.pts[f.way.pts.length - 1], k: unit((k - from) / Math.min(1 - from, f.hit === "nuclear" || f.hit === "gas" ? 1 : 0.45)), km: f.m.radius_km || 15, seed: i * 31 + 5 };
+        });
+        refreshTraj(new Map(flights.map((f): [string, number] => [f.m.id, isMissile(f.kind) ? fly(part.get(f.m.id)!) : part.get(f.m.id)!])));
+      } else if (!settled) { settled = true; refreshTraj(); }
+      if (begun) for (const id of [...open]) {
+        if (k < (due.get(id) ?? 0)) continue;
+        open.delete(id);
+        waiting.current.delete(id);
+        if (zoneEls.current.has(id)) refreshZones();
+        for (const [i, el] of hits) if (i === id) { el.style.display = ""; el.classList.add("hit"); }
+        const m = state.markers[id], el = markerEls.current.get(id) ?? zoneEls.current.get(id);
+        if (m && el && (sc.kind === "event" || INCIDENTS.has(m.type))) {
+          for (const [, o] of hits) o.classList.replace("told", "said");   // the sign before makes room
+          const { head, sub } = callout(m), sign = document.createElement("div");
+          sign.className = "mk-callout";
+          sign.innerHTML = `<b>${esc(head)}</b>${sub ? `<span>${esc(sub)}</span>` : ""}`;
+          el.append(sign);
+          el.classList.remove("said"); el.classList.add("told");
+        }
       }
       if (k < 1) anim.current = requestAnimationFrame(tick);
+      else if (!run.ended) { run.ended = true; shots.current = []; impacts.current = []; drawTraj(); props.current.onSceneEnd?.(key); }
     };
-    if (!lines) refreshTraj();
     tick();
   }
 
@@ -692,7 +791,7 @@ export default function MapView(p: Props) {
         if (id && scene !== null && step === today && (story?.unitScene.get(id) ?? -1) > scene) continue;   // comes in a later scene
         const opacity = trackOpacity(step);
         if (opacity > 0) feats.push({ type: "Feature", properties: { color: state.factions[faction ?? ""]?.color ?? "#777", opacity, step },
-          geometry: { type: "LineString", coordinates: pts.map(([la, lo]) => [lo, la]) } });
+          geometry: { type: "LineString", coordinates: smoothWay(pts).map(([la, lo]) => [lo, la]) } });
       }
     };
     if (tracks) {
@@ -841,6 +940,16 @@ export default function MapView(p: Props) {
 
   return <div ref={div} className="map" />;
 }
+
+/** The line of a weapon, and of anything else that moves along a path. */
+function lineOf(m: Marker): [number, number][] {
+  const p = m.path!;
+  return ["missile_strike", "artillery_fire", "nuclear_strike", "biological_attack"].includes(m.type)
+    ? arc(p[0], p[p.length - 1], 0.18) : smoothWay(p).map(([la, lo]) => [lo, la] as [number, number]);
+}
+
+/** A missile starts slowly and gets faster. */
+const fly = (k: number) => Math.pow(k, 1.45);
 
 function circle(lat: number, lon: number, km: number, color: string): GeoJSON.Feature {
   const pts: [number, number][] = [];

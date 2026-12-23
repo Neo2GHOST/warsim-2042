@@ -14,6 +14,7 @@ import Intro, { INTRO, SAMPLE } from "./Intro";
 import type maplibregl from "maplibre-gl";
 import Inspector from "./Inspector";
 import Sound from "./Sound";
+import { setSfx, sfxSettings } from "./sfx";
 import ToolsPanel from "./ToolsPanel";
 import { MARKER_GROUPS, type Marker, type Op, type Place, type StepInfo, type Tracks, type WorldBase, type WorldState } from "./types";
 import type { IconStyle } from "./icons";
@@ -78,6 +79,8 @@ export default function App() {
   const [follow, setFollow] = useState(() => localStorage.getItem("warsim.camera") !== "off");   // the map follows the scenes
   const [ownCamera, setOwnCamera] = useState(false);   // the user moved the map: it stays theirs until the next day
   const storyBusy = useRef(false);
+  const loadingDay = useRef(false);   // a chosen day is on its way; its scenes have not begun
+  const [sfx, setSfxState] = useState(sfxSettings);
   const liveFollow = useRef(false);   // days made by the running simulation meanwhile are shown one after another
   storyBusy.current = scene !== null;
   useEffect(() => { localStorage.setItem("warsim.camera", follow ? "on" : "off"); }, [follow]);
@@ -264,13 +267,15 @@ export default function App() {
     setHoverEvent(null);
     setScene(null);
     let st, ed, art;
+    loadingDay.current = true;
     try {
       [st, ed, art] = await Promise.all([api.state(campaign, s), api.edits(campaign, s), api.artifacts(campaign, s)]);
     } catch (e) {
-      if (seq === navSeq.current) { target.current = step; setPlaying(false); notify(String((e as Error).message), "err"); }
+      if (seq === navSeq.current) { loadingDay.current = false; target.current = step; setPlaying(false); notify(String((e as Error).message), "err"); }
       return;
     }
     if (seq !== navSeq.current) return;
+    loadingDay.current = false;
     noteDays(campaign, newest.current, s);
     setStep(s);
     setState(st);
@@ -316,8 +321,9 @@ export default function App() {
           // The shown day itself was generated again: load it anew.
           const again = target.current === made;
           const wants = timelineShown.current && target.current === before && !document.querySelector("textarea.bigtext, .orders-editor");
-          if (wants && storyBusy.current) liveFollow.current = true;   // the shown day is still being played: this one comes after it
-          if (again || (wants && !storyBusy.current)) {
+          const busyDay = storyBusy.current || loadingDay.current || made > before + 1;   // several days at once: they are played one after another
+          if (wants && busyDay) liveFollow.current = true;   // the shown day is still being played: this one comes after it
+          if (again || (wants && !busyDay)) {
             const seq = ++navSeq.current;
             target.current = made;
             try {
@@ -390,12 +396,24 @@ export default function App() {
   }, [artifacts, state, tracks, step, viewer, viewer2, split, hiddenMarkers]);
   const storyRef = useRef(story);
   storyRef.current = story;
-  const storySpeed = speed * (liveFollow.current ? 1 + Math.max(0, lastStep - step - 1) * 0.5 : 1);   // catches up with the simulation
+  const behind = useRef(lastStep);
+  behind.current = lastStep;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const storySpeed = useMemo(() => speed * (liveFollow.current ? 1 + Math.max(0, behind.current - step - 1) * 0.5 : 1), [scene, sceneSeq, speed, step]);   // catches up with the simulation, never within a scene
+  const sceneKey = `${campaign}:${step}:${sceneSeq}`;
+  const nextScene = useRef<number | undefined>(undefined);
+  /** The map has drawn the whole scene: only now comes the next one, and after the last one the next day. */
+  const sceneEnd = (key: string) => {
+    if (scene === null || key !== `${sceneKey}:${scene}`) return;
+    window.clearTimeout(nextScene.current);
+    nextScene.current = window.setTimeout(() => setScene(scene + 1), 200 / storySpeed);
+  };
   useEffect(() => {
     if (scene === null) return;
     const s = storyRef.current?.scenes[scene];
-    const id = window.setTimeout(() => setScene(s ? scene + 1 : null), (s ? s.camMs + s.playMs + 200 : 500) / storySpeed);
-    return () => window.clearTimeout(id);
+    // the map reports the end of a scene (sceneEnd); this is for a page in the background, where nothing is drawn
+    nextScene.current = window.setTimeout(() => setScene(s ? scene + 1 : null), s ? (1.5 * (s.camMs + s.playMs)) / storySpeed + 4000 : 500 / storySpeed);
+    return () => window.clearTimeout(nextScene.current);
   }, [scene, sceneSeq, storySpeed]);
 
   const saveArtifact = async (kind: string, data: unknown, confirmDiscard = false, atStep?: number): Promise<boolean> => {
@@ -553,6 +571,9 @@ export default function App() {
       </select>
       <button onClick={() => (scene === null ? startStory() : setScene(null))} disabled={step === 0} title={scene === null ? "Play the shown day again, scene by scene" : "Show the end of the day at once"}>{scene === null ? "↻ day" : "⏭ skip"}</button>
       <label className="check" title="The map moves and zooms to every scene of the day. Moving the map yourself stops it until the next day."><input type="checkbox" checked={follow} onChange={(e) => { setFollow(e.target.checked); setOwnCamera(false); }} /> camera</label>
+      <label className="check sfx" title="Sounds of the scenes: marches, weapons, battles and events"><input type="checkbox" checked={sfx.on} onChange={(e) => { const s = { on: e.target.checked, volume: sfx.volume || 0.6 }; setSfx(s); setSfxState(s); }} /> sounds</label>
+      <input className="sfx-volume" type="range" min={0} max={100} value={sfx.on ? Math.round(sfx.volume * 100) : 0} aria-label="Volume of the sounds" title="Volume of the sounds"
+        onChange={(e) => { const v = Number(e.target.value) / 100, s = { on: v > 0, volume: v }; setSfx(s); setSfxState(s); }} />
     </div>
   );
 
@@ -605,7 +626,7 @@ export default function App() {
               <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} beliefsOf={beliefsOf}
                 layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                 onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                hiddenMarkerTypes={hiddenMarkers} step={step} story={story} scene={scene} sceneKey={`${campaign}:${step}:${sceneSeq}`} speed={storySpeed} autoCamera={follow && !ownCamera} onUserCamera={() => { if (storyBusy.current) setOwnCamera(true); }} tracks={tracks} trackOpacity={trackOpacity} camera={cam1} onMap={setMap}
+                hiddenMarkerTypes={hiddenMarkers} step={step} story={story} scene={scene} sceneKey={`${campaign}:${step}:${sceneSeq}`} speed={storySpeed} sounds onSceneEnd={sceneEnd} autoCamera={follow && !ownCamera} onUserCamera={() => { if (storyBusy.current) setOwnCamera(true); }} tracks={tracks} trackOpacity={trackOpacity} camera={cam1} onMap={setMap}
                 onCamera={split ? (c) => setCam2({ ...c, seq: Date.now() }) : undefined} />
               {split && <div className="maplabel">{viewer ? (state.factions[viewer]?.name ?? state.entities[viewer]?.name) : "Truth (God)"}</div>}
             </div>
@@ -614,7 +635,7 @@ export default function App() {
                 <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer2} beliefsOf={null}
                   layers={layers} tool={{ ...tool, mode: "select" }} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                   onOps={() => notify("Edit on the left map", "warn")} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
-                  hiddenMarkerTypes={hiddenMarkers} step={step} story={story} scene={scene} sceneKey={`${campaign}:${step}:${sceneSeq}`} speed={storySpeed} autoCamera={follow && !ownCamera} onUserCamera={() => { if (storyBusy.current) setOwnCamera(true); }} tracks={tracks} trackOpacity={trackOpacity} camera={cam2}
+                  hiddenMarkerTypes={hiddenMarkers} step={step} story={story} scene={scene} sceneKey={`${campaign}:${step}:${sceneSeq}`} speed={storySpeed} sounds={false} autoCamera={follow && !ownCamera} onUserCamera={() => { if (storyBusy.current) setOwnCamera(true); }} tracks={tracks} trackOpacity={trackOpacity} camera={cam2}
                   onCamera={(c) => setCam1({ ...c, seq: Date.now() })} />
                 <div className="maplabel">{viewer2 ? state.factions[viewer2]?.name : "Truth (God)"}</div>
               </div>
@@ -637,7 +658,7 @@ export default function App() {
               {factions.filter((f) => f.playable || f.kind === "state").map((f) => (
                 <div key={f.id}><span className="swatch" style={{ background: f.color }} /> {f.short}</div>))}
             </div>
-            {step > 0 && (artifacts.key_moments?.[0] || artifacts.chronicle) && (
+            {step > 0 && scene === null && (artifacts.key_moments?.[0] || artifacts.chronicle) && (
               <div className="present-caption">{artifacts.key_moments?.[0] ? `◆ ${artifacts.key_moments[0]}` : String(artifacts.chronicle).split(/(?<=\.)\s/).slice(0, 2).join(" ")}</div>
             )}
             <div className="present-fiction">AI-generated fiction</div>
