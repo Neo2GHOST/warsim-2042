@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { arrowHead, ROUTES, strokeRoute, type Route } from "./routes";
 import type { WorldState } from "./types";
 import { pictorialSvg, UNIT_TYPES, UNIT_TYPE_LABEL } from "./unitIcons";
 
@@ -38,6 +40,32 @@ export function WarSituation({ state }: { state: WorldState }) {
           <tr key={n}><td>{state.factions[n]?.name ?? n}</td>{rivals.map((f) => <td key={f}>{signed(row[f] ?? 0)}</td>)}</tr>))}</tbody>
       </table>
     </section>
+  );
+}
+
+/** A piece of a route, drawn by the same code as on the map. */
+function RouteSample({ route, color }: { route: Route; color: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const cv = ref.current!, g = cv.getContext("2d")!, r = window.devicePixelRatio || 1;
+    cv.width = 96 * r; cv.height = 28 * r;
+    g.setTransform(r, 0, 0, r, 0, 0);
+    const path = new Path2D(); path.moveTo(5, 14); path.lineTo(80, 14);
+    strokeRoute(g, path, route, color, 1, 0);
+    g.translate(78, 14); arrowHead(g, route, color);
+  }, [route, color]);
+  return <canvas ref={ref} style={{ width: 96, height: 28 }} />;
+}
+
+/** The colour of a route tells who acts, its pattern what it is. */
+export function RouteLegend({ colors }: { colors: string[] }) {
+  return (
+    <details open>
+      <summary>Routes on the map</summary>
+      <p className="muted small">The colour is always that of the side that acts. The pattern shows what it is.</p>
+      {Object.entries(ROUTES).map(([k, r], i) => <div key={k} className="legend"><RouteSample route={r} color={colors[i % colors.length] ?? "#6b7280"} /> {r.label}</div>)}
+      <div className="legend"><svg width="96" height="28"><path d="M5 14H90" stroke={colors[0] ?? "#6b7280"} strokeWidth="3" /></svg> way of a unit (no arrows)</div>
+    </details>
   );
 }
 

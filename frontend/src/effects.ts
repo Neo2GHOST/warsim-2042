@@ -38,8 +38,8 @@ function ball(g: G, x: number, y: number, r: number, stops: [number, string][]) 
   g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
 }
 
-/** The weapon itself, its nose towards +x. t = seconds, for the flicker of the flame. */
-export function drawShot(g: G, s: Shot, x: number, y: number, angle: number, k: number, t: number) {
+/** The weapon itself in the colour of its side, its nose towards +x. t = seconds, for the flicker of the flame. */
+export function drawShot(g: G, s: Shot, x: number, y: number, angle: number, k: number, t: number, side: string) {
   g.save();
   g.translate(x, y); g.rotate(angle);
   g.lineJoin = "round"; g.strokeStyle = "#1b1d21"; g.lineWidth = 1.2;
@@ -50,7 +50,7 @@ export function drawShot(g: G, s: Shot, x: number, y: number, angle: number, k: 
     const flame = g.createLinearGradient(-14, 0, -14 - f, 0);
     flame.addColorStop(0, "#fff"); flame.addColorStop(0.3, "#ffe27a"); flame.addColorStop(0.7, "#ff7a1a"); flame.addColorStop(1, "#ff3a0000");
     g.fillStyle = flame; g.beginPath(); g.moveTo(-14, -3.4); g.quadraticCurveTo(-14 - f * 0.5, -5, -14 - f, 0); g.quadraticCurveTo(-14 - f * 0.5, 5, -14, 3.4); g.fill();
-    const fin = { medium: "#b3261e", long: "#1d56a8", nuclear: "#e0a800", biological: "#5e9c00" }[s as "medium"];
+    const fin = { medium: side, long: side, nuclear: "#e0a800", biological: "#5e9c00" }[s as "medium"];
     g.fillStyle = fin;
     g.beginPath(); g.moveTo(-7, -3); g.lineTo(-15, -9); g.lineTo(-13.5, -2); g.lineTo(-13.5, 2); g.lineTo(-15, 9); g.lineTo(-7, 3); g.closePath(); g.fill(); g.stroke();
     if (s === "medium") { g.beginPath(); g.moveTo(4, -3); g.lineTo(-1, -7); g.lineTo(-2, 0); g.lineTo(-1, 7); g.lineTo(4, 3); g.closePath(); g.fill(); g.stroke(); }
@@ -73,11 +73,11 @@ export function drawShot(g: G, s: Shot, x: number, y: number, angle: number, k: 
     g.scale(1.15, 1.15);
     g.strokeStyle = "#ffffffb0"; g.lineWidth = 1.6;
     for (const q of [-2, 2]) { g.beginPath(); g.moveTo(-13, q); g.lineTo(-38, q); g.stroke(); }
-    g.fillStyle = "#3c5aa6"; g.strokeStyle = "#fff"; g.lineWidth = 1.2;
+    g.fillStyle = side; g.strokeStyle = "#fff"; g.lineWidth = 1.2;
     g.beginPath(); g.moveTo(17, 0); g.lineTo(9, -2.4); g.lineTo(3, -2.8); g.lineTo(-7, -13); g.lineTo(-10, -13); g.lineTo(-6, -3); g.lineTo(-11, -2.6); g.lineTo(-15, -7); g.lineTo(-17, -7); g.lineTo(-15, 0);
     g.lineTo(-17, 7); g.lineTo(-15, 7); g.lineTo(-11, 2.6); g.lineTo(-6, 3); g.lineTo(-10, 13); g.lineTo(-7, 13); g.lineTo(3, 2.8); g.lineTo(9, 2.4); g.closePath(); g.fill(); g.stroke();
   } else {
-    g.fillStyle = "#5b4ea8"; g.strokeStyle = "#fff";
+    g.fillStyle = side; g.strokeStyle = "#fff";
     g.beginPath(); g.moveTo(12, 0); g.lineTo(4, -2); g.lineTo(3, -14); g.lineTo(-1, -14); g.lineTo(-2, -2); g.lineTo(-9, -1.5); g.lineTo(-10, -5); g.lineTo(-13, -5); g.lineTo(-12, 0);
     g.lineTo(-13, 5); g.lineTo(-10, 5); g.lineTo(-9, 1.5); g.lineTo(-2, 2); g.lineTo(-1, 14); g.lineTo(3, 14); g.lineTo(4, 2); g.closePath(); g.fill(); g.stroke();
     g.strokeStyle = "#1b1d21c0"; g.lineWidth = 1.4; g.beginPath(); g.moveTo(-14, -6 * Math.sin(t * 70)); g.lineTo(-14, 6 * Math.sin(t * 70)); g.stroke();
@@ -117,7 +117,7 @@ function blast(g: G, x: number, y: number, k: number, r: number, seed: number) {
 }
 
 /** The effect of a hit; k = 0-1. area = radius of the contaminated ground in pixels. */
-export function drawImpact(g: G, kind: Impact, x: number, y: number, k: number, area: number, seed: number, calm: boolean) {
+export function drawImpact(g: G, kind: Impact, x: number, y: number, k: number, area: number, seed: number, calm: boolean, side: string) {
   if (k <= 0 || k >= 1) return;
   g.save();
   const rest = 1 - k, out = 1 - Math.pow(1 - k, 3);
@@ -141,7 +141,7 @@ export function drawImpact(g: G, kind: Impact, x: number, y: number, k: number, 
   } else if (kind === "scan") {
     for (const d of [0, 0.25]) {
       const q = clamp((k - d) / 0.75);
-      g.globalAlpha = 0.9 * (1 - q); g.strokeStyle = "#1d56a8"; g.lineWidth = 3; g.setLineDash([7, 5]);
+      g.globalAlpha = 0.9 * (1 - q); g.strokeStyle = side; g.lineWidth = 3; g.setLineDash([7, 5]);
       if (q > 0) { g.beginPath(); g.arc(x, y, 12 + 44 * q, 0, TAU); g.stroke(); }
     }
   } else if (kind === "gas") {

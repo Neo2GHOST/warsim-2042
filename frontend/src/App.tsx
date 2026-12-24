@@ -5,7 +5,7 @@ import RunDialog, { type RunParams } from "./RunDialog";
 import AISettings from "./AISettings";
 import PromptsView from "./PromptsView";
 import OrdersEditor from "./OrdersEditor";
-import { UnitLegend, WarSituation } from "./WarPanel";
+import { RouteLegend, UnitLegend, WarSituation } from "./WarPanel";
 import Briefing, { type BriefingData } from "./Briefing";
 import { buildStory, seesAs } from "./story";
 import MapView, { type CursorInfo, type Layers, type Selection, type Tool } from "./MapView";
@@ -786,6 +786,7 @@ export default function App() {
               {factions.filter((f) => Object.values(state.owner).includes(f.id)).map((f) => (
                 <div key={f.id} className="legend"><span className="swatch" style={{ background: f.color }} /> {f.name}</div>
               ))}
+              <RouteLegend colors={factions.filter((f) => f.playable && f.kind === "state").map((f) => f.color)} />
               <UnitLegend />
             </section>
             <section>

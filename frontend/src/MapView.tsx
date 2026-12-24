@@ -2,9 +2,10 @@ import { useEffect, useRef } from "react";
 import maplibregl, { type GeoJSONSource, type MapMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { cellToBoundary, cellsToMultiPolygon, gridDisk, latLngToCell } from "h3-js";
-import { entityIcon, glyph, markerColor, markerIcon, objectiveIcon, type IconStyle } from "./icons";
+import { entityIcon, glyph, markerIcon, objectiveIcon, type IconStyle } from "./icons";
 import { countState, findSpots, labelElement, type Spot } from "./stateLabels";
 import { smoothWay } from "./curves";
+import { arrowHead, routeOf, strokeRoute, type Route } from "./routes";
 import { drawImpact, drawShot, drawSmoke, impactOf, isMissile, shotOf, type Impact, type Shot } from "./effects";
 import { fadeSfx, playSfx } from "./sfx";
 import { callout, INCIDENTS, seesAs, type Story } from "./story";
@@ -56,6 +57,9 @@ function along({ pts, at }: Way, k: number): [number, number] {
   const f = (k - at[i - 1]) / (at[i] - at[i - 1] || 1);
   return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f];
 }
+
+/** Ordinary weapons: their icon has the colour of the side that used them. */
+const ATTACKS = new Set(["missile_strike", "artillery_fire", "air_sortie", "drone_activity", "naval_track"]);
 
 export type Layers = {
   terrain: boolean; owners: boolean; borders: boolean; grey: boolean; grid: boolean; rivers: boolean;
@@ -139,8 +143,8 @@ export default function MapView(p: Props) {
   const painting = useRef<Set<string> | null>(null);
   const pendingStart = useRef<[number, number] | null>(null);
   const sceneStart = useRef<{ key: string; t0: number; heard: Set<number>; counted: Set<number>; ended: boolean } | null>(null);
-  const shots = useRef<{ kind: Shot; way: Way; k: number }[]>([]);          // weapons in the air
-  const impacts = useRef<{ kind: Impact; at: [number, number]; k: number; km: number; seed: number }[]>([]);
+  const shots = useRef<{ kind: Shot; way: Way; k: number; color: string }[]>([]);          // weapons in the air
+  const impacts = useRef<{ kind: Impact; at: [number, number]; k: number; km: number; seed: number; color: string }[]>([]);
   const anim = useRef(0);
   const unitMks = useRef<Map<string, maplibregl.Marker>>(new Map());
   const markerEls = useRef<Map<string, HTMLElement>>(new Map());
@@ -152,7 +156,7 @@ export default function MapView(p: Props) {
   const home = useRef<{ center: maplibregl.LngLat; zoom: number } | null>(null);   // the user's view, shown again after the scenes
   const trajCanvas = useRef<HTMLCanvasElement | null>(null);
   const fxCanvas = useRef<HTMLCanvasElement | null>(null);   // weapons and explosions, over the icons
-  const trajLines = useRef<{ pts: [number, number][]; color: string; width: number; opacity: number }[]>([]);
+  const trajLines = useRef<{ pts: [number, number][]; color: string; route: Route; opacity: number }[]>([]);
   const props = useRef(p);
   props.current = p;
 
@@ -435,7 +439,7 @@ export default function MapView(p: Props) {
       for (const m of Object.values(state.markers)) {
         if (!visibleMarker(m)) continue;
         if (layers["disaster areas"] && state.hazards?.[`hz-${m.id}`] && !m.path?.length && m.step !== props.current.step) continue;   // its area has a label of its own
-        const el = markerIcon(m, props.current.markerOpacity(m), zoom);
+        const el = markerIcon(m, props.current.markerOpacity(m), zoom, ATTACKS.has(m.type) && m.path?.length > 1 && m.faction ? sideColor(m) : undefined);
         markerEls.current.set(m.id, el);
         if (selection?.type === "marker" && selection.id === m.id) el.classList.add("selected");
         const cas = Object.entries(m.casualties ?? {}).map(([k, v]) => `${esc(k.toUpperCase())} ${v}`).join(", ");
@@ -569,6 +573,9 @@ export default function MapView(p: Props) {
     }
   }
 
+  /** Colour of the side that acts; grey when nobody knows who it was. */
+  const sideColor = (m: Marker) => props.current.state.factions[m.faction ?? ""]?.color ?? "#6b7280";
+
   /** Lines of the weapons. In the running scene they grow (k = 0-1), those of later scenes are not shown yet. */
   function refreshTraj(shown?: Map<string, number>) {
     const { state, story, scene, layers } = props.current;
@@ -584,8 +591,7 @@ export default function MapView(p: Props) {
         coords = [...coords.filter((_, i) => way.at[i] < k), along(way, k)];
         if (coords.length < 2) continue;
       }
-      const width = m.type === "nuclear_strike" || m.type === "biological_attack" ? 5 : m.type === "missile_strike" ? 3.2 : 2.4;
-      out.push({ pts: coords, color: markerColor(m.type), opacity: props.current.markerOpacity(m) * (flying ? 0.35 : 1), width });
+      out.push({ pts: coords, color: sideColor(m), opacity: props.current.markerOpacity(m) * (flying ? 0.35 : 1), route: routeOf(m) });
     }
     trajLines.current = out;
     drawTraj();
@@ -608,12 +614,12 @@ export default function MapView(p: Props) {
       const at = (q: number) => map.project(along(s.way, unit(q)));
       if (isMissile(s.kind)) drawSmoke(g, at, s.k, s.kind === "biological");
       const p = at(s.k), a = at(s.k - 0.015), b = at(s.k + 0.015);
-      drawShot(g, s.kind, p.x, p.y, Math.atan2(b.y - a.y, b.x - a.x), s.k, t);
+      drawShot(g, s.kind, p.x, p.y, Math.atan2(b.y - a.y, b.x - a.x), s.k, t, s.color);
     }
-    for (const i of impacts.current) { const p = map.project(i.at); drawImpact(g, i.kind, p.x, p.y, i.k, px(i.at, i.km), i.seed, calm); }
+    for (const i of impacts.current) { const p = map.project(i.at); drawImpact(g, i.kind, p.x, p.y, i.k, px(i.at, i.km), i.seed, calm, i.color); }
   }
 
-  /** Dashes and arrow heads that run from the weapon to the target. */
+  /** Lines with patterns and arrow heads that run from the weapon to the target. */
   function drawTraj() {
     const map = mapRef.current, cv = trajCanvas.current;
     if (!map || !cv) return;
@@ -631,17 +637,9 @@ export default function MapView(p: Props) {
       if (p.every((q) => q.x < 0) || p.every((q) => q.x > w) || p.every((q) => q.y < 0) || p.every((q) => q.y > h)) continue;
       const path = new Path2D();
       p.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y)));
-      g.globalAlpha = l.opacity * 0.75;
-      g.setLineDash([]);
-      g.strokeStyle = "#fff"; g.lineWidth = l.width + 2.5;
-      g.stroke(path);
+      strokeRoute(g, path, l.route, l.color, l.opacity, run);
       g.globalAlpha = l.opacity;
-      g.setLineDash([l.width * 4, l.width * 2.6]);
-      g.lineDashOffset = -run;
-      g.strokeStyle = l.color; g.lineWidth = l.width;
-      g.stroke(path);
-      g.setLineDash([]);
-      const step = 80, a = 4 + l.width * 1.7;
+      const step = 80;
       let next = run % step, gone = 0;
       for (let i = 1; i < p.length; i++) {
         const dx = p[i].x - p[i - 1].x, dy = p[i].y - p[i - 1].y, d = Math.hypot(dx, dy);
@@ -650,9 +648,7 @@ export default function MapView(p: Props) {
           g.save();
           g.translate(p[i - 1].x + dx * f, p[i - 1].y + dy * f);
           g.rotate(Math.atan2(dy, dx));
-          g.beginPath(); g.moveTo(a, 0); g.lineTo(-a * 0.8, -a * 0.85); g.lineTo(-a * 0.35, 0); g.lineTo(-a * 0.8, a * 0.85); g.closePath();
-          g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.lineJoin = "round"; g.stroke();
-          g.fillStyle = l.color; g.fill();
+          arrowHead(g, l.route, l.color);
           g.restore();
         }
         gone += d;
@@ -746,10 +742,10 @@ export default function MapView(p: Props) {
       });
       if (flights.length) {
         const part = new Map(flights.map((f): [string, number] => [f.m.id, begun ? unit((k - f.from) / (f.to - f.from)) : 0]));
-        shots.current = flights.filter((f) => { const q = part.get(f.m.id)!; return begun && q > 0 && q < (f.hit === "stopped" ? 0.86 : 1); }).map((f) => ({ kind: f.kind, way: f.way, k: isMissile(f.kind) ? fly(part.get(f.m.id)!) : part.get(f.m.id)! }));
+        shots.current = flights.filter((f) => { const q = part.get(f.m.id)!; return begun && q > 0 && q < (f.hit === "stopped" ? 0.86 : 1); }).map((f) => ({ kind: f.kind, color: sideColor(f.m), way: f.way, k: isMissile(f.kind) ? fly(part.get(f.m.id)!) : part.get(f.m.id)! }));
         impacts.current = flights.filter((f) => k > (f.hit === "stopped" ? f.from + 0.86 * (f.to - f.from) : f.to)).map((f, i) => {
           const from = f.hit === "stopped" ? f.from + 0.86 * (f.to - f.from) : f.to;
-          return { kind: f.hit, at: f.hit === "stopped" ? along(f.way, isMissile(f.kind) ? fly(0.86) : 0.86) : f.way.pts[f.way.pts.length - 1], k: unit((k - from) / Math.min(1 - from, f.hit === "nuclear" || f.hit === "gas" ? 1 : 0.45)), km: f.m.radius_km || 15, seed: i * 31 + 5 };
+          return { kind: f.hit, color: sideColor(f.m), at: f.hit === "stopped" ? along(f.way, isMissile(f.kind) ? fly(0.86) : 0.86) : f.way.pts[f.way.pts.length - 1], k: unit((k - from) / Math.min(1 - from, f.hit === "nuclear" || f.hit === "gas" ? 1 : 0.45)), km: f.m.radius_km || 15, seed: i * 31 + 5 };
         });
         refreshTraj(new Map(flights.map((f): [string, number] => [f.m.id, isMissile(f.kind) ? fly(part.get(f.m.id)!) : part.get(f.m.id)!])));
       } else if (!settled) { settled = true; refreshTraj(); }
