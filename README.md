@@ -27,27 +27,7 @@ what is true and decides what really happens. The war goes round in a loop, and 
    rolls the dice, and God decides who wins each battle and at what cost, within limits.
 5. **God writes it down.** The chronicle tells the story of the turn, and new reports go to the sides. The next turn starts from there.
 
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 420, "rankSpacing": 40}}}%%
-flowchart TD
-    R["<b>1. God reports</b><br/>each side learns only what it could find out"]
-    A["<b>2. Side A</b><br/>strategy and orders"]
-    B["<b>2. Side B</b><br/>strategy and orders"]
-    W["<b>3. The world</b><br/>unexpected events, other states"]
-    G["<b>4. God decides what really happened</b><br/>the program moves units and rolls the dice,<br/>God decides the battles"]
-    C["<b>5. God writes the chronicle</b><br/>the story of this turn"]
-    U(["<b>You</b><br/>watch, or change anything"])
-
-    R -->|"what A knows"| A
-    R -->|"what B knows"| B
-    R --> W
-    A -->|"plans"| G
-    B -->|"plans"| G
-    W -->|"events"| G
-    G --> C
-    C ==>|"next turn"| R
-    C -.- U
-```
+![One turn: God reports to each side only what it could find out; Side A and Side B plan their orders and the world adds events; God decides what really happened; God writes the chronicle, you watch or change anything, and the next turn begins](docs/images/game_loop.png)
 
 ## The story
 

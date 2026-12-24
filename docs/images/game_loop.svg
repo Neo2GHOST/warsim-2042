@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700" font-family="'Segoe UI',Arial,sans-serif" text-anchor="middle">
+<!-- Source of game_loop.png: open it in Chrome or Edge at 200 % and save the picture. -->
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#f1ecdf"/></marker>
+<marker id="y" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ffc83d"/></marker>
+</defs>
+<rect width="1000" height="700" fill="#0d131d"/>
+<g fill="none" stroke="#f1ecdf" stroke-width="2.5" stroke-linejoin="round">
+<path d="M500,115V152H205V213" marker-end="url(#a)"/><path d="M500,115V213" marker-end="url(#a)"/><path d="M500,152H805V213" marker-end="url(#a)"/>
+<path d="M205,307V368H400V408" marker-end="url(#a)"/><path d="M500,307V408" marker-end="url(#a)"/><path d="M805,307V368H600V408" marker-end="url(#a)"/>
+<path d="M500,530V578" marker-end="url(#a)"/>
+</g>
+<path d="M300,623H26V72H296" fill="none" stroke="#ffc83d" stroke-width="5" stroke-linejoin="round" marker-end="url(#y)"/>
+<path d="M706,623H740" stroke="#ffc83d" stroke-width="3" stroke-dasharray="4 7" stroke-linecap="round"/>
+<g fill="#1b2536" stroke="#f1ecdf" stroke-width="2.5">
+<rect x="300" y="30" width="400" height="85" rx="10"/>
+<rect x="60" y="215" width="290" height="92" rx="10" stroke="#4a90f0" stroke-width="3.5"/>
+<rect x="380" y="215" width="240" height="92" rx="10" stroke="#e2564a" stroke-width="3.5"/>
+<rect x="650" y="215" width="310" height="92" rx="10" stroke="#9aa5b8" stroke-width="3.5"/>
+<rect x="200" y="410" width="600" height="120" rx="10"/>
+<rect x="300" y="580" width="400" height="87" rx="10"/>
+<rect x="742" y="580" width="238" height="87" rx="43" fill="#ffc83d" stroke="none"/>
+</g>
+<g fill="#ffffff" font-size="23" font-weight="700">
+<text x="500" y="65">1. God reports</text><text x="205" y="254">2. Side A</text><text x="500" y="254">2. Side B</text><text x="805" y="254">3. The world</text>
+<text x="500" y="446">4. God decides what really happened</text><text x="500" y="616">5. God writes the chronicle</text><text x="861" y="616" fill="#0d131d">You</text>
+</g>
+<g fill="#d5dae3" font-size="19">
+<text x="500" y="95">each side learns only what it could find out</text>
+<text x="205" y="284">strategy and orders</text><text x="500" y="284">strategy and orders</text><text x="805" y="284">unexpected events, other states</text>
+<text x="500" y="478">the program moves units and rolls the dice,</text><text x="500" y="506">God decides the battles</text>
+<text x="500" y="646">the story of this turn</text><text x="861" y="645" fill="#0d131d" font-size="18">watch, or change anything</text>
+</g>
+<g fill="#f1ecdf" font-size="18" font-style="italic" text-anchor="start">
+<text x="217" y="188">what A knows</text><text x="512" y="188">what B knows</text>
+<text x="217" y="343">plans</text><text x="512" y="343">plans</text><text x="817" y="343">events</text>
+<text x="42" y="607" fill="#ffc83d" font-size="20" font-weight="700" font-style="normal">next turn</text>
+</g>
+</svg>
