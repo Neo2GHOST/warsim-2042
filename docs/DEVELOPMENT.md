@@ -22,7 +22,7 @@ Tests: `cd backend; ..\.venv\Scripts\python.exe -m pytest -q`
 
 - `backend/warsim/core` schemas, world base and anchor resolution, map operations
 - `backend/warsim/engine` step loop, movement, combat, fog of war, events
-- `backend/warsim/ai` agents, prompts, providers, exam of a model
+- `backend/warsim/ai` agents, prompts, providers, exam of a model; `pictures.py` and `gpu.py` draw the [pictures of events](PICTURES.md)
 - `backend/warsim/storage` campaign SQLite storage and the sample campaign
 - `backend/warsim/api` FastAPI app; `scenario.py` loads start maps
 - `frontend/` React + MapLibre GUI

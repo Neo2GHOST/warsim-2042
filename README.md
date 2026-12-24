@@ -152,6 +152,14 @@ One step can cover hours, a day or a week. The run can pause by itself at a key 
 
 ![The chronicle of a day](docs/images/chronicle.jpg)
 
+### Pictures of events
+
+The most important events, such as nuclear strikes, disasters, epidemics or statements of leaders, can get a picture. It appears while the event is played,
+and later when you point at its icon on the map. A small image model draws the pictures on your own GPU, in turns with the language model.
+It is a separate download of about 11 GB; see [Pictures of events](docs/PICTURES.md).
+
+![A nuclear strike with its picture](docs/images/pictures.jpg)
+
 ### See what each side sees
 
 No side knows everything. Each one gets reports about its enemy that are late, imprecise or simply wrong, and its AI decides from
