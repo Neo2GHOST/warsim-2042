@@ -24,6 +24,15 @@ ORDER = ("SELECT state_hash FROM steps ORDER BY step_no", "SELECT before_hash FR
          "SELECT blob FROM artifacts ORDER BY kind, step_no", "SELECT blob FROM llm_calls ORDER BY role, id")
 
 
+
+def _wanted(db: sqlite3.Connection) -> list[str]:
+    """Hashes of all blobs a campaign needs; the pictures are named only inside the lists of their steps."""
+    out = [h for q in ORDER for (h,) in db.execute(q)]
+    for (data,) in db.execute("SELECT b.data FROM artifacts a JOIN blobs b ON b.hash = a.blob WHERE a.kind = 'pictures' ORDER BY a.step_no").fetchall():
+        out += [p["img"] for p in json.loads(zlib.decompress(data))]
+    return list(dict.fromkeys(out))
+
+
 def export_sample(db_path: Path, out: Path) -> None:
     """Pack a campaign (read only; without the discarded future)."""
     src, db = sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True), sqlite3.connect(":memory:")
@@ -37,7 +46,7 @@ def export_sample(db_path: Path, out: Path) -> None:
                 cols = [c[0] for c in cur.description]
                 for row in cur:
                     f.write(json.dumps([t, dict(zip(cols, row))]) + "\n")
-            for h in dict.fromkeys(h for q in ORDER for (h,) in db.execute(q)):
+            for h in _wanted(db):
                 data = db.execute("SELECT data FROM blobs WHERE hash = ?", (h,)).fetchone()[0]
                 f.write(json.dumps(["blob", zlib.decompress(data).decode()], ensure_ascii=False) + "\n")
     finally:
@@ -63,7 +72,7 @@ def unpack_sample(src: Path, db_path: Path) -> None:
                 else:
                     raise CampaignError(f"{src.name}: unexpected row of {t!r}")
         have = {h for (h,) in db.execute("SELECT hash FROM blobs")}
-        if any(h not in have for q in ORDER for (h,) in db.execute(q)):
+        if any(h not in have for q in ORDER for (h,) in db.execute(q)) or any(h not in have for h in _wanted(db)):
             raise CampaignError(f"{src.name}: incomplete sample")
     finally:
         db.close()

@@ -242,3 +242,18 @@ def test_pictures_of_a_run(start, tmp_path, monkeypatch, mode):
     assert draws == {"step": [(0, 1), (1, 1)], "off": []}[mode]
     assert [p["step"] for p in c.pictures()] == ([] if mode == "off" else [1, 2])
     c.close()
+
+
+def test_a_sample_keeps_its_pictures(start, tmp_path):
+    from warsim.storage.sample import SUFFIX, export_sample, install_samples
+    st, cat = start
+    c = Campaign.create("S", st, {"catastrophe": cat}, tmp_path / "a")
+    c.append_step(st.model_copy(deep=True), st.date, 1, artifacts={"orders": {}})
+    with c.tx():
+        c.add_pictures(1, [{"id": "x", "type": "flood", "jpeg": JPEG}])
+    c.close()
+    export_sample(tmp_path / "a" / "S" / "campaign.db", tmp_path / "s" / ("S" + SUFFIX))
+    assert install_samples(tmp_path / "s", tmp_path / "b") == ["S"]
+    c = Campaign(tmp_path / "b" / "S" / "campaign.db")
+    assert c.picture(c.pictures()[0]["img"]) == base64.b64decode(JPEG)
+    c.close()
