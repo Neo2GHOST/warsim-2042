@@ -16,6 +16,7 @@ from ..core.schemas import MARKER_TTL, OpBatch
 from ..core.world import LocationError, get_world
 from ..scenario import build_initial_state, list_scenarios, load_yaml
 from ..ai.config import has_secret, load_config, save_config, set_secret, validate_config
+from ..ai import pictures
 from ..ai.exam import GOOD_B, MIN_B, Exam
 from ..ai.llm import test_provider
 from ..briefing import default_briefing, generate_briefing
@@ -52,7 +53,7 @@ async def _campaign_error(_, exc: CampaignError):
 def info():
     w = get_world()
     return {"fiction_notice": FICTION_NOTICE, "extent": w.extent, "h3_res": w.res, "cells": len(w.cells),
-            "anchors": len(w.gazetteer), "marker_ttl": MARKER_TTL,
+            "anchors": len(w.gazetteer), "marker_ttl": MARKER_TTL, "can_draw": not pictures.missing(pictures.settings(load_config())),
             "attribution": "Natural Earth; GeoNames (geonames.org, CC BY 4.0); NOAA ETOPO1"}
 
 
@@ -169,6 +170,38 @@ def step_artifacts(name: str, step: int):
     c = campaign(name)
     with c.lock:
         return {**c.artifacts(step), "_meta": c.artifact_meta(step)}
+
+
+@app.get("/api/campaigns/{name}/pictures")
+def all_pictures(name: str):
+    c = campaign(name)
+    with c.lock:
+        return c.pictures()
+
+
+@app.get("/api/campaigns/{name}/pictures/{blob}")
+def picture(name: str, blob: str):
+    c = campaign(name)
+    with c.lock:
+        data = c.picture(blob)
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@app.post("/api/campaigns/{name}/steps/{step}/pictures")
+def make_pictures(name: str, step: int):
+    """Draw (again) the pictures of one step that already exists."""
+    c = campaign(name)
+    with c.lock:
+        if not 1 <= step <= c.last_step():
+            raise HTTPException(404, "step not found")
+    if _exam.state.get("running"):
+        raise HTTPException(409, "a model test is running; wait for its end")
+    r = runner(name)
+    try:
+        r.start_pictures([step])
+    except (RuntimeError, ValueError) as e:
+        raise HTTPException(409 if isinstance(e, RuntimeError) else 400, str(e))
+    return r.snapshot()
 
 
 def _not_running(name: str) -> None:
@@ -386,7 +419,9 @@ def run_stop(name: str):
 @app.get("/api/ai/config")
 def ai_config():
     cfg = load_config()
-    return {"config": cfg, "has_key": {n: has_secret(n, p) for n, p in cfg["providers"].items()}}
+    pics = pictures.settings(cfg)
+    return {"config": cfg, "has_key": {n: has_secret(n, p) for n, p in cfg["providers"].items()},
+            "pictures": {**pics, "missing": pictures.missing(pics)}}
 
 
 class AIConfigReq(BaseModel):

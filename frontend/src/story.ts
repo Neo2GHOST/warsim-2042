@@ -20,6 +20,7 @@ export type Sees = { unit: (e: Entity) => boolean; marker: (m: Marker) => boolea
 const STRIKES = new Set(["missile_strike", "artillery_fire", "air_sortie", "drone_activity", "nuclear_strike", "biological_attack"]);
 const SUPER = new Set(["nuclear_strike", "biological_attack"]);
 const SIGN_MS = 1600;                  // each event has its sign for so long
+export const PICTURE_MS = 4200;        // each picture of an event is shown at least so long
 export const INCIDENTS = new Set(["epidemic", "flood", "contamination", "fire", "accident", "nuclear_strike", "biological_attack"]);   // have a sign also outside the scenes of events
 const HOLD_MS = 1700;
 const LIMIT = { move: 9, strike: 6, battle: 8, event: 5 };   // scenes of each kind
@@ -68,7 +69,7 @@ function route(parts: Part[], from: Pt | null): Part[] {
 
 const list = (t: string[]) => { const u = [...new Set(t)]; return u.length > 3 ? `${u.slice(0, 2).join(", ")} and ${u.length - 2} more` : u.join(", "); };
 
-export function buildStory(art: Record<string, any>, state: WorldState, tracks: Tracks | null, step: number, sees: Sees): Story {
+export function buildStory(art: Record<string, any>, state: WorldState, tracks: Tracks | null, step: number, sees: Sees, pictured: Set<string> = new Set()): Story {
   const ways = new Map<string, Pt[]>();
   for (const e of Object.values(state.entities)) {
     const pts = tracks?.units[e.id]?.find(([n]) => n === step)?.[1];
@@ -146,8 +147,8 @@ export function buildStory(art: Record<string, any>, state: WorldState, tracks: 
       const near = !!last && km(mid(box), mid(last)) < Math.max(120, 1.3 * span(last));
       const title = { move: "", strike: "", battle: "Fighting near ", event: "" }[kind] + list(p.titles);
       scenes.push({ kind, title, units: p.units, markers: p.markers, box, near, camMs: near ? 600 : 1300,
-        playMs: kind === "move" ? Math.min(3200, 900 + 500 * (n - 1)) : kind === "strike" ? (big ? 7500 : 3000 + 300 * Math.min(4, p.markers.length - 1)) : kind === "battle" ? 2400 : SIGN_MS * Math.min(6, Math.max(1, p.markers.length)),
-        holdMs: p.tolls.length ? HOLD_MS : 0, tolls: p.tolls });
+        playMs: kind === "move" ? Math.min(3200, 900 + 500 * (n - 1)) : kind === "strike" ? (big ? 7500 : 3000 + 300 * Math.min(4, p.markers.length - 1)) : kind === "battle" ? 2400 : Math.max(SIGN_MS, eventMs(p.markers, pictured).reduce((a, b) => a + b, 0)),
+        holdMs: Math.max(p.tolls.length ? HOLD_MS : 0, kind === "event" ? 0 : PICTURE_MS * p.markers.filter((i) => pictured.has(i)).length), tolls: p.tolls });
       if (kind !== "event" && !big && p.markers.some((i) => INCIDENTS.has(fresh.get(i)!.type))) scenes[scenes.length - 1].playMs += 1200;   // time to read the sign
       last = box;
     }
@@ -160,6 +161,12 @@ export function buildStory(art: Record<string, any>, state: WorldState, tracks: 
     s.markers.forEach((m) => markerScene.set(m, i));
   });
   return { scenes, unitScene, markerScene, ways };
+}
+
+/** Time for each event of a scene of events: signs are short, pictures need longer. */
+export function eventMs(markers: string[], pictured: Set<string>): number[] {
+  const signs = markers.filter((i) => !pictured.has(i)).length, sign = signs > 6 ? (6 * SIGN_MS) / signs : SIGN_MS;
+  return markers.map((i) => (pictured.has(i) ? PICTURE_MS : sign));
 }
 
 const cut = (s: string, n: number) => { const t = s.replace(/[.\s]+$/, ""); return t.length <= n ? t : `${t.slice(0, n).replace(/\s+\S*$/, "")}…`; };

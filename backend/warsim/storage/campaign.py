@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import random
@@ -172,7 +173,7 @@ class Campaign:
 
     # ------------------------------------------------ artifacts (design 3.4)
     PHASE_OF = {"orders": "P1", "minor_states": "P1", "weather": "P2", "events": "P2", "dice": "P2", "outcomes": "P5", "ops": "P5", "tracks": "P5",
-                "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "final_report": "P8", "agents": "P9", "observations": "P6", "intel": "P7", "briefing": "P0"}
+                "warnings": "P5", "chronicle": "P8", "key_moments": "P8", "public_news": "P8", "final_report": "P8", "agents": "P9", "pictures": "P9", "observations": "P6", "intel": "P7", "briefing": "P0"}
 
     def put_artifacts(self, step_no: int, artifacts: dict, author: str = "rules") -> None:
         for kind, data in artifacts.items():
@@ -208,6 +209,25 @@ class Campaign:
                                                               "before": old["blob"] if old else None, "after": h}]),
                  r["state_hash"], r["state_hash"], time.time()))
         return cur.lastrowid
+
+    def add_pictures(self, step_no: int, items: list[dict]) -> list[dict]:
+        """items: events with their JPEG (base64) from warsim.ai.pictures. The pictures become blobs, the step gets their list."""
+        from ..ai.pictures import record
+        out = [record(x, self.put_blob({"jpeg": x["jpeg"]})) for x in items if x.get("jpeg")]
+        if out:
+            self.put_artifacts(step_no, {"pictures": out}, author="ai")
+        return out
+
+    def pictures(self) -> list[dict]:
+        """All pictures of the campaign, for the icons of earlier days."""
+        rows = self.db.execute("SELECT step_no, blob FROM artifacts WHERE kind = 'pictures' ORDER BY step_no").fetchall()
+        return [{"step": r["step_no"], **p} for r in rows for p in self.get_blob(r["blob"])]
+
+    def picture(self, blob: str) -> bytes:
+        d = self.get_blob(blob)
+        if not isinstance(d, dict) or set(d) != {"jpeg"}:
+            raise CampaignError("not a picture")
+        return base64.b64decode(d["jpeg"])
 
     def artifact_meta(self, step_no: int) -> dict:
         rows = self.db.execute("SELECT kind, locked, author FROM artifacts WHERE step_no = ?", (step_no,)).fetchall()

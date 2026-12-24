@@ -1,4 +1,4 @@
-import type { Op, Place, StepInfo, Tracks, WorldBase, WorldState } from "./types";
+import type { EventPicture, Op, Place, StepInfo, Tracks, WorldBase, WorldState } from "./types";
 
 export type ExamResult = {
   verdict: "good" | "limited" | "bad"; model: string; size_b: number | null; seconds: number; calls: number; step_seconds: number | null;
@@ -12,7 +12,7 @@ export type ExamStatus = { running: boolean; provider?: string; done?: number; t
 export type RunStatus = {
   running: boolean; phase: string; done_steps: number; total_steps: number; last_step: number | null;
   message: string; stop_reason: string; error: string; started: number; log: string[]; use_ai?: boolean; cost_usd?: number;
-  progress?: number; eta_s?: number | null; stopping?: boolean;
+  progress?: number; eta_s?: number | null; stopping?: boolean; picture_note?: string; only_pictures?: boolean;
 };
 
 export class ApiError extends Error {
@@ -29,8 +29,12 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+export const pictureUrl = (name: string, p: EventPicture) => `/api/campaigns/${encodeURIComponent(name)}/pictures/${p.img}`;
+
 export const api = {
-  info: () => req<{ fiction_notice: string; attribution: string; marker_ttl: Record<string, number> }>("/api/info"),
+  pictures: (name: string) => req<EventPicture[]>(`/api/campaigns/${encodeURIComponent(name)}/pictures`),
+  makePictures: (name: string, step: number) => req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/steps/${step}/pictures`, { method: "POST" }),
+  info: () => req<{ fiction_notice: string; attribution: string; marker_ttl: Record<string, number>; can_draw?: boolean }>("/api/info"),
   world: () => req<WorldBase>("/api/world"),
   gazetteer: () => req<Place[]>("/api/gazetteer"),
   layer: (name: string) => req<GeoJSON.FeatureCollection>(`/api/layers/${name}`),
@@ -61,7 +65,7 @@ export const api = {
   run: (name: string, advance_days: number | null, step_size: string, pause_on: string[], reroll = false, use_ai = false) =>
     req<RunStatus>(`/api/campaigns/${encodeURIComponent(name)}/run`, {
       method: "POST", body: JSON.stringify({ advance_days, step_size, pause_on, reroll, use_ai }) }),
-  aiConfig: () => req<{ config: any; has_key: Record<string, boolean> }>("/api/ai/config"),
+  aiConfig: () => req<{ config: any; has_key: Record<string, boolean>; pictures?: { mode: string; max_per_step: number; missing: string[] } }>("/api/ai/config"),
   aiSave: (config: any) => req<{ config: any; has_key: Record<string, boolean> }>("/api/ai/config", { method: "PUT", body: JSON.stringify({ config }) }),
   aiSecret: (provider: string, key: string | null) => req<{ ok: boolean }>("/api/ai/secret", { method: "POST", body: JSON.stringify({ provider, key }) }),
   aiTest: (provider: string, config: any) => req<any>("/api/ai/test", { method: "POST", body: JSON.stringify({ provider, config }) }),

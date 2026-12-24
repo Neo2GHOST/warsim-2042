@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, type RunStatus } from "./api";
+import { api, ApiError, pictureUrl, type RunStatus } from "./api";
+import { BigPicture, Gallery, markerOf, useScenePicture, withStatements } from "./EventPictures";
 import FinalReport from "./FinalReport";
 import RunDialog, { type RunParams } from "./RunDialog";
 import AISettings from "./AISettings";
@@ -16,7 +17,7 @@ import Inspector from "./Inspector";
 import Sound from "./Sound";
 import { setSfx, sfxSettings } from "./sfx";
 import ToolsPanel from "./ToolsPanel";
-import { MARKER_GROUPS, type Marker, type Op, type Place, type StepInfo, type Tracks, type WorldBase, type WorldState } from "./types";
+import { MARKER_GROUPS, type EventPicture, type Marker, type Op, type Place, type StepInfo, type Tracks, type WorldBase, type WorldState } from "./types";
 import type { IconStyle } from "./icons";
 
 type Loaded = { base: WorldBase; places: Place[]; geo: Record<string, GeoJSON.FeatureCollection>; info: any };
@@ -254,6 +255,8 @@ export default function App() {
 
   // A click on the map shows the inspector, unless a text or orders are being edited in the panel.
   const selectOnMap = (sel: Selection) => {
+    const said = sel?.type === "marker" ? dayPics.find((x) => !x.marker && x.id === sel.id) : undefined;
+    if (said) { setOpenPic(said); return; }   // a statement is no marker of the state, there is nothing to inspect
     setSelection(sel);
     if (sel && !editOrders && !document.querySelector(".tabbody textarea")) setTab("inspect");
   };
@@ -373,7 +376,12 @@ export default function App() {
       if (!s.running) {
         setRun(s);
         window.clearInterval(id);
-        notify(s.error ? `Run failed: ${s.error}` : `Run ${s.stop_reason}: ${s.done_steps} step(s)`, s.error ? "err" : "ok");
+        if (s.last_step === lastSeen && !storyBusy.current && !document.querySelector("textarea.bigtext, .orders-editor")) {   // pictures drawn after the steps
+          const n = target.current, seq = navSeq.current, art = await api.artifacts(campaign, n);
+          if (live && seq === navSeq.current && n === target.current) setArtifacts(art);
+        }
+        if (s.only_pictures && !s.error) notify(s.picture_note || "Pictures finished", s.picture_note ? "err" : "ok");
+        else notify(s.error ? `Run failed: ${s.error}` : `Run ${s.stop_reason}: ${s.done_steps} step(s)`, s.error ? "err" : "ok");
       }
     };
     const id = window.setInterval(async () => {
@@ -406,12 +414,43 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, step, lastStep, playing]);
 
-  const story = useMemo(() => {
-    if (!state || step === 0) return null;
+  // pictures of events: those of the shown day are played with its scenes, those of earlier days are in the tooltips
+  const dayPics = useMemo(() => ((artifacts.pictures ?? []) as EventPicture[]).filter((x) => x.img), [artifacts]);
+  const mapState = useMemo(() => state && withStatements(state, dayPics, step), [state, dayPics, step]);
+  const dayPicOf = useMemo(() => new Map(dayPics.map((x) => [markerOf(x), x])), [dayPics]);
+  const [allPics, setAllPics] = useState<EventPicture[]>([]);
+  useEffect(() => {
+    let live = true;
+    setAllPics([]);
+    if (campaign) api.pictures(campaign).then((x) => live && setAllPics(x)).catch(() => undefined);
+    return () => { live = false; };
+  }, [campaign, steps, artifacts.pictures]);
+  const tipPics = useMemo(() => new Map([...allPics.filter((x) => x.marker), ...dayPics].map((x) => [markerOf(x), { url: pictureUrl(campaign ?? "", x) }])), [allPics, dayPics, campaign]);
+  useEffect(() => { if (campaign) dayPics.forEach((x) => { new Image().src = pictureUrl(campaign, x); }); }, [dayPics, campaign]);
+  const seenPics = useMemo(() => {
+    if (!state) return [];
     const a = seesAs(viewer, state), b = split ? seesAs(viewer2, state) : a;
+    return dayPics.filter((x) => !x.marker || (state.markers[x.marker] && (a.marker(state.markers[x.marker]) || b.marker(state.markers[x.marker]))));
+  }, [dayPics, state, viewer, viewer2, split]);
+  const [openPic, setOpenPic] = useState<EventPicture | null>(null);
+  useEffect(() => { setOpenPic(null); }, [campaign, step, sceneSeq]);
+  useEffect(() => {
+    if (!openPic) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpenPic(null); } };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [openPic]);
+  const drawPictures = async () => {
+    if (!campaign) return;
+    try { setRun(await api.makePictures(campaign, step)); } catch (e) { notify(String((e as Error).message), "err"); }
+  };
+
+  const story = useMemo(() => {
+    if (!mapState || step === 0) return null;
+    const state = mapState, a = seesAs(viewer, state), b = split ? seesAs(viewer2, state) : a;
     const shown = (m: Marker) => !hiddenMarkers.has(m.type);
-    return buildStory(artifacts, state, tracks, step, { unit: (e) => a.unit(e) || b.unit(e), marker: (m) => shown(m) && (a.marker(m) || b.marker(m)) });
-  }, [artifacts, state, tracks, step, viewer, viewer2, split, hiddenMarkers]);
+    return buildStory(artifacts, state, tracks, step, { unit: (e) => a.unit(e) || b.unit(e), marker: (m) => shown(m) && (a.marker(m) || b.marker(m)) }, new Set(dayPicOf.keys()));
+  }, [artifacts, mapState, dayPicOf, tracks, step, viewer, viewer2, split, hiddenMarkers]);
   const storyRef = useRef(story);
   storyRef.current = story;
   const behind = useRef(lastStep);
@@ -419,6 +458,7 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const storySpeed = useMemo(() => speed * (liveFollow.current ? 1 + Math.max(0, behind.current - step - 1) * 0.5 : 1), [scene, sceneSeq, speed, step]);   // catches up with the simulation, never within a scene
   const sceneKey = `${campaign}:${step}:${sceneSeq}`;
+  const scenePic = useScenePicture(dayPicOf, sceneKey, scene, storySpeed);
   const nextScene = useRef<number | undefined>(undefined);
   /** The map has drawn the whole scene: only now comes the next one, and after the last one the next day. */
   const sceneEnd = (key: string) => {
@@ -641,7 +681,7 @@ export default function App() {
         {state ? (
           <div className={"maps" + (split ? " split" : "")}>
             <div className="mapcell">
-              <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer} beliefsOf={beliefsOf}
+              <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={mapState ?? state} pictures={tipPics} onEvent={scenePic.onEvent} viewer={viewer} beliefsOf={beliefsOf}
                 layers={layers} tool={tool} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                 onOps={(ops, note) => sendOps(ops, note)} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
                 hiddenMarkerTypes={hiddenMarkers} step={step} story={story} scene={scene} sceneKey={`${campaign}:${step}:${sceneSeq}`} speed={storySpeed} sounds onSceneEnd={sceneEnd} autoCamera={follow && !ownCamera} onUserCamera={() => { if (storyBusy.current) setOwnCamera(true); }} tracks={tracks} trackOpacity={trackOpacity} camera={cam1} onMap={setMap}
@@ -650,7 +690,7 @@ export default function App() {
             </div>
             {split && (
               <div className="mapcell">
-                <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={state} viewer={viewer2} beliefsOf={null}
+                <MapView base={loaded.base} places={loaded.places} geo={loaded.geo} state={mapState ?? state} pictures={tipPics} viewer={viewer2} beliefsOf={null}
                   layers={layers} tool={{ ...tool, mode: "select" }} markerOpacity={markerOpacity} selection={selection} onSelect={selectOnMap}
                   onOps={() => notify("Edit on the left map", "warn")} onCursor={setCursor} flyTo={flyTo} iconStyle={iconStyle}
                   hiddenMarkerTypes={hiddenMarkers} step={step} story={story} scene={scene} sceneKey={`${campaign}:${step}:${sceneSeq}`} speed={storySpeed} sounds={false} autoCamera={follow && !ownCamera} onUserCamera={() => { if (storyBusy.current) setOwnCamera(true); }} tracks={tracks} trackOpacity={trackOpacity} camera={cam2}
@@ -727,7 +767,9 @@ export default function App() {
         {campaign && <div className="tabbody">
             {tab === "timeline" && state && (
               <Timeline steps={steps} step={step} unseen={unseen} events={dayEvents} hover={hoverEvent} onHover={setHoverEvent}
-                onPick={pickStep} onFly={(e) => { setOwnCamera(true); setFlyTo({ lat: e.lat, lon: e.lon, seq: Date.now() }); }} onReport={() => setReportOpen(true)}>
+                onPick={pickStep} onFly={(e) => { setOwnCamera(true); setFlyTo({ lat: e.lat, lon: e.lon, seq: Date.now() }); }} onReport={() => setReportOpen(true)}
+                gallery={campaign && step > 0 && (seenPics.length > 0 || loaded.info.can_draw) ? <Gallery campaign={campaign} pics={seenPics} onOpen={setOpenPic}
+                  onDraw={loaded.info.can_draw && !run?.running && !steps.find((x) => x.step_no === step)?.final ? drawPictures : undefined} /> : undefined}>
                 {playControls}
               </Timeline>
             )}
@@ -1004,6 +1046,7 @@ export default function App() {
       </aside>
 
       {tab === "timeline" && !present && state && scene === null && <EventLines map={map} events={dayEvents} hover={hoverEvent} />}
+      {campaign && (openPic ?? (scene !== null ? scenePic.shown : null)) && <BigPicture campaign={campaign} p={(openPic ?? scenePic.shown)!} onClose={openPic ? () => setOpenPic(null) : undefined} />}
       {intro !== null && <Intro index={intro} atStart={introAtStart} onGo={setIntro} onClose={closeIntro}
         onAtStart={(v) => { setIntroAtStart(v); localStorage.setItem("warsim.intro", v ? "on" : "off"); }} />}
       {settingsOpen && <AISettings onClose={() => setSettingsOpen(false)} notify={notify} />}

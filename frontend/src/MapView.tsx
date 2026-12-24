@@ -8,7 +8,7 @@ import { smoothWay } from "./curves";
 import { arrowHead, routeOf, strokeRoute, type Route } from "./routes";
 import { drawImpact, drawShot, drawSmoke, impactOf, isMissile, shotOf, type Impact, type Shot } from "./effects";
 import { fadeSfx, playSfx } from "./sfx";
-import { callout, INCIDENTS, seesAs, type Story } from "./story";
+import { callout, eventMs, INCIDENTS, seesAs, type Story } from "./story";
 import { gather, tollElement } from "./toll";
 import { contactSvg, unitTypeOf } from "./unitIcons";
 import { type Track, type Tracks, TERRAIN_COLORS, TRAJECTORY_TYPES, type Entity, type KnowledgeItem, type Marker, type Op, type Place, type WorldBase, type WorldState } from "./types";
@@ -103,6 +103,8 @@ type Props = {
   sceneKey: string;        // another one starts the scene from the beginning
   speed: number;
   sounds: boolean;         // only one of two maps plays them
+  onEvent?: (marker: string) => void;    // an event of the running scene has just happened
+  pictures?: Map<string, { url: string }>;   // pictures of events by marker, for the tooltip
   onSceneEnd?: (key: string) => void;   // everything in the running scene has been drawn
   autoCamera: boolean;     // the map follows the scenes
   onUserCamera?: () => void;
@@ -444,7 +446,8 @@ export default function MapView(p: Props) {
         if (selection?.type === "marker" && selection.id === m.id) el.classList.add("selected");
         const cas = Object.entries(m.casualties ?? {}).map(([k, v]) => `${esc(k.toUpperCase())} ${v}`).join(", ");
         el.addEventListener("mouseenter", () => showTooltip([m.position.lon, m.position.lat],
-          `<b>${esc(m.label)}</b><br><i>${esc(m.type.replace(/_/g, " "))}</i>${m.faction ? " · " + esc(m.faction) : ""}`
+          (props.current.pictures?.has(m.id) ? `<img class="tip-pic" src="${esc(props.current.pictures.get(m.id)!.url)}" width="300" height="228" alt="">` : "")
+          + `<b>${esc(m.label)}</b><br><i>${esc(m.type.replace(/_/g, " "))}</i>${m.faction ? " · " + esc(m.faction) : ""}`
           + `${cas ? "<br>" + cas : ""}${m.description ? "<br>" + esc(m.description) : ""}`));
         el.addEventListener("mouseleave", hideTooltip);
         el.addEventListener("click", (ev) => { ev.stopPropagation(); props.current.onSelect({ type: "marker", id: m.id }); });
@@ -712,8 +715,9 @@ export default function MapView(p: Props) {
       if (hit === "nuclear") cue(Math.max(0, to - 0.3), "siren", 0.5);
       if (hit === "big blast") cue(Math.max(0, to - 0.25), "alarm", 0.35);
     });
+    const times = eventMs(news, new Set(props.current.pictures?.keys())), all = times.reduce((a, b) => a + b, 0);
     news.forEach((id, i) => {
-      const m = state.markers[id], at = sc!.kind === "event" ? i / news.length : IMPACT;
+      const m = state.markers[id], at = sc!.kind === "event" ? times.slice(0, i).reduce((a, b) => a + b, 0) / all : IMPACT;
       due.set(id, at);
       if (sc!.kind === "event" && visibleMarker(m)) cue(at, eventSound(m), 0.8);
     });
@@ -753,6 +757,7 @@ export default function MapView(p: Props) {
         if (k < (due.get(id) ?? 0)) continue;
         open.delete(id);
         waiting.current.delete(id);
+        props.current.onEvent?.(id);
         if (zoneEls.current.has(id)) refreshZones();
         for (const [i, el] of hits) if (i === id) { el.style.display = ""; el.classList.add("hit"); }
         const m = state.markers[id], el = markerEls.current.get(id) ?? zoneEls.current.get(id);
@@ -773,7 +778,7 @@ export default function MapView(p: Props) {
         run.counted.add(i);
         tollMks.current.push(new maplibregl.Marker({ element: el, anchor: "top", offset: [0, 24] }).setLngLat([t.pos[1], t.pos[0]]).addTo(mapRef.current!));
       });
-      if (k < 1 || performance.now() < t0 + dur + (tolls.length ? sc.holdMs / speed : 0)) anim.current = requestAnimationFrame(tick);
+      if (k < 1 || performance.now() < t0 + dur + sc.holdMs / speed) anim.current = requestAnimationFrame(tick);
       else if (!run.ended) { run.ended = true; shots.current = []; impacts.current = []; drawTraj(); props.current.onSceneEnd?.(key); }
     };
     tick();
@@ -792,7 +797,8 @@ export default function MapView(p: Props) {
     if (!s) return;
     home.current ??= { center: map.getCenter(), zoom: map.getZoom() };
     const box = map.getContainer(), pad = Math.min(110, box.clientWidth * 0.16, box.clientHeight * 0.16);
-    const cam = map.cameraForBounds([[s.box[0], s.box[1]], [s.box[2], s.box[3]]], { padding: pad, maxZoom: 8.3 });
+    const under = s.markers.some((i) => props.current.pictures?.has(i)) ? Math.min(150, box.clientWidth * 0.14) : 0;   // the picture of the event covers the edge
+    const cam = map.cameraForBounds([[s.box[0], s.box[1]], [s.box[2], s.box[3]]], { padding: { top: pad, bottom: pad, left: pad, right: pad + under }, maxZoom: 8.3 });
     if (!cam?.center || cam.zoom === undefined) return;
     const duration = s.camMs / speed, z = map.getZoom();
     if (s.near && scene > 0) map.easeTo({ center: cam.center, zoom: cam.zoom < z ? cam.zoom : Math.max(z, cam.zoom - 1), duration });

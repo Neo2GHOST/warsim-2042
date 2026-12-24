@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type ExamStatus } from "./api";
 import ModelExam from "./ModelExam";
 
-const ROLES = ["faction.leader", "faction.staff", "faction.minor", "world.events", "god.judge", "god.adjudicator", "god.intel", "god.chronicler", "god.briefer", "default"];
+const ROLES = ["faction.leader", "faction.staff", "faction.minor", "world.events", "god.judge", "god.adjudicator", "god.intel", "god.chronicler", "god.briefer", "god.illustrator", "default"];
 const ROLE_HELP: Record<string, string> = {
   "faction.leader": "Head of state of each side: strategy, statements, notebook",
   "faction.staff": "General staff of each side: one order per unit",
@@ -13,6 +13,7 @@ const ROLE_HELP: Record<string, string> = {
   "god.intel": "God: intelligence report for each side from its observations",
   "god.chronicler": "God: chronicle and public news of the step",
   "god.briefer": "God: opening briefing for the player",
+  "god.illustrator": "God: describes the most important events for the image model",
   default: "Any other role",
 };
 
@@ -37,6 +38,7 @@ const RECOMMENDED: [string, string, string][] = [
 export default function AISettings({ onClose, notify }: { onClose: () => void; notify: (t: string, k?: "ok" | "warn" | "err") => void }) {
   const [cfg, setCfg] = useState<any>(null);
   const [hasKey, setHasKey] = useState<Record<string, boolean>>({});
+  const [pics, setPics] = useState<{ mode: string; max_per_step: number; missing: string[] } | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [tests, setTests] = useState<Record<string, any>>({});
   const [newProv, setNewProv] = useState("");
@@ -53,7 +55,7 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
     try { setExam(await api.aiExamStart(n, cfg)); } catch (e) { notify(String((e as Error).message), "err"); }
   };
 
-  useEffect(() => { api.aiConfig().then((r) => { setCfg(r.config); setHasKey(r.has_key); }); }, []);
+  useEffect(() => { api.aiConfig().then((r) => { setCfg(r.config); setHasKey(r.has_key); setPics(r.pictures ?? null); }); }, []);
   if (!cfg) return null;
 
   const setProv = (n: string, k: string, v: any) => setCfg({ ...cfg, providers: { ...cfg.providers, [n]: { ...cfg.providers[n], [k]: v } } });
@@ -157,6 +159,17 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
             );
           })}</tbody>
         </table>
+        <h4>Pictures of events</h4>
+        <div className="row">
+          <label>Draw <select value={cfg.pictures?.mode ?? pics?.mode ?? "step"} onChange={(e) => setCfg({ ...cfg, pictures: { ...cfg.pictures, mode: e.target.value } })}>
+            <option value="step">after every turn</option><option value="run">all at once when the run ends</option><option value="off">never</option></select></label>
+          <label>at most <input type="number" min={1} max={10} value={cfg.pictures?.max_per_step ?? pics?.max_per_step ?? 5}
+            onChange={(e) => setCfg({ ...cfg, pictures: { ...cfg.pictures, max_per_step: Number(e.target.value) } })} style={{ width: 46 }} /> pictures per turn</label>
+          {pics && <span className={pics.missing.length ? "bad" : "ok"}>{pics.missing.length ? "image generator not installed" : "image generator ready"}</span>}
+        </div>
+        <p className="muted small">A small image model on the same GPU draws the most important events: weapons of mass destruction, disasters, epidemics, civilian losses, sabotage, statements of leaders,
+          capitulation. The two models never work at the same time: the language model is unloaded meanwhile and loaded again, which makes a turn about half a minute longer.
+          {pics && pics.missing.length > 0 && <> Install it (about 11 GB) with <code>.venv\Scripts\python tools\get_image_generator.py</code>; without it the game runs without pictures.</>}</p>
         <h4>Budget</h4>
         <div className="row">
           <label>per step $ <input type="number" step={0.5} min={0} value={cfg.budget?.max_usd_per_step ?? 5} onChange={(e) => setCfg({ ...cfg, budget: { ...cfg.budget, max_usd_per_step: Number(e.target.value) } })} style={{ width: 70 }} /></label>

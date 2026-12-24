@@ -1,0 +1,207 @@
+import base64
+import json
+import threading
+import time
+
+import pytest
+
+from warsim.ai import gpu, llm, pictures as X
+from warsim.ai.config import load_config
+from warsim.core.schemas import Marker
+from warsim.core.world import get_world
+from warsim.engine.runner import Runner
+from warsim.scenario import build_initial_state, load_yaml
+from warsim.storage.campaign import Campaign, CampaignError
+
+JPEG = base64.b64encode(b"\xff\xd8\xff\xe0 picture").decode()
+
+
+@pytest.fixture(scope="module")
+def start():
+    cat = load_yaml("catastrophe_F.yaml")
+    return build_initial_state(get_world(), load_yaml("start_total_war.yaml"), cat, 1), cat
+
+
+def _mark(st, i, typ, sig=0.6, desc="", lat=49.0, **cas):
+    st.markers[i] = Marker(id=i, type=typ, label=typ, description=desc, position={"lat": lat, "lon": 35.0}, step=1, significance=sig, casualties=cas)
+
+
+ORDERS = {"DNU": {"information": [{"to": "EDR", "text": "secret"}, {"to": "ALL", "text": "We will never yield."}]},
+          "EDR": {"information": [{"to": "ALL", "text": "We will win."}]}, "PLS": {"information": [{"to": "ALL", "text": "Leave us alone."}]}}
+
+
+def _choose(st, orders=None, limit=5, recent=()):
+    return X.choose(st, 1, orders or {}, limit, list(recent), lambda f: (50.0, 30.0))
+
+
+def test_only_important_events_are_chosen(start):
+    st = start[0].model_copy(deep=True)
+    st.markers.clear()
+    _mark(st, "b", "battle", 0.9, kia=400)
+    _mark(st, "s", "missile_strike", 0.6, "It hit the brigade.", 48.0, kia=30)
+    _mark(st, "f", "sabotage", 0.6, "An attempt at sabotage failed.", 47.5)
+    assert _choose(st) == []
+    _mark(st, "n", "nuclear_strike", 1.0, "", 46.0, civilian=2000)
+    _mark(st, "c", "civilian_casualties", 0.6, "", 46.01, civilian=2000)     # the same incident
+    _mark(st, "e", "epidemic", 0.8, "", 50.0, civilian=100)
+    got = _choose(st, ORDERS)
+    assert [x["type"] for x in got] == ["nuclear_strike", "epidemic", "statement"]
+    assert got[2]["text"] == "We will never yield." and got[2]["marker"] is None
+    assert len(_choose(st, ORDERS, limit=1)) == 1
+
+
+def test_leaders_take_turns_and_do_not_speak_every_day(start):
+    st = start[0].model_copy(deep=True)
+    st.markers.clear()
+    said = [{"type": "statement", "faction": "DNU"}]
+    assert _choose(st, ORDERS)[0]["faction"] == "DNU"
+    assert _choose(st, ORDERS, recent=[said]) == [] and _choose(st, ORDERS, recent=[said, []]) == []
+    assert _choose(st, ORDERS, recent=[said, [], []])[0]["faction"] == "EDR"
+
+
+def test_scenes_fall_back_to_the_rules(start, monkeypatch):
+    st = start[0].model_copy(deep=True)
+    st.markers.clear()
+    _mark(st, "e", "flood", 0.8, "A dam broke.")
+    todo = _choose(st, ORDERS)
+    monkeypatch.setattr(llm, "_call_openai_compatible", lambda *a: ("nonsense", {}, "stop", "m"))
+    X.describe(load_config(), st, todo, {})
+    assert all(len(x["scene"].split()) > 15 and x["caption"] for x in todo)
+    assert any("silver-grey hair" in x["scene"] for x in todo)     # the president looks the same in every picture
+
+
+def test_models_never_work_at_the_same_time():
+    log, inside = [], threading.Event()
+
+    def ask():
+        with gpu.text():
+            log.append("text")
+            inside.set()
+            time.sleep(0.2)
+            log.append("text end")
+    a = threading.Thread(target=ask)
+    a.start()
+    inside.wait()
+    with gpu.pictures():
+        assert log == ["text", "text end"]
+        b = threading.Thread(target=ask)
+        b.start()
+        time.sleep(0.1)
+        assert log == ["text", "text end"]
+    a.join()
+    b.join()
+    assert len(log) == 4
+
+
+class FakePainter:
+    fail = False
+
+    def __init__(self, s):
+        self.events.append("start")
+
+    def wait(self):
+        if self.fail:
+            raise X.PictureError("no memory")
+
+    def draw(self, prompt, seed):
+        return JPEG
+
+    def close(self):
+        self.events.append("end")
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_language_model_comes_back(monkeypatch, fail):
+    events = []
+    monkeypatch.setattr(FakePainter, "events", events, raising=False)
+    monkeypatch.setattr(FakePainter, "fail", fail)
+    monkeypatch.setattr(X, "Painter", FakePainter)
+    monkeypatch.setattr(X, "missing", lambda s: [])
+    free = iter([500, 500, 20000])
+    monkeypatch.setattr(gpu, "free_mb", lambda: next(free))
+    monkeypatch.setattr(X, "lmstudio_unload", lambda cfg, done: (events.append("unload"), done.append({"m": 1})))
+    monkeypatch.setattr(X, "lmstudio_load", lambda x: events.append("load"))
+    todo = [{"id": "a", "type": "flood", "scene": "water"}]
+    note = X.draw({}, todo)
+    assert events == ["unload", "start", "end", "load"]
+    assert ("jpeg" in todo[0]) != fail and bool(note) == fail
+
+
+def test_loaded_model_keeps_its_settings(monkeypatch):
+    calls, loaded = [], [{"id": "x1", "config": {"context_length": 32768, "parallel": 2, "flash_attention": True, "other": 1}}]
+
+    class R:
+        status_code, text = 200, ""
+
+        def raise_for_status(self): ...
+
+        def json(self):
+            return {"models": [{"key": "gem", "loaded_instances": loaded}, {"key": "other", "loaded_instances": [{"id": "o"}]}]}
+
+    def post(url, json, **kw):
+        calls.append((url.rsplit("/", 1)[1], json))
+        if url.endswith("/unload"):
+            loaded.clear()
+        return R()
+    monkeypatch.setattr(llm.httpx, "get", lambda *a, **k: R())
+    monkeypatch.setattr(llm.httpx, "post", post)
+    done = []
+    llm.lmstudio_unload({"providers": {"lm": {"engine": "lmstudio", "base_url": "http://localhost:1/v1", "model": "gem"}}}, done)
+    llm.lmstudio_load(done[0])
+    assert calls == [("unload", {"instance_id": "x1"}), ("load", {"model": "gem", "context_length": 32768, "parallel": 2, "flash_attention": True})]
+
+
+def test_pictures_are_stored_with_the_step(start, tmp_path, monkeypatch):
+    st, cat = start
+    c = Campaign.create("P", st, {"catastrophe": cat}, tmp_path)
+    s1 = st.model_copy(deep=True)
+    s1.markers.clear()
+    _mark(s1, "n", "nuclear_strike", 1.0, "", 46.0, civilian=2000)
+    c.append_step(s1, st.date, 1, artifacts={"orders": ORDERS, "weather": {"type": "rain"}})
+    monkeypatch.setattr(X, "missing", lambda s: [])
+    monkeypatch.setattr(llm, "_call_openai_compatible", lambda *a: ("{}", {}, "stop", "m"))
+    monkeypatch.setattr(X, "draw", lambda cfg, todo, *a: [x.update(jpeg=JPEG) for x in todo] and "")
+    r = Runner(c)
+    r.start_pictures([1])
+    r._thread.join(20)
+    assert r.status.log == ["2 of 2 pictures drawn"], r.status.log
+    assert r.status.error == "" and not r.status.running
+    pics = c.artifacts(1)["pictures"]
+    assert [p["type"] for p in pics] == ["nuclear_strike", "statement"] and pics[0]["marker"] == "n"
+    assert c.picture(pics[0]["img"]).startswith(b"\xff\xd8")
+    with pytest.raises(CampaignError):
+        c.picture(c.steps()[0]["state_hash"])      # only pictures leave through this door
+    monkeypatch.setattr(X, "draw", lambda cfg, todo, *a: "no pictures")
+    r.start_pictures([1])
+    r._thread.join(20)
+    assert c.artifacts(1)["pictures"] == pics      # a failure keeps the old ones
+    assert json.dumps(pics)
+    c.close()
+
+
+@pytest.mark.parametrize("mode", ["step", "run", "off"])
+def test_pictures_of_a_run(start, tmp_path, monkeypatch, mode):
+    st, cat = start
+    c = Campaign.create("R", st, {"catastrophe": cat}, tmp_path)
+    monkeypatch.setattr(X, "missing", lambda s: [])
+    monkeypatch.setattr(X, "settings", lambda cfg: {**X.DEFAULTS, "mode": mode})
+    monkeypatch.setattr(llm, "check_providers", lambda *a: [])
+    monkeypatch.setattr(llm, "_call_openai_compatible", lambda *a: ("{}", {}, "stop", "m"))
+    monkeypatch.setattr(X, "choose", lambda state, n, *a: [{"id": f"e{n}", "marker": None, "type": "flood", "faction": None, "lat": 50.0, "lon": 30.0,
+                                                            "title": "T", "text": "", "casualties": {}, "score": 90}])
+    draws = []
+
+    def draw(cfg, todo, *a):
+        draws.append((c.last_step(), len(todo)))
+        for x in todo:
+            x["jpeg"] = JPEG
+        return ""
+    monkeypatch.setattr(X, "draw", draw)
+    r = Runner(c)
+    r.start(2, "1d", [], use_ai=True)
+    r._thread.join(50)
+    assert not r.status.running and r.status.error == "" and c.last_step() == 2
+    # after a turn: before the step is shown; at the end of the run: everything at once
+    assert draws == {"step": [(0, 1), (1, 1)], "run": [(2, 2)], "off": []}[mode]
+    assert [p["step"] for p in c.pictures()] == ([] if mode == "off" else [1, 2])
+    c.close()

@@ -6,12 +6,14 @@ import json
 import re
 import threading
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
 import httpx
 import jsonschema
 
+from . import gpu
 from .config import api_key_for, route
 
 CYRILLIC = re.compile(r"[\u0400-\u04FF]")
@@ -173,6 +175,51 @@ def ensure_loaded(pname: str, p: dict, key: str | None = None, max_age_s: float 
         _loaded_at[seen] = time.time()
 
 
+LOAD_KEYS = ("context_length", "eval_batch_size", "parallel", "flash_attention", "num_experts", "offload_kv_cache_to_gpu")
+
+
+def lmstudio_unload(cfg: dict, done: list[dict]) -> None:
+    """Take the game's models in LM Studio out of the GPU memory. What is needed to load them again the same way
+    (also when the user loaded them with other settings) is added to `done`, one by one. Raises LLMError."""
+    seen = set()
+    for name, p in cfg["providers"].items():
+        if p.get("engine") != "lmstudio" or (p["base_url"], p.get("model")) in seen:
+            continue
+        seen.add((p["base_url"], p.get("model")))
+        root = p["base_url"].rstrip("/").removesuffix("/v1") + "/api/v1/models"
+        key = api_key_for(name, p)
+        h = {"Authorization": f"Bearer {key}"} if key else {}
+        try:
+            res = httpx.get(root, headers=h, timeout=10)
+            res.raise_for_status()
+            for m in res.json().get("models", []):
+                if m.get("key") != p.get("model"):
+                    continue
+                for i in m.get("loaded_instances") or []:
+                    body = {"model": m["key"], **{k: v for k, v in (i.get("config") or {}).items() if k in LOAD_KEYS and v is not None}}
+                    done.append({"root": root, "headers": h, "body": body})
+                    httpx.post(root + "/unload", json={"instance_id": i["id"]}, headers=h, timeout=60).raise_for_status()
+        except httpx.HTTPError as e:
+            raise LLMError(f"{name}: LM Studio did not unload the model: {type(e).__name__}") from e
+        finally:
+            with _load_lock:
+                _loaded_at.clear()
+
+
+def lmstudio_load(x: dict) -> None:
+    """Load a model unloaded by lmstudio_unload again. Raises LLMError."""
+    try:
+        res = httpx.get(x["root"], headers=x["headers"], timeout=10)
+        res.raise_for_status()
+        if any(m.get("loaded_instances") for m in res.json().get("models", []) if m.get("key") == x["body"]["model"]):
+            return   # it was not unloaded after all
+        res = httpx.post(x["root"] + "/load", json=x["body"], headers=x["headers"], timeout=300)
+    except httpx.HTTPError as e:
+        raise LLMError(f"cannot reach LM Studio to load {x['body']['model']} again: {type(e).__name__}") from e
+    if res.status_code >= 400:
+        raise LLMError(f"LM Studio could not load {x['body']['model']} again: {res.text[:300]}")
+
+
 def check_providers(cfg: dict, roles: list[str]) -> list[str]:
     """Problems with the local servers used by these roles; also loads the model on LM Studio."""
     problems = []
@@ -184,7 +231,8 @@ def check_providers(cfg: dict, roles: list[str]) -> list[str]:
             continue
         key = api_key_for(name, p)
         try:
-            ensure_loaded(name, p, key, max_age_s=0)
+            with gpu.text():
+                ensure_loaded(name, p, key, max_age_s=0)
             httpx.get(p["base_url"].rstrip("/") + "/models", timeout=10,
                       headers={"Authorization": f"Bearer {key}"} if key else {}).raise_for_status()
         except LLMError as e:
@@ -252,7 +300,8 @@ def call_json(cfg: dict, role: str, system_blocks: list[str], user: str, schema:
         for attempt in range(1, 3):
             res.attempts = attempt
             try:
-                text, usage, stop, model = call(pname, p, r, system_blocks, prompt, schema, mt)
+                with gpu.text() if p["type"] != "anthropic" else nullcontext():   # not while pictures are drawn
+                    text, usage, stop, model = call(pname, p, r, system_blocks, prompt, schema, mt)
             except ValueError as e:  # server-side structured output failure: retry once
                 res.error = str(e)
                 continue

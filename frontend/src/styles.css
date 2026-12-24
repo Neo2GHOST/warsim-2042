@@ -249,3 +249,20 @@ textarea.bigtext { width: 100%; min-height: 90px; font: inherit; }
 .toll-side > div { display: grid; grid-template-columns: 28px auto; align-items: center; gap: 5px; } .toll-side svg { justify-self: center; }
 .toll-side b { font-weight: 800; color: #ffe08a; } .toll-side b.mid { margin: 0 6px; }
 @media (prefers-reduced-motion: reduce) { .toll.new .toll-box { animation: none; } }
+
+/* pictures of events: over the lower part of the panel and a small part of the map */
+.event-picture { position: fixed; right: 10px; bottom: 10px; z-index: 7; width: min(40vw, 800px, calc((100vh - 190px) * 1.3158)); min-width: 320px; margin: 0; background: #14171d; color: #fff;
+  border: 2px solid #14171d; border-radius: 6px; overflow: hidden; box-shadow: 0 6px 28px #000a; animation: ep-in .35s ease-out; }
+.event-picture img { display: block; width: 100%; height: auto; }
+.event-picture figcaption { padding: 7px 12px 9px; font-size: 14px; line-height: 1.35; } .event-picture figcaption b { display: block; font-size: 15px; }
+.event-picture .ep-note { position: absolute; left: 8px; top: 8px; background: #8a6d1dd9; font-size: 11px; padding: 2px 8px; border-radius: 3px; }
+.event-picture button { position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; }
+.app.present .event-picture { bottom: 50px; width: min(36vw, 800px); }
+@keyframes ep-in { from { opacity: 0; transform: translateY(16px); } }
+@media (prefers-reduced-motion: reduce) { .event-picture { animation: none; } }
+.maplibregl-popup.tip:has(.tip-pic) { max-width: 320px !important; }
+.maplibregl-popup.tip .maplibregl-popup-content:has(.tip-pic) { max-width: 316px; }
+.tip-pic { display: block; width: 300px; height: 228px; margin: 0 0 5px; border-radius: 3px; background: #14171d; }
+.day-pics { display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 8px 2px; }
+.day-pic { width: 104px; padding: 0; border: 1px solid #8a8f99; border-radius: 3px; overflow: hidden; line-height: 0; } .day-pic img { width: 100%; height: auto; } .day-pic:hover { border-color: #14171d; }
+.day-draw { align-self: end; font-size: 12px; }

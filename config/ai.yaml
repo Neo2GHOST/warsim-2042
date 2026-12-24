@@ -39,10 +39,19 @@ routing:
   god.intel:       {provider: lmstudio, max_tokens: 1500}
   god.chronicler:  {provider: lmstudio, max_tokens: 1500}
   god.briefer:     {provider: lmstudio, max_tokens: 6000}
+  god.illustrator: {provider: lmstudio, max_tokens: 2500}
   default:         {provider: lmstudio}
 
 # Fall back to the rule-based stand-in when an agent fails (no answer, invalid output, refusal).
 fallback_to_rules: true
+
+# Pictures of the most important events, drawn by a small image model on the same GPU (docs/PICTURES.md).
+# mode: off | step (after every turn, about half a minute more) | run (all at once when the run ends).
+# Without the program and the models in imagegen/ the game simply runs without pictures.
+pictures:
+  mode: step
+  max_per_step: 5
+  need_mb: 10000                    # free GPU memory it needs; if there is less, the language model is unloaded meanwhile
 
 budget:
   max_usd_per_step: 5.0

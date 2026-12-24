@@ -65,9 +65,9 @@ export function significantEvents(art: Record<string, any>, state: WorldState | 
   return out.sort((a, b) => b.score - a.score).slice(0, MAX_EVENTS);
 }
 
-export default function Timeline({ steps, step, unseen, events, hover, onHover, onPick, onFly, onReport, children }: {
+export default function Timeline({ steps, step, unseen, events, hover, onHover, onPick, onFly, onReport, gallery, children }: {
   steps: StepInfo[]; step: number; unseen: Set<number>; events: DayEvent[]; hover: number | null; onHover: (i: number | null) => void;
-  onPick: (s: number) => void; onFly: (e: DayEvent) => void; onReport: () => void; children?: ReactNode;
+  onPick: (s: number) => void; onFly: (e: DayEvent) => void; onReport: () => void; gallery?: ReactNode; children?: ReactNode;
 }) {
   return (
     <div className="days">
@@ -89,6 +89,7 @@ export default function Timeline({ steps, step, unseen, events, hover, onHover, 
               onMouseEnter={() => onHover(i)} onMouseLeave={() => onHover(null)} onClick={() => onFly(e)}>
               <b style={{ color: KIND[e.kind].color }}>{KIND[e.kind].label}</b> {e.text}</button>
           )) : <p className="muted small day-none">{step === 0 ? "Starting situation." : "No significant events."}</p>)}
+          {s.step_no === step && gallery}
         </div>
       ))}
     </div>
