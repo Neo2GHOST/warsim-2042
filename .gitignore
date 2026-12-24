@@ -37,3 +37,6 @@ build/
 
 # Local secrets entered in the GUI
 config/secrets.local.yaml
+
+# Local image generator: program and models
+imagegen/
