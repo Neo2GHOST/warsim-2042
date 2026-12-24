@@ -79,6 +79,12 @@ export const INTRO: IntroStep[] = [
       { at: '[data-tour="go"]', text: "Starts the simulation." }] },
   TAB("timeline", "All days, newest first. Under the chosen day are its main events, with lines to the map. Round signs mark days with great weapons, great losses or disasters. The tab blinks when new days are ready.",
     [{ at: ".tabbody .playctl", text: "The day plays scene by scene, with sounds, and the map follows. Move the map to take over. Here you play or skip the day and set the speed, the camera and the sounds." }]),
+  { title: "Pictures of events", campaign: true, tab: "timeline", light: ".day-pics, .maps",
+    text: "Important events can get a picture: strikes, disasters, epidemics, accidents, riots, propaganda, statements of leaders. It appears while the event is played, and again when you point at its icon on the map.\n"
+      + "A small image model draws them on your own graphics card at the end of each turn, while the language model rests. It is a separate download of about 11 GB, described in docs/PICTURES.md. Without it the game runs without pictures. "
+      + "You turn the pictures on or off in ⚙ AI.",
+    points: [{ at: ".day-pics .day-pic", text: "The pictures of this day. Click one to see it large." },
+      { at: ".day-pics .day-draw", text: "Draws the pictures of a day, also in an older campaign. The button is here only when the image generator is installed." }] },
   TAB("view", "See the map as God or as one side knows it, and switch map layers on and off. The tab also has a legend of the unit icons and routes and shows how hard pressed each side is and where the neighbours stand.",
     [{ at: ".mapcell:first-child .maplabel", text: "Split view is on: this map shows what the defender knows..." }, { at: ".mapcell:last-child .maplabel", text: "...and this one what the attacker knows, of the same day." }]),
   TAB("inspect", "Details of whatever you click on the map, and tools to change the world."),
@@ -93,7 +99,7 @@ export const INTRO: IntroStep[] = [
   TAB("agents", "Every AI call of the shown day.", [{ at: '[data-tour="prompts"]', text: "The full prompts and answers of the whole campaign." }]),
   TAB("edits", "Your changes to the shown day. Undo and redo are in the top bar."),
   { title: "That is all", campaign: true, tab: "timeline",
-    text: `Look around in ${SAMPLE}, or create your own campaign.`,
+    text: `Look around in ${SAMPLE}, or create your own campaign. When you close this card, step ${SAMPLE_STEP} of the sample plays. Steps 17, 24 and 32 have pictures.`,
     points: [{ at: '[data-tour="campaign"]', text: "Your campaigns and “new campaign”." }, { at: '[data-tour="intro"]', text: "Opens this intro again." }] },
 ];
 

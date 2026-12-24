@@ -38,6 +38,8 @@ In **⚙ AI**, section *Pictures of events*:
 - **after every turn**: a turn takes half a minute to a minute longer, depending on the number of pictures, the day is played with its pictures;
 - **never**.
 
+![The settings of the pictures](images/pictures_settings.jpg)
+
 The button under the events of a day in the **Timeline** draws the pictures of that day, also in older campaigns.
 
 ## How it works
