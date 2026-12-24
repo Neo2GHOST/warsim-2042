@@ -143,6 +143,8 @@ One step can cover hours, a day or a week. The run can pause by itself at a key 
 - **Labels** in the free space of each state show its troops, vehicles, bases, warheads and civilians: what is left and what there was in the whole game.
 - **Disaster areas** are marked with their phase and the days left until recovery.
 - **Units** leave trails in the colour of their side, which fade with age. Fires, battles and refugees stay on the map for a while.
+- **Attacks and flights** are arrows in the colour of the side that acts. The pattern shows what it is: a full line is a missile, dashes an air strike,
+  dots drones; nuclear weapons add black dashes and biological ones lime dots. The legend is in the tab **View**.
 - **Borders** move as the war goes on.
 - **Chronicle** tells the day as a news report; **Orders** and **Outcomes** show what was planned and what came of it.
 
