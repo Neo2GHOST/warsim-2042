@@ -8,7 +8,7 @@ whenever you like.
 
 **Gameplay here:** > > > https://youtu.be/-5uvr82fICs < < <
 
-![Browsing a campaign: units, borders and events change from day to day](docs/images/demo.gif)
+![Two days played scene by scene: air and missile strikes, their losses, a damaged nuclear plant and a nuclear strike](docs/images/demo.gif)
 
 > WARSIM 2042 is an AI-generated work of fiction. All states, leaders, armed forces and events are invented; only the geography is real.
 
@@ -139,6 +139,8 @@ One step can cover hours, a day or a week. The run can pause by itself at a key 
 - **Units** leave trails in the colour of their side, which fade with age. Fires, battles and refugees stay on the map for a while.
 - **Borders** move as the war goes on.
 - **Chronicle** tells the day as a news report; **Orders** and **Outcomes** show what was planned and what came of it.
+
+![A scene of a day: a missile strike damages a nuclear plant](docs/images/timeline.jpg)
 
 ![The chronicle of a day](docs/images/chronicle.jpg)
 
