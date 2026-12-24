@@ -7,6 +7,7 @@ import { countState, findSpots, labelElement, type Spot } from "./stateLabels";
 import { smoothWay } from "./curves";
 import { arrowHead, routeOf, strokeRoute, type Route } from "./routes";
 import { drawImpact, drawShot, drawSmoke, impactOf, isMissile, shotOf, type Impact, type Shot } from "./effects";
+import { cancel, nextFrame } from "./clock";
 import { fadeSfx, playSfx } from "./sfx";
 import { callout, eventMs, INCIDENTS, seesAs, type Story } from "./story";
 import { gather, tollElement } from "./toll";
@@ -274,7 +275,7 @@ export default function MapView(p: Props) {
     map.on("zoomend", () => { const s = iconSize(); if (s !== lastSize) { lastSize = s; refreshHtml(); } refreshLabels(); });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(div.current);
-    return () => { window.clearInterval(dashes); cancelAnimationFrame(anim.current); ro.disconnect(); props.current.onMap?.(null); map.remove(); mapRef.current = null; ready.current = false; };
+    return () => { window.clearInterval(dashes); cancel(anim.current); ro.disconnect(); props.current.onMap?.(null); map.remove(); mapRef.current = null; ready.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -671,7 +672,7 @@ export default function MapView(p: Props) {
 
   /** Puts units and markers where they are in the running scene and lets the scene run. */
   function playScene() {
-    cancelAnimationFrame(anim.current);
+    cancel(anim.current);
     if (!ready.current) return;
     const { story, scene, sceneKey, speed, tool } = props.current;
     const key = `${sceneKey}:${scene}`, sc = scene === null || tool.mode === "move" ? null : story?.scenes[scene] ?? null;
@@ -742,7 +743,7 @@ export default function MapView(p: Props) {
       if (begun && props.current.sounds) cues.forEach((c, i) => {
         if (k < c.at || run.heard.has(i)) return;
         run.heard.add(i);
-        if (k < c.at + 0.25 || k * dur < c.at * dur + 400) playSfx(c.name, c.volume);   // not what was missed while the page was hidden
+        if (k < c.at + 0.25 || k * dur < c.at * dur + 400) playSfx(c.name, c.volume);   // not what was missed when the computer was busy or asleep
       });
       if (flights.length) {
         const part = new Map(flights.map((f): [string, number] => [f.m.id, begun ? unit((k - f.from) / (f.to - f.from)) : 0]));
@@ -778,7 +779,7 @@ export default function MapView(p: Props) {
         run.counted.add(i);
         tollMks.current.push(new maplibregl.Marker({ element: el, anchor: "top", offset: [0, 24] }).setLngLat([t.pos[1], t.pos[0]]).addTo(mapRef.current!));
       });
-      if (k < 1 || performance.now() < t0 + dur + sc.holdMs / speed) anim.current = requestAnimationFrame(tick);
+      if (k < 1 || performance.now() < t0 + dur + sc.holdMs / speed) anim.current = nextFrame(tick);
       else if (!run.ended) { run.ended = true; shots.current = []; impacts.current = []; drawTraj(); props.current.onSceneEnd?.(key); }
     };
     tick();
@@ -790,7 +791,7 @@ export default function MapView(p: Props) {
     const { story, scene, speed, autoCamera } = props.current;
     if (!map || !autoCamera) return;
     if (scene === null) {
-      if (home.current) map.easeTo({ ...home.current, duration: 900 / speed });
+      if (home.current) { if (document.hidden) map.jumpTo(home.current); else map.easeTo({ ...home.current, duration: 900 / speed }); }
       return;
     }
     const s = story?.scenes[scene];
@@ -801,7 +802,8 @@ export default function MapView(p: Props) {
     const cam = map.cameraForBounds([[s.box[0], s.box[1]], [s.box[2], s.box[3]]], { padding: { top: pad, bottom: pad, left: pad + under * 0.5, right: pad + under }, maxZoom: 8.3 });
     if (!cam?.center || cam.zoom === undefined) return;
     const duration = s.camMs / speed, z = map.getZoom();
-    if (s.near && scene > 0) map.easeTo({ center: cam.center, zoom: cam.zoom < z ? cam.zoom : Math.max(z, cam.zoom - 1), duration });
+    if (document.hidden) map.jumpTo({ center: cam.center, zoom: cam.zoom });   // the map is not drawn now: be there when the window comes back
+    else if (s.near && scene > 0) map.easeTo({ center: cam.center, zoom: cam.zoom < z ? cam.zoom : Math.max(z, cam.zoom - 1), duration });
     else map.flyTo({ center: cam.center, zoom: cam.zoom, duration });
   }
 

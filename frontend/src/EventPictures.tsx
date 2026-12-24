@@ -1,6 +1,7 @@
 // Pictures of important events: the large one over the timeline while the day is played, and the small ones in the list of the day.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { pictureUrl } from "./api";
+import { cancel, later } from "./clock";
 import { PICTURE_MS } from "./story";
 import type { EventPicture, Marker, WorldState } from "./types";
 
@@ -22,16 +23,16 @@ export function useScenePicture(day: Map<string, EventPicture>, sceneKey: string
   const [shown, setShown] = useState<EventPicture | null>(null);
   const q = useRef<EventPicture[]>([]), until = useRef(0), over = useRef(false), told = useRef(new Set<string>()), timer = useRef(0);
   const next = useCallback(() => {
-    window.clearTimeout(timer.current);
+    cancel(timer.current);
     const p = q.current.shift();
     if (p) {
       const ms = PICTURE_MS / speed;
       until.current = performance.now() + ms;
       setShown(p);
-      timer.current = window.setTimeout(next, ms);
+      timer.current = later(next, ms);
     } else if (over.current) setShown(null);
   }, [speed]);
-  const clear = useCallback(() => { window.clearTimeout(timer.current); q.current = []; until.current = 0; setShown(null); }, []);
+  const clear = useCallback(() => { cancel(timer.current); q.current = []; until.current = 0; setShown(null); }, []);
   useEffect(() => { told.current.clear(); clear(); return clear; }, [sceneKey, clear]);
   useEffect(() => {
     if (scene === null) { clear(); return; }

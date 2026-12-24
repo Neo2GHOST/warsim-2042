@@ -67,7 +67,7 @@ function load(url: string): Promise<AudioBuffer> {
 }
 
 export function playSfx(name: string, volume = 1, pitch = 1) {
-  if (!settings.on || settings.volume <= 0 || document.hidden || !variants.has(name)) return;
+  if (!settings.on || settings.volume <= 0 || !variants.has(name)) return;
   const c = context(), t = turn;
   if (c.state !== "running") { void c.resume().catch(() => undefined); if (!navigator.userActivation?.hasBeenActive) return; }
   void load(pick(name)!).then((b) => {

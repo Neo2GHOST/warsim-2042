@@ -138,6 +138,7 @@ One step can cover hours, a day or a week. The run can pause by itself at a key 
   Round signs mark days with nuclear or biological weapons, a capitulation, a killed leader, mass casualties, great damage or a disaster.
 - **Every day plays scene by scene**: units march, weapons strike, battles are fought. The map moves and zooms to each scene by itself. Move the map
   to take over, switch *camera* off to keep it still, or skip to the end of the day. New days wait until the shown one has been played.
+  The days go on playing, with their sounds, while the window is minimised or covered.
 - **Losses are counted on the spot**: a small window in the colours of the sides shows soldiers, tanks, aircraft, supplies and buildings
   (`1 470 − 125 = 1 345`); civilians only as `−17`, nobody counts who is left. In the view of a side the losses of the others are rough.
 - **Labels** in the free space of each state show its troops, vehicles, bases, warheads and civilians: what is left and what there was in the whole game.
