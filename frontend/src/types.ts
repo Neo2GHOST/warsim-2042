@@ -82,7 +82,7 @@ export type Place = { id: string; name: string; type: string; lat: number; lon: 
 export type Track = [number, [number, number][]];
 export type Tracks = { units: Record<string, Track[]>; contacts: Record<string, Record<string, Track[]>> };
 
-/** A picture of an event drawn by the image model (backend/warsim/ai/pictures.py); marker null: a statement of a leader. */
+/** A picture of an event drawn by the image model (backend/warsim/ai/pictures.py); marker null: a statement, propaganda, or victims of an older disaster. */
 export type EventPicture = { id: string; marker: string | null; type: string; faction: string | null; lat: number; lon: number; title: string; text: string; caption: string; img: string };
 
 export type StepInfo = { step_no: number; date_from: string; date_to: string; days: number; status: string; edits: number; key_moments: string[]; final?: boolean; flags?: { kind: string; text: string }[] };   // final: the report after a war

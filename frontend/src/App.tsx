@@ -199,7 +199,12 @@ export default function App() {
     setSelection(null);
     await refreshCampaign(name, step);
     setReportOpen(true);
-    setTab((await api.campaign(name)).steps.length > 1 ? "timeline" : "briefing");
+    const days = (await api.campaign(name)).steps.length > 1;
+    setTab(days ? "timeline" : "briefing");
+    if (!days || introOpen.current?.name === name) return;
+    const seq = navSeq.current;
+    await api.tracks(name).then(setTracks).catch(() => undefined);   // the scenes need the routes
+    if (seq === navSeq.current) startStory();                        // the opened day is played like every other one
   };
 
   // The second map opens on the same place as the first one.
@@ -378,7 +383,7 @@ export default function App() {
         window.clearInterval(id);
         if (s.last_step === lastSeen && !storyBusy.current && !document.querySelector("textarea.bigtext, .orders-editor")) {   // pictures drawn after the steps
           const n = target.current, seq = navSeq.current, art = await api.artifacts(campaign, n);
-          if (live && seq === navSeq.current && n === target.current) setArtifacts(art);
+          if (live && seq === navSeq.current && n === target.current) { setArtifacts(art); if (s.only_pictures && !s.error && timelineShown.current) startStory(); }
         }
         if (s.only_pictures && !s.error) notify(s.picture_note || "Pictures finished", s.picture_note ? "err" : "ok");
         else notify(s.error ? `Run failed: ${s.error}` : `Run ${s.stop_reason}: ${s.done_steps} step(s)`, s.error ? "err" : "ok");

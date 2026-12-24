@@ -254,8 +254,8 @@ textarea.bigtext { width: 100%; min-height: 90px; font: inherit; }
 .event-picture { position: fixed; right: 10px; bottom: 10px; z-index: 7; width: min(40vw, 800px, calc((100vh - 190px) * 1.3158)); min-width: 320px; margin: 0; background: #14171d; color: #fff;
   border: 2px solid #14171d; border-radius: 6px; overflow: hidden; box-shadow: 0 6px 28px #000a; animation: ep-in .35s ease-out; }
 .event-picture img { display: block; width: 100%; height: auto; }
-.event-picture figcaption { padding: 7px 12px 9px; font-size: 14px; line-height: 1.35; } .event-picture figcaption b { display: block; font-size: 15px; }
-.event-picture .ep-note { position: absolute; left: 8px; top: 8px; background: #8a6d1dd9; font-size: 11px; padding: 2px 8px; border-radius: 3px; }
+.event-picture figcaption { padding: 7px 34px 9px 12px; font-size: 14px; line-height: 1.35; } .event-picture figcaption b { display: block; font-size: 15px; }
+.event-picture .ep-ai { position: absolute; right: 8px; bottom: 7px; color: #ffffff80; border: 1px solid #ffffff59; border-radius: 3px; font-size: 9px; line-height: 1; padding: 2px 3px; }
 .event-picture button { position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; }
 .app.present .event-picture { bottom: 50px; width: min(36vw, 800px); }
 @keyframes ep-in { from { opacity: 0; transform: translateY(16px); } }

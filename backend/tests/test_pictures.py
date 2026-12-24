@@ -30,24 +30,48 @@ ORDERS = {"DNU": {"information": [{"to": "EDR", "text": "secret"}, {"to": "ALL",
           "EDR": {"information": [{"to": "ALL", "text": "We will win."}]}, "PLS": {"information": [{"to": "ALL", "text": "Leave us alone."}]}}
 
 
-def _choose(st, orders=None, limit=5, recent=()):
-    return X.choose(st, 1, orders or {}, limit, list(recent), lambda f: (50.0, 30.0))
+def _choose(st, orders=None, limit=12, recent=(), outcomes=None):
+    return X.choose(st, 1, {"orders": orders or {}, "outcomes": outcomes or []}, limit, list(recent), lambda f: (50.0, 30.0))
 
 
 def test_only_important_events_are_chosen(start):
     st = start[0].model_copy(deep=True)
     st.markers.clear()
     _mark(st, "b", "battle", 0.9, kia=400)
-    _mark(st, "s", "missile_strike", 0.6, "It hit the brigade.", 48.0, kia=30)
+    _mark(st, "s", "missile_strike", 0.2, "It attacked the brigade without effect.", 48.0)
+    _mark(st, "r", "drone_activity", 0.2, "It photographed the area.", 47.8)
+    _mark(st, "w", "weather", 0.4, "Rain.", 47.6)
     _mark(st, "f", "sabotage", 0.6, "An attempt at sabotage failed.", 47.5)
     assert _choose(st) == []
     _mark(st, "n", "nuclear_strike", 1.0, "", 46.0, civilian=2000)
     _mark(st, "c", "civilian_casualties", 0.6, "", 46.01, civilian=2000)     # the same incident
     _mark(st, "e", "epidemic", 0.8, "", 50.0, civilian=100)
     got = _choose(st, ORDERS)
-    assert [x["type"] for x in got] == ["nuclear_strike", "epidemic", "statement"]
+    assert [x["type"] for x in got] == ["nuclear_strike", "epidemic", "statement", "propaganda"]   # on a big day both sides are heard
     assert got[2]["text"] == "We will never yield." and got[2]["marker"] is None
     assert len(_choose(st, ORDERS, limit=1)) == 1
+
+
+def test_strikes_accidents_and_unrest_are_shown(start):
+    st = start[0].model_copy(deep=True)
+    st.markers.clear()
+    _mark(st, "a", "missile_strike", 0.5, "It hit the brigade.", 48.0, kia=30, wia=50)
+    _mark(st, "b", "air_sortie", 0.6, "The bridge is now damaged.", 47.0)
+    for i, (lat, label) in enumerate([(46, "Bread Riot at the Depot"), (45, "Grain Mill Collapse"), (44, "Hoax Broadcast"), (43, "Grain Exchange Reopens"), (42, "School Concert Cancelled")]):
+        _mark(st, f"o{i}", "other", 0.5, "Something happened after a protest.", lat)
+        st.markers[f"o{i}"].label = label
+    assert {x["marker"]: x["kind"] for x in _choose(st)} == {"a": "strike_troops", "b": "strike_site", "o0": "unrest", "o1": "accident", "o2": "propaganda", "o3": "other"}
+
+
+def test_victims_of_older_disasters(start):
+    st = start[0].model_copy(deep=True)
+    st.markers.clear()
+    dead = [{"type": "disaster", "kind": "flood", "result": "ongoing", "pos": [47.0, 35.0], "place": "X", "text": "40 more.", "losses": {"civilian": 40}, "toll": []},
+            {"type": "disaster", "kind": "flood", "result": "phase", "pos": [45.0, 35.0], "place": "Y", "text": "draining"}]
+    got = _choose(st, outcomes=dead)
+    assert [(x["type"], x["kind"], x["marker"]) for x in got] == [("aftermath", "flood_after", None)]
+    assert _choose(st, outcomes=dead, recent=[got, [], []]) == []          # not the same place again at once
+    assert _choose(st, outcomes=dead, recent=[got, [], [], [], [], []])
 
 
 def test_leaders_take_turns_and_do_not_speak_every_day(start):
@@ -55,8 +79,9 @@ def test_leaders_take_turns_and_do_not_speak_every_day(start):
     st.markers.clear()
     said = [{"type": "statement", "faction": "DNU"}]
     assert _choose(st, ORDERS)[0]["faction"] == "DNU"
-    assert _choose(st, ORDERS, recent=[said]) == [] and _choose(st, ORDERS, recent=[said, []]) == []
-    assert _choose(st, ORDERS, recent=[said, [], []])[0]["faction"] == "EDR"
+    assert [x["type"] for x in _choose(st, ORDERS, recent=[said])] == ["propaganda"]
+    spread = [{"type": "propaganda", "faction": "DNU"}]
+    assert [(x["type"], x["faction"]) for x in _choose(st, ORDERS, recent=[said, spread])] == [("statement", "EDR")]
 
 
 def test_scenes_fall_back_to_the_rules(start, monkeypatch):
@@ -68,6 +93,18 @@ def test_scenes_fall_back_to_the_rules(start, monkeypatch):
     X.describe(load_config(), st, todo, {})
     assert all(len(x["scene"].split()) > 15 and x["caption"] for x in todo)
     assert any("silver-grey hair" in x["scene"] for x in todo)     # the president looks the same in every picture
+
+
+def test_what_cannot_be_drawn_gets_no_picture(start, monkeypatch):
+    st = start[0].model_copy(deep=True)
+    st.markers.clear()
+    _mark(st, "o", "other", 0.6, "Prices rose.", 45.0)
+    _mark(st, "e", "flood", 0.8, "A dam broke.", 49.0, civilian=50)
+    todo = _choose(st)
+    answer = {"pictures": [{"event": str(i), "drawable": False, "scene": "", "caption": "c"} for i in (1, 2)]}
+    monkeypatch.setattr(llm, "_call_openai_compatible", lambda *a: (json.dumps(answer), {}, "stop", "m"))
+    X.describe(load_config(), st, todo, {})
+    assert [x["type"] for x in todo] == ["flood"]
 
 
 def test_models_never_work_at_the_same_time():
@@ -164,10 +201,10 @@ def test_pictures_are_stored_with_the_step(start, tmp_path, monkeypatch):
     r = Runner(c)
     r.start_pictures([1])
     r._thread.join(20)
-    assert r.status.log == ["2 of 2 pictures drawn"], r.status.log
+    assert r.status.log == ["3 of 3 pictures drawn"], r.status.log
     assert r.status.error == "" and not r.status.running
     pics = c.artifacts(1)["pictures"]
-    assert [p["type"] for p in pics] == ["nuclear_strike", "statement"] and pics[0]["marker"] == "n"
+    assert [p["type"] for p in pics] == ["nuclear_strike", "statement", "propaganda"] and pics[0]["marker"] == "n"
     assert c.picture(pics[0]["img"]).startswith(b"\xff\xd8")
     with pytest.raises(CampaignError):
         c.picture(c.steps()[0]["state_hash"])      # only pictures leave through this door
@@ -187,7 +224,7 @@ def test_pictures_of_a_run(start, tmp_path, monkeypatch, mode):
     monkeypatch.setattr(X, "settings", lambda cfg: {**X.DEFAULTS, "mode": mode})
     monkeypatch.setattr(llm, "check_providers", lambda *a: [])
     monkeypatch.setattr(llm, "_call_openai_compatible", lambda *a: ("{}", {}, "stop", "m"))
-    monkeypatch.setattr(X, "choose", lambda state, n, *a: [{"id": f"e{n}", "marker": None, "type": "flood", "faction": None, "lat": 50.0, "lon": 30.0,
+    monkeypatch.setattr(X, "choose", lambda state, n, *a: [{"id": f"e{n}", "marker": None, "type": "flood", "kind": "flood", "faction": None, "lat": 50.0, "lon": 30.0,
                                                             "title": "T", "text": "", "casualties": {}, "score": 90}])
     draws = []
 

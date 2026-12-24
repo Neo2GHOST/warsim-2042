@@ -5,9 +5,11 @@ The game runs the same without it.
 
 ## What gets a picture
 
-At most five events per turn: nuclear and biological strikes, disasters, epidemics, sabotage and terrorist attacks, many civilian casualties,
-refugees, a capitulation, and now and then a statement of a leader. Movements and ordinary battles get none.
-All people are invented. Every picture carries the note *AI-generated fiction*.
+Strikes that hit something, nuclear and biological weapons, disasters and the people who die in the affected areas later, epidemics, accidents,
+fires, riots and protests, sabotage and terrorist attacks, desertion, refugees, propaganda, statements of leaders and a capitulation.
+Movements, ordinary battles and strikes without effect get none, and neither does an event that no picture can show.
+Several events at one place share one picture. A turn has up to 12 pictures; the limit can be changed.
+All people are invented. Every picture carries a small *AI* mark.
 
 ## Installation
 
@@ -33,7 +35,7 @@ The files are not part of the game and the program is not signed.
 
 In **⚙ AI**, section *Pictures of events*:
 
-- **after every turn**: a turn takes about half a minute longer, the day is played with its pictures;
+- **after every turn**: a turn takes half a minute to a minute longer, depending on the number of pictures, the day is played with its pictures;
 - **all at once when the run ends**: the models change only once; the pictures appear when the run is finished;
 - **never**.
 
@@ -41,7 +43,7 @@ The button under the events of a day in the **Timeline** draws the pictures of t
 
 ## How it works
 
-1. The rules choose the events; the language model describes one scene for each (role `god.illustrator`).
+1. The rules choose the events; the language model describes one scene for each and may leave out what cannot be drawn (role `god.illustrator`).
 2. If the GPU has less than 10 GB free (`need_mb`), the language model is unloaded from LM Studio. The two models never work at the same time.
 3. The image model draws 800 × 608 pictures, about two seconds each.
 4. The language model is loaded again with the settings it had.

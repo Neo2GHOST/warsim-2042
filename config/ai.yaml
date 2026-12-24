@@ -46,11 +46,11 @@ routing:
 fallback_to_rules: true
 
 # Pictures of the most important events, drawn by a small image model on the same GPU (docs/PICTURES.md).
-# mode: off | step (after every turn, about half a minute more) | run (all at once when the run ends).
+# mode: off | step (after every turn, half a minute to a minute more) | run (all at once when the run ends).
 # Without the program and the models in imagegen/ the game simply runs without pictures.
 pictures:
   mode: step
-  max_per_step: 5
+  max_per_step: 12                 # days with fewer important events get fewer
   need_mb: 10000                    # free GPU memory it needs; if there is less, the language model is unloaded meanwhile
 
 budget:

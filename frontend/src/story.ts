@@ -20,7 +20,7 @@ export type Sees = { unit: (e: Entity) => boolean; marker: (m: Marker) => boolea
 const STRIKES = new Set(["missile_strike", "artillery_fire", "air_sortie", "drone_activity", "nuclear_strike", "biological_attack"]);
 const SUPER = new Set(["nuclear_strike", "biological_attack"]);
 const SIGN_MS = 1600;                  // each event has its sign for so long
-export const PICTURE_MS = 4200;        // each picture of an event is shown at least so long
+export const PICTURE_MS = 2100;        // each picture of an event is shown at least so long
 export const INCIDENTS = new Set(["epidemic", "flood", "contamination", "fire", "accident", "nuclear_strike", "biological_attack"]);   // have a sign also outside the scenes of events
 const HOLD_MS = 1700;
 const LIMIT = { move: 9, strike: 6, battle: 8, event: 5 };   // scenes of each kind
@@ -140,8 +140,10 @@ export function buildStory(art: Record<string, any>, state: WorldState, tracks: 
   const scenes: Scene[] = [];
   let last: Box | null = null;
   const size = { move: 140, strike: 220, battle: 45, event: 90 };
+  const shows = parts.event.filter((p) => p.markers.some((i) => pictured.has(i))).length;   // each picture at its own place
   for (const kind of ["move", "strike", "battle", "event"] as const) {
-    for (const p of route(cluster(parts[kind], LIMIT[kind], size[kind]), last && mid(last))) {
+    const limit = kind === "event" ? Math.min(12, LIMIT.event + shows) : LIMIT[kind];
+    for (const p of route(cluster(parts[kind], limit, size[kind]), last && mid(last))) {
       const box = boxOf(p.pts), n = p.units.length;
       const big = p.markers.some((i) => SUPER.has(fresh.get(i)!.type));
       const near = !!last && km(mid(box), mid(last)) < Math.max(120, 1.3 * span(last));

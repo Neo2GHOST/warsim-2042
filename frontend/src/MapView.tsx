@@ -798,7 +798,7 @@ export default function MapView(p: Props) {
     home.current ??= { center: map.getCenter(), zoom: map.getZoom() };
     const box = map.getContainer(), pad = Math.min(110, box.clientWidth * 0.16, box.clientHeight * 0.16);
     const under = s.markers.some((i) => props.current.pictures?.has(i)) ? Math.min(150, box.clientWidth * 0.14) : 0;   // the picture of the event covers the edge
-    const cam = map.cameraForBounds([[s.box[0], s.box[1]], [s.box[2], s.box[3]]], { padding: { top: pad, bottom: pad, left: pad, right: pad + under }, maxZoom: 8.3 });
+    const cam = map.cameraForBounds([[s.box[0], s.box[1]], [s.box[2], s.box[3]]], { padding: { top: pad, bottom: pad, left: pad + under * 0.5, right: pad + under }, maxZoom: 8.3 });
     if (!cam?.center || cam.zoom === undefined) return;
     const duration = s.camMs / speed, z = map.getZoom();
     if (s.near && scene > 0) map.easeTo({ center: cam.center, zoom: cam.zoom < z ? cam.zoom : Math.max(z, cam.zoom - 1), duration });

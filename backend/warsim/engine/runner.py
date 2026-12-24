@@ -225,7 +225,7 @@ class Runner:
                     return None
             self.status.phase = f"step {step_no}: pictures, choosing the events"
             self.status.step_progress = max(self.status.step_progress, PHASE_AT["pictures"])
-            chosen = pictures.choose(state, step_no, art.get("orders") or {}, pictures.settings(cfg)["max_per_step"], recent, capital)
+            chosen = pictures.choose(state, step_no, art, pictures.settings(cfg)["max_per_step"], recent, capital)
             weather = art.get("weather")
             pictures.describe(cfg, state, chosen, weather if isinstance(weather, dict) else {}, log)
             return chosen

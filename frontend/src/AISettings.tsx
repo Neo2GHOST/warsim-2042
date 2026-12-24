@@ -163,12 +163,12 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
         <div className="row">
           <label>Draw <select value={cfg.pictures?.mode ?? pics?.mode ?? "step"} onChange={(e) => setCfg({ ...cfg, pictures: { ...cfg.pictures, mode: e.target.value } })}>
             <option value="step">after every turn</option><option value="run">all at once when the run ends</option><option value="off">never</option></select></label>
-          <label>at most <input type="number" min={1} max={10} value={cfg.pictures?.max_per_step ?? pics?.max_per_step ?? 5}
+          <label>at most <input type="number" min={1} max={30} value={cfg.pictures?.max_per_step ?? pics?.max_per_step ?? 12}
             onChange={(e) => setCfg({ ...cfg, pictures: { ...cfg.pictures, max_per_step: Number(e.target.value) } })} style={{ width: 46 }} /> pictures per turn</label>
           {pics && <span className={pics.missing.length ? "bad" : "ok"}>{pics.missing.length ? "image generator not installed" : "image generator ready"}</span>}
         </div>
-        <p className="muted small">A small image model on the same GPU draws the most important events: weapons of mass destruction, disasters, epidemics, civilian losses, sabotage, statements of leaders,
-          capitulation. The two models never work at the same time: the language model is unloaded meanwhile and loaded again, which makes a turn about half a minute longer.
+        <p className="muted small">A small image model on the same GPU draws the important events: strikes that hit, weapons of mass destruction, disasters and their victims, epidemics, accidents, unrest, sabotage,
+          propaganda, statements of leaders, capitulation. The two models never work at the same time: the language model is unloaded meanwhile and loaded again, which makes a turn half a minute to a minute longer.
           {pics && pics.missing.length > 0 && <> Install it (about 11 GB) with <code>.venv\Scripts\python tools\get_image_generator.py</code>; without it the game runs without pictures.</>}</p>
         <h4>Budget</h4>
         <div className="row">

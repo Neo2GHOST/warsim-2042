@@ -170,5 +170,7 @@ ILLUSTRATOR = (
     "blankets. Never blood, open wounds or naked people; only adults. For a statement show THE LEADER exactly as described, large in the picture, with the emotion, "
     "gesture and setting of MUST SHOW. Vary the viewpoint, the light and the composition between the pictures. No names of states or places, no real people, no "
     "flags, signs, letters or maps in the scene.\n"
+    "'drawable': true for nearly every event. False only when nothing of it can be seen, such as a decision, a shortage or a signal without people "
+    "or damage; then 'scene' is empty.\n"
     "'caption': at most 14 words, sober, only facts from the event."
 )

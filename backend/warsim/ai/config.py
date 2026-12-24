@@ -39,8 +39,8 @@ def validate_config(cfg: dict) -> None:
     pics = cfg.get("pictures") or {}
     if pics.get("mode", "step") not in ("off", "step", "run"):
         raise ValueError("pictures: mode must be off, step or run")
-    if not 1 <= int(pics.get("max_per_step", 5)) <= 10:
-        raise ValueError("pictures: 1 to 10 pictures per turn")
+    if not 1 <= int(pics.get("max_per_step", 12)) <= 30:
+        raise ValueError("pictures: 1 to 30 pictures per turn")
 
 
 def route(cfg: dict, role: str, faction: str | None = None) -> tuple[str, dict, dict]:
