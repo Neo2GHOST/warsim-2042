@@ -162,7 +162,7 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
         <h4>Pictures of events</h4>
         <div className="row">
           <label>Draw <select value={cfg.pictures?.mode ?? pics?.mode ?? "step"} onChange={(e) => setCfg({ ...cfg, pictures: { ...cfg.pictures, mode: e.target.value } })}>
-            <option value="step">after every turn</option><option value="run">all at once when the run ends</option><option value="off">never</option></select></label>
+            <option value="step">after every turn</option><option value="off">never</option></select></label>
           <label>at most <input type="number" min={1} max={30} value={cfg.pictures?.max_per_step ?? pics?.max_per_step ?? 12}
             onChange={(e) => setCfg({ ...cfg, pictures: { ...cfg.pictures, max_per_step: Number(e.target.value) } })} style={{ width: 46 }} /> pictures per turn</label>
           {pics && <span className={pics.missing.length ? "bad" : "ok"}>{pics.missing.length ? "image generator not installed" : "image generator ready"}</span>}

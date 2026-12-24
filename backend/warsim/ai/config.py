@@ -37,8 +37,8 @@ def validate_config(cfg: dict) -> None:
         if r.get("provider") not in provs:
             raise ValueError(f"routing {role}: unknown provider {r.get('provider')!r}")
     pics = cfg.get("pictures") or {}
-    if pics.get("mode", "step") not in ("off", "step", "run"):
-        raise ValueError("pictures: mode must be off, step or run")
+    if pics.get("mode", "step") not in ("off", "step"):
+        raise ValueError("pictures: mode must be off or step")
     if not 1 <= int(pics.get("max_per_step", 12)) <= 30:
         raise ValueError("pictures: 1 to 30 pictures per turn")
 

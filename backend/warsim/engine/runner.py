@@ -38,7 +38,7 @@ class RunStatus:
     use_ai: bool = False
     cost_usd: float = 0.0
     picture_note: str = ""       # why the last pictures are missing
-    only_pictures: bool = False  # not a run: pictures for steps that already exist
+    only_pictures: bool = False  # not a run: pictures for a step that already exists
     log: list[str] = field(default_factory=list)
 
 
@@ -108,7 +108,6 @@ class Runner:
             budget = (cfg or {}).get("budget", {})
             self._t0 = time.time()
             painting = self._pictures_mode(cfg) if use_ai else "off"
-            made: list[int] = []
             for i in itertools.count():
                 with self.c.lock:
                     last = self.c.last_step()
@@ -176,7 +175,6 @@ class Runner:
                     n_new = self.c.append_step(res.state, state.date, days, seed, res.artifacts)
                     with self.c.tx():
                         self.c.add_pictures(n_new, pics)
-                made.append(n_new)
                 s.step_progress = 0.0
                 s.done_steps = i + 1
                 s.last_step = n_new
@@ -192,8 +190,6 @@ class Runner:
                 if reason:
                     s.stop_reason = reason
                     break
-            if painting == "run" and made:
-                self._paint_steps(cfg, made)
         except Exception as ex:  # noqa: BLE001 - report every failure to the GUI
             s.error = f"{type(ex).__name__}: {ex}"
             s.log.append(traceback.format_exc(limit=4))
@@ -205,16 +201,16 @@ class Runner:
     # ------------------------------------------------ pictures of events (warsim.ai.pictures)
     def _pictures_mode(self, cfg: dict) -> str:
         conf = pictures.settings(cfg)
-        if conf["mode"] in ("step", "run") and (gone := pictures.missing(conf)):
+        if conf["mode"] == "step" and (gone := pictures.missing(conf)):
             self.status.log.append("no pictures of events: the image generator is not installed (missing " + ", ".join(gone) + ")")
             return "off"
         return conf["mode"]
 
-    def _plan(self, cfg: dict, step_no: int, state, art: dict, log, planned: dict[int, list[dict]] | None = None) -> list[dict]:
-        """Chooses the events of a step and has their scenes written. planned: steps whose pictures are not drawn yet. Never raises."""
+    def _plan(self, cfg: dict, step_no: int, state, art: dict, log) -> list[dict]:
+        """Chooses the events of a step and has their scenes written. Never raises."""
         try:
             with self.c.lock:
-                recent = [(planned or {}).get(n) or self.c.artifacts(n).get("pictures") or [] for n in range(max(1, step_no - 6), step_no)]
+                recent = [self.c.artifacts(n).get("pictures") or [] for n in range(max(1, step_no - 6), step_no)]
             world = get_world()
 
             def capital(f: str):
@@ -249,27 +245,20 @@ class Runner:
         self.status.log.append(f"{done} of {len(todo)} pictures drawn" + (f" ({note})" if note else ""))
         self.status.picture_note = note
 
-    def _paint_steps(self, cfg: dict, steps: list[int]) -> None:
-        """Pictures for finished steps: all scenes first, then the models change only once."""
-        plans: dict[int, list[dict]] = {}
-        for n in steps:
-            if self._stop.is_set() and len(steps) > 1 and plans:
-                break
-
-            def log(r, n=n):
-                with self.c.lock:
-                    self.c.add_call(n, r.log_record())
+    def _paint_step(self, cfg: dict, n: int) -> None:
+        """Pictures for a finished step."""
+        def log(r):
             with self.c.lock:
-                state, art = self.c.state(n), self.c.artifacts(n)
-            plans[n] = self._plan(cfg, n, state, art, log, plans)
-        self._stop.clear()   # a stop ended the run; from here it ends the drawing
-        self._draw(cfg, None, [x for p in plans.values() for x in p])
+                self.c.add_call(n, r.log_record())
+        with self.c.lock:
+            state, art = self.c.state(n), self.c.artifacts(n)
+        todo = self._plan(cfg, n, state, art, log)
+        self._draw(cfg, None, todo)
         with self.c.lock, self.c.tx():
-            for n, p in plans.items():
-                self.c.add_pictures(n, p)   # without a new picture the old ones stay
+            self.c.add_pictures(n, todo)   # without a new picture the old ones stay
 
-    def start_pictures(self, steps: list[int]) -> None:
-        """Pictures for steps that already exist, on the user's request."""
+    def start_pictures(self, step_no: int) -> None:
+        """Pictures for a step that already exists, on the user's request."""
         if self.status.running:
             raise RuntimeError("a run is already in progress")
         from ..ai.config import load_config
@@ -284,7 +273,7 @@ class Runner:
         def work() -> None:
             s = self.status
             try:
-                self._paint_steps(cfg, steps)
+                self._paint_step(cfg, step_no)
                 s.stop_reason = "pictures finished"
             except Exception as ex:  # noqa: BLE001
                 s.error = f"{type(ex).__name__}: {ex}"

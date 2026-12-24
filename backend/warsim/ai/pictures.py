@@ -27,9 +27,9 @@ from . import gpu
 from . import prompts as P
 from .llm import LLMError, call_json, lmstudio_load, lmstudio_unload
 
-MODES = ("off", "step", "run")
+MODES = ("off", "step")
 DEFAULTS = {
-    "mode": "step",                  # off | step: after every turn | run: all at once when the run ends
+    "mode": "step",                  # off | step: after every turn
     "max_per_step": 12,              # more only on days with more important events
     "width": 800, "height": 608,
     "steps": 8,

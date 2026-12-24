@@ -199,7 +199,7 @@ def test_pictures_are_stored_with_the_step(start, tmp_path, monkeypatch):
     monkeypatch.setattr(llm, "_call_openai_compatible", lambda *a: ("{}", {}, "stop", "m"))
     monkeypatch.setattr(X, "draw", lambda cfg, todo, *a: [x.update(jpeg=JPEG) for x in todo] and "")
     r = Runner(c)
-    r.start_pictures([1])
+    r.start_pictures(1)
     r._thread.join(20)
     assert r.status.log == ["3 of 3 pictures drawn"], r.status.log
     assert r.status.error == "" and not r.status.running
@@ -209,14 +209,14 @@ def test_pictures_are_stored_with_the_step(start, tmp_path, monkeypatch):
     with pytest.raises(CampaignError):
         c.picture(c.steps()[0]["state_hash"])      # only pictures leave through this door
     monkeypatch.setattr(X, "draw", lambda cfg, todo, *a: "no pictures")
-    r.start_pictures([1])
+    r.start_pictures(1)
     r._thread.join(20)
     assert c.artifacts(1)["pictures"] == pics      # a failure keeps the old ones
     assert json.dumps(pics)
     c.close()
 
 
-@pytest.mark.parametrize("mode", ["step", "run", "off"])
+@pytest.mark.parametrize("mode", ["step", "off"])
 def test_pictures_of_a_run(start, tmp_path, monkeypatch, mode):
     st, cat = start
     c = Campaign.create("R", st, {"catastrophe": cat}, tmp_path)
@@ -238,7 +238,7 @@ def test_pictures_of_a_run(start, tmp_path, monkeypatch, mode):
     r.start(2, "1d", [], use_ai=True)
     r._thread.join(50)
     assert not r.status.running and r.status.error == "" and c.last_step() == 2
-    # after a turn: before the step is shown; at the end of the run: everything at once
-    assert draws == {"step": [(0, 1), (1, 1)], "run": [(2, 2)], "off": []}[mode]
+    # once per turn, before the step is shown
+    assert draws == {"step": [(0, 1), (1, 1)], "off": []}[mode]
     assert [p["step"] for p in c.pictures()] == ([] if mode == "off" else [1, 2])
     c.close()

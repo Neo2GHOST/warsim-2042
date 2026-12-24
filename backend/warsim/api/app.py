@@ -198,7 +198,7 @@ def make_pictures(name: str, step: int):
         raise HTTPException(409, "a model test is running; wait for its end")
     r = runner(name)
     try:
-        r.start_pictures([step])
+        r.start_pictures(step)
     except (RuntimeError, ValueError) as e:
         raise HTTPException(409 if isinstance(e, RuntimeError) else 400, str(e))
     return r.snapshot()

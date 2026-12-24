@@ -46,7 +46,7 @@ routing:
 fallback_to_rules: true
 
 # Pictures of the most important events, drawn by a small image model on the same GPU (docs/PICTURES.md).
-# mode: off | step (after every turn, half a minute to a minute more) | run (all at once when the run ends).
+# mode: off | step (after every turn, half a minute to a minute more).
 # Without the program and the models in imagegen/ the game simply runs without pictures.
 pictures:
   mode: step

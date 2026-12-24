@@ -36,7 +36,6 @@ The files are not part of the game and the program is not signed.
 In **⚙ AI**, section *Pictures of events*:
 
 - **after every turn**: a turn takes half a minute to a minute longer, depending on the number of pictures, the day is played with its pictures;
-- **all at once when the run ends**: the models change only once; the pictures appear when the run is finished;
 - **never**.
 
 The button under the events of a day in the **Timeline** draws the pictures of that day, also in older campaigns.
