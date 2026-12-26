@@ -740,6 +740,7 @@ export default function App() {
             <span>{cursor.owner ? state?.factions[cursor.owner]?.name : "no owner"}</span>
             <span className="muted">{cursor.cell}</span>
           </> : <span className="muted">Move the mouse over the map</span>}
+          <span className="author">by Neo2GHOST</span>
         </div>
       </main>
 
