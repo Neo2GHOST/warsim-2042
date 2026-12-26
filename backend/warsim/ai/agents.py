@@ -138,6 +138,24 @@ INTEL_SCHEMA = {
     "properties": {"report": _s("")},
 }
 
+_CHRON_HEADING = re.compile(r"^[\s*#_]*(CHRONICLE|PUBLIC[ _]NEWS|KEY[ _]MOMENTS)[\s*_]*(?::[\s*_]*|$)", re.I | re.M)
+
+
+def split_chronicle(d: dict) -> dict:
+    """Some models write the news and the key moments under headings into the text of the chronicle as well. The text
+    keeps only the chronicle; what stood under the headings is used where the proper field is empty."""
+    parts = _CHRON_HEADING.split(d["chronicle"])   # text, heading, text, heading, text ...
+    out, story = dict(d), [parts[0].strip()]
+    for head, text in zip(parts[1::2], parts[2::2]):
+        k = head.lower().replace(" ", "_")
+        if k == "chronicle":
+            story.append(text.strip())
+        elif not out[k]:
+            out[k] = [x for x in (line.strip().lstrip("-*•").strip() for line in text.splitlines()) if x]
+    out["chronicle"] = "\n\n".join(x for x in story if x) or d["chronicle"]
+    return out
+
+
 CHRON_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["chronicle", "public_news", "key_moments"],
     "properties": {"chronicle": _s(""), "public_news": {"type": "array", "items": _s("")},
@@ -632,7 +650,7 @@ class AIAgents:
                 + "\nKEY MOMENTS FOUND BY THE ENGINE:\n" + ("\n".join(f"- {k}" for k in c.key_moments) or "- none")
                 + "\n\nTASK: write the chronicle of this turn.")
         r = call_json(self.cfg, "god.chronicler", [P.FICTION, P.CHRONICLER], user, CHRON_SCHEMA, log=self._log)
-        return r.data if r.ok else None
+        return split_chronicle(r.data) if r.ok else None
 
     def final_report(self, state: WorldState, facts: str, others: list[str]) -> dict | None:
         """The report after a capitulation (warsim.final_report)."""

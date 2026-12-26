@@ -226,3 +226,34 @@ def test_lm_studio_loads_the_recommended_settings(monkeypatch):
     llm._loaded_at.clear()
     assert sent == [{"model": p["model"], "context_length": 60160, "parallel": 4, "eval_batch_size": 1024,
                      "flash_attention": True, "offload_kv_cache_to_gpu": True}]
+
+
+def test_a_model_that_cannot_stop_thinking_gets_its_lowest_effort(monkeypatch):
+    import httpx
+    from warsim.ai import llm
+    options = {"thinker": ["low", "medium", "high", "xhigh"], "gemma": ["off", "on"], "plain": None}
+    models = [{"key": k, "variants": [k + "@q4"], "capabilities": {"reasoning": {"allowed_options": o}} if o else {}} for k, o in options.items()]
+    req = httpx.Request("GET", "http://test")
+    monkeypatch.setattr(llm, "_reasoning", {})
+    monkeypatch.setattr(llm.httpx, "get", lambda *a, **k: httpx.Response(200, json={"models": models}, request=req))
+    p = {"engine": "lmstudio", "base_url": "http://test/v1"}
+    assert [llm._least_effort(p, m, None) for m in ("thinker", "thinker@q4", "gemma", "plain", "unknown")] == ["low", "low", "none", "none", "none"]
+    assert llm._least_effort({"base_url": "http://test/v1"}, "thinker", None) == "none"   # another server: as configured
+
+    sent = []
+    answer = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}
+    monkeypatch.setattr(llm, "ensure_loaded", lambda *a, **k: None)
+    monkeypatch.setattr(llm.httpx, "post", lambda url, json, **k: sent.append(json["reasoning_effort"]) or httpx.Response(200, json=answer, request=req))
+    for eff in ("none", "high"):
+        llm._call_openai_compatible("x", {**p, "model": "thinker", "reasoning_effort": eff}, {}, ["s"], "u", {}, 100)
+    assert sent == ["low", "high"]                                                           # a chosen effort stays
+
+
+def test_news_in_the_text_of_the_chronicle_are_taken_out():
+    from warsim.ai.agents import split_chronicle
+    text = "The front held.\n\nPUBLIC_NEWS: \n- Grain ships leave Odesa.\n- Calm.\n\n**KEY MOMENTS:**\n- The bridge fell."
+    d = split_chronicle({"chronicle": text, "public_news": [], "key_moments": ["Kept."]})
+    assert d == {"chronicle": "The front held.", "public_news": ["Grain ships leave Odesa.", "Calm."], "key_moments": ["Kept."]}
+    plain = {"chronicle": "In public news from Odesa: calm.\nThe key moments were few.", "public_news": [], "key_moments": []}
+    assert split_chronicle(plain) == plain
+    assert split_chronicle({**plain, "chronicle": "CHRONICLE:\nThe front held."})["chronicle"] == "The front held."

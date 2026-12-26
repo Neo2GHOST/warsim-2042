@@ -112,6 +112,9 @@ To generate new days as intended, the game needs a language model. Without one, 
 | 14B to 25B | the minimum |
 | over 25B | recommended; Gemma 26B with the recommended settings needs a GPU with 24 GB and takes about a minute per step on an RTX 4090 |
 
+Models that always think work as well: with *effort* `none` the game gives them the lowest effort they allow. Muse Glimmer 1.5 (28B) played
+as well as Gemma and wrote more exact chronicles, but it took 2.5 to 3 times longer.
+
 A larger model is also slower. The whole model has to fit into the memory of your GPU (VRAM); if it does not, the game will be very slow.
 The exam estimates how long one step will take.
 
