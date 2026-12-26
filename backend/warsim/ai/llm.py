@@ -242,6 +242,31 @@ def check_providers(cfg: dict, roles: list[str]) -> list[str]:
     return problems
 
 
+_EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
+_reasoning: dict[tuple[str, str], list[str]] = {}
+
+
+def _least_effort(p: dict, model: str, key: str | None) -> str:
+    """"none", or the lowest effort of a model in LM Studio that cannot stop thinking. Asked for "none", such a model
+    would think at its default (highest) effort and use up the tokens before it answers."""
+    if p.get("engine") != "lmstudio":
+        return "none"
+    seen = (p["base_url"], model)
+    if seen not in _reasoning:
+        try:
+            res = httpx.get(p["base_url"].rstrip("/").removesuffix("/v1") + "/api/v1/models", timeout=10,
+                            headers={"Authorization": f"Bearer {key}"} if key else {})
+            res.raise_for_status()
+            m = next((x for x in res.json().get("models", []) if model == x.get("key") or model in (x.get("variants") or [])), {})
+            _reasoning[seen] = ((m.get("capabilities") or {}).get("reasoning") or {}).get("allowed_options") or []
+        except (httpx.HTTPError, ValueError):
+            return "none"   # not remembered: the next call asks again
+    allowed = _reasoning[seen]
+    if "off" in allowed or "none" in allowed:
+        return "none"
+    return next((e for e in _EFFORTS if e in allowed), "none")
+
+
 def _call_openai_compatible(pname: str, p: dict, r: dict, system_blocks: list[str], user: str, schema: dict,
                             max_tokens: int) -> tuple[str, dict, str, str]:
     key = api_key_for(pname, p)
@@ -260,7 +285,7 @@ def _call_openai_compatible(pname: str, p: dict, r: dict, system_blocks: list[st
         body["response_format"] = {"type": "json_object"}
     eff = r.get("reasoning_effort", p.get("reasoning_effort"))
     if eff:
-        body["reasoning_effort"] = eff
+        body["reasoning_effort"] = _least_effort(p, model, key) if eff == "none" else eff
     if "temperature" in r:
         body["temperature"] = r["temperature"]
     headers = {"Authorization": f"Bearer {key}"} if key else {}

@@ -32,7 +32,7 @@ const RECOMMENDED: [string, string, string][] = [
   ["Keep model in memory, mmap", "on", ""],
   ["CPU threads", "12", "depends on your processor"],
   ["Speculative decoding", "off", ""],
-  ["Thinking (effort below)", "none", "set by the game; thinking is 3 to 5 times slower with little gain"],
+  ["Thinking (effort below)", "none", "set by the game; thinking is 3 to 5 times slower with little gain. A model that cannot stop thinking gets its lowest effort"],
 ];
 
 export default function AISettings({ onClose, notify }: { onClose: () => void; notify: (t: string, k?: "ok" | "warn" | "err") => void }) {
@@ -102,7 +102,7 @@ export default function AISettings({ onClose, notify }: { onClose: () => void; n
         </div>
         <h4>Providers</h4>
         <table className="grid">
-          <thead><tr><th>name</th><th>type</th><th>base URL</th><th>model</th><th>key env</th><th>JSON</th><th>effort</th><th>parallel</th><th title="Tokens shared by all parallel tasks; used when the game loads the model in LM Studio">context</th><th>key</th><th></th></tr></thead>
+          <thead><tr><th>name</th><th>type</th><th>base URL</th><th>model</th><th>key env</th><th>JSON</th><th title="none: no thinking; a model in LM Studio that cannot stop thinking gets its lowest effort">effort</th><th>parallel</th><th title="Tokens shared by all parallel tasks; used when the game loads the model in LM Studio">context</th><th>key</th><th></th></tr></thead>
           <tbody>{Object.entries(cfg.providers as Record<string, any>).map(([n, p]) => (
             <tr key={n}>
               <td><b>{n}</b></td>

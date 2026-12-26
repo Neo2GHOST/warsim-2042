@@ -41,8 +41,9 @@ label.radio, label.check { display: flex; gap: 6px; align-items: center; }
 
 .center { grid-area: center; position: relative; }
 .map { position: absolute; inset: 0 0 24px 0; }
-.statusbar { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; display: flex; gap: 14px; align-items: center; padding: 0 8px;
+.statusbar { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; display: flex; gap: 14px; align-items: center; padding: 0 0 0 8px;
   background: #fff; border-top: 1px solid #ddd9cc; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.statusbar .author { margin-left: auto; position: sticky; right: 0; padding: 0 8px 0 10px; background: #fff; color: #6b7280; }
 
 .timeline { grid-area: time; min-width: 0; background: #fff; border-top: 1px solid #ccc8bb; display: flex; gap: 10px; align-items: center; padding: 0 10px; overflow: hidden; }
 .tick { cursor: pointer; color: #8a8f99; display: flex; flex-direction: column; align-items: center; line-height: 1; }

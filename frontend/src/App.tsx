@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, pictureUrl, type RunStatus } from "./api";
 import { BigPicture, Gallery, markerOf, useScenePicture, withStatements } from "./EventPictures";
 import FinalReport from "./FinalReport";
+import { cancel, later } from "./clock";
 import RunDialog, { type RunParams } from "./RunDialog";
 import AISettings from "./AISettings";
 import PromptsView from "./PromptsView";
@@ -380,7 +381,7 @@ export default function App() {
       }
       if (!s.running) {
         setRun(s);
-        window.clearInterval(id);
+        cancel(id);
         if (s.last_step === lastSeen && !storyBusy.current && !document.querySelector("textarea.bigtext, .orders-editor")) {   // pictures drawn after the steps
           const n = target.current, seq = navSeq.current, art = await api.artifacts(campaign, n);
           if (live && seq === navSeq.current && n === target.current) { setArtifacts(art); if (s.only_pictures && !s.error && timelineShown.current) startStory(); }
@@ -389,12 +390,15 @@ export default function App() {
         else notify(s.error ? `Run failed: ${s.error}` : `Run ${s.stop_reason}: ${s.done_steps} step(s)`, s.error ? "err" : "ok");
       }
     };
-    const id = window.setInterval(async () => {
+    let id = 0;
+    const again = () => {
+      id = later(again, 700);
       if (busy) return;
       busy = true;
-      try { await poll(); } catch { /* the server did not answer: try again next time */ } finally { busy = false; }
-    }, 700);
-    return () => { live = false; window.clearInterval(id); };
+      poll().catch(() => undefined /* the server did not answer: try again next time */).finally(() => { busy = false; });
+    };
+    id = later(again, 700);
+    return () => { live = false; cancel(id); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campaign, run?.running]);
 
@@ -404,8 +408,8 @@ export default function App() {
     const last = steps[steps.length - 1]?.step_no ?? 0;
     if (step >= last) { setPlaying(false); liveFollow.current = !!run?.running; return; }
     if (scene !== null) return;
-    const id = window.setTimeout(() => goStep(step + 1), 1100 / speed);
-    return () => window.clearTimeout(id);
+    const id = later(() => goStep(step + 1), 1100 / speed);
+    return () => cancel(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, step, speed, steps, scene]);
 
@@ -414,8 +418,8 @@ export default function App() {
     if (!liveFollow.current || scene !== null || playing) return;
     if (step >= lastStep) { liveFollow.current = false; return; }
     if (!timelineShown.current || document.querySelector("textarea.bigtext, .orders-editor")) return;
-    const id = window.setTimeout(() => goStep(step + 1), 700);
-    return () => window.clearTimeout(id);
+    const id = later(() => goStep(step + 1), 700);
+    return () => cancel(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, step, lastStep, playing]);
 
@@ -468,15 +472,15 @@ export default function App() {
   /** The map has drawn the whole scene: only now comes the next one, and after the last one the next day. */
   const sceneEnd = (key: string) => {
     if (scene === null || key !== `${sceneKey}:${scene}`) return;
-    window.clearTimeout(nextScene.current);
-    nextScene.current = window.setTimeout(() => setScene(scene + 1), 200 / storySpeed);
+    cancel(nextScene.current);
+    nextScene.current = later(() => setScene(scene + 1), 200 / storySpeed);
   };
   useEffect(() => {
     if (scene === null) return;
     const s = storyRef.current?.scenes[scene];
-    // the map reports the end of a scene (sceneEnd); this is for a page in the background, where nothing is drawn
-    nextScene.current = window.setTimeout(() => setScene(s ? scene + 1 : null), s ? (1.5 * (s.camMs + s.playMs + s.holdMs)) / storySpeed + 4000 : 500 / storySpeed);
-    return () => window.clearTimeout(nextScene.current);
+    // the map reports the end of a scene (sceneEnd); this is only for the case that it does not
+    nextScene.current = later(() => setScene(s ? scene + 1 : null), s ? (1.5 * (s.camMs + s.playMs + s.holdMs)) / storySpeed + 4000 : 500 / storySpeed);
+    return () => cancel(nextScene.current);
   }, [scene, sceneSeq, storySpeed]);
 
   const saveArtifact = async (kind: string, data: unknown, confirmDiscard = false, atStep?: number): Promise<boolean> => {
@@ -736,6 +740,7 @@ export default function App() {
             <span>{cursor.owner ? state?.factions[cursor.owner]?.name : "no owner"}</span>
             <span className="muted">{cursor.cell}</span>
           </> : <span className="muted">Move the mouse over the map</span>}
+          <span className="author">by Neo2GHOST</span>
         </div>
       </main>
 

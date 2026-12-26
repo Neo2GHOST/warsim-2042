@@ -156,6 +156,7 @@ CHRONICLER = (
     "chronicle of what really happened (max 180 words; fighting and changes at the front first, then events, and "
     "diplomacy in one or two sentences), up to three short public news items (what the public in the "
     "region could learn, possibly incomplete), and up to two key moments if anything changed the course of the war. "
+    "The news and the key moments belong only in their own fields, never in the text of the chronicle. "
     "Use only facts from the data. Do not invent casualties or places. Report public claims of the sides only as claims ('X claims that ...'); "
     "they may be false."
 )
